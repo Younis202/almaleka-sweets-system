@@ -1,0 +1,227 @@
+"use client";
+/** المخزون والصلاحية — مخطط ١٠: تشغيلات الأقرب انتهاءً الأول صفوف كبيرة
+ *  (الأقرب مارون، الكمية على الطرف)، شراء خامات، وهالك وتسوية بسبب. */
+import { useMemo, useState } from "react";
+import type { Snapshot } from "@/lib/types";
+import { ar, egp, parseNum, qtyLabel } from "@/lib/format";
+import { Panel } from "./shared";
+import { adjustAction, purchaseAction, wasteAction } from "@/app/actions";
+import { useAction, type Notify } from "./use-action";
+
+const expiryLabel = (iso: string | null) => {
+  if (!iso) return { text: "من غير تاريخ انتهاء", level: "ok" as const };
+  const hours = (new Date(iso).getTime() - Date.now()) / 3600_000;
+  if (hours <= 0) return { text: "انتهت خلاص", level: "danger" as const };
+  if (hours <= 12) return { text: "تنتهي الليلة", level: "danger" as const };
+  if (hours <= 36) return { text: "تنتهي بكرة", level: "warning" as const };
+  return { text: `تنتهي بعد ${ar(Math.ceil(hours / 24))} أيام`, level: "ok" as const };
+};
+
+const bigInput = "w-full h-[64px] bg-panel2 rounded-[18px] px-6 text-[20px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint";
+function BigField({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="block min-w-0">
+      <span className="block text-[17px] text-grey mb-2">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+export default function Inventory({ data, notify }: { data: Snapshot; notify: Notify }) {
+  const shops = data.branches.filter((b) => b.kind === "SHOP");
+  const factory = data.branches.find((b) => b.kind === "FACTORY")!;
+  const [branchFilter, setBranchFilter] = useState("all");
+  const [kind, setKind] = useState<"products" | "ingredients">("products");
+  const [form, setForm] = useState<"waste" | "adjust" | null>(null);
+  const [branchId, setBranchId] = useState(shops[0]?.id ?? "");
+  const [productId, setProductId] = useState(data.products[0]?.id ?? "");
+  const [qty, setQty] = useState("");
+  const [buyQty, setBuyQty] = useState("");
+  const [reason, setReason] = useState("");
+  const [supplierId, setSupplierId] = useState(data.suppliers[0]?.id ?? "");
+  const [ingredientId, setIngredientId] = useState(data.recipes[0]?.lines[0]?.ingredientId ?? "");
+  const [unitCost, setUnitCost] = useState("");
+  const { pending, run } = useAction(notify);
+
+  /* FEFO: الأقرب انتهاءً الأول، واللي من غير تاريخ في الآخر */
+  const rows = useMemo(() => data.inventory
+    .filter((i) =>
+      (branchFilter === "all" || i.branchId === branchFilter) &&
+      (kind === "ingredients" ? i.isIngredient : !i.isIngredient))
+    .sort((a, b) =>
+      (a.expiresAt ? new Date(a.expiresAt).getTime() : Infinity) -
+      (b.expiresAt ? new Date(b.expiresAt).getTime() : Infinity)),
+  [data.inventory, branchFilter, kind]);
+  const expiring = data.inventory.filter((i) => i.expiresAt && new Date(i.expiresAt).getTime() < Date.now() + 86400_000);
+  const belowMin = data.products.reduce((a, p) =>
+    a + shops.filter((b) => (p.stockByBranch[b.id] ?? 0) < p.minStockQtyMilli).length, 0);
+  const stockValue = data.inventory.reduce((a, i) => a + Math.round((i.qtyMilli / 1000) * i.unitCostPiasters), 0);
+  const totals = new Map<string, number>();
+  for (const i of data.inventory) {
+    if (i.productId) totals.set(`${i.productId}:${i.branchId}`, (totals.get(`${i.productId}:${i.branchId}`) ?? 0) + i.qtyMilli);
+  }
+  const ingredients = Array.from(new Map(
+    data.recipes.flatMap((r) => r.lines.map((l) => [l.ingredientId, l])),
+  ).values());
+  const product = data.products.find((p) => p.id === productId);
+
+  const submitWasteAdjust = () => {
+    const sign = /^\s*[-−]/.test(qty) ? -1 : 1;
+    const qtyMilli = sign * Math.round(parseNum(qty) * 1000);
+    run(
+      () => form === "waste"
+        ? wasteAction({ branchId, productId, qtyMilli, reason })
+        : adjustAction({ branchId, productId, deltaQtyMilli: qtyMilli, reason }),
+      () => { setForm(null); setQty(""); setReason(""); },
+    );
+  };
+
+  return (
+    <div className="flex-1 min-h-0 grid grid-cols-[1.55fr_1fr]">
+      <Panel className="min-h-0">
+        <div className="px-8 pt-7 pb-5 shrink-0">
+          <h2 className="text-[28px] font-bold leading-snug">التشغيلات — الأقرب انتهاءً الأول</h2>
+          <div className="text-[17px] text-grey mt-2">البيع والتحويل من الأقرب انتهاءً دايمًا (FEFO)</div>
+          <div className="flex flex-wrap items-center gap-3 mt-5">
+            {([["products", "منتجات"], ["ingredients", "خامات المصنع"]] as const).map(([k, label]) => (
+              <button key={k} onClick={() => setKind(k)}
+                className={`h-[52px] px-6 rounded-full text-[18px] ${kind === k ? "bg-accent text-onaccent font-bold shadow-[0_2px_8px_rgb(62_18_32/.25)]" : "bg-panel2 text-grey font-medium hover:text-ink"}`}>
+                {label}
+              </button>
+            ))}
+            <select value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)}
+              className="h-[52px] bg-panel2 rounded-full px-6 text-[18px] font-medium outline-none cursor-pointer">
+              <option value="all">كل الفروع والمصنع</option>
+              {data.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </div>
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 flex flex-col gap-4">
+          {rows.slice(0, 60).map((i, idx) => {
+            const exp = expiryLabel(i.expiresAt);
+            const low = i.productId ? (totals.get(`${i.productId}:${i.branchId}`) ?? 0) < i.minStockQtyMilli : i.qtyMilli < i.minStockQtyMilli;
+            const hero = idx === 0;
+            const status = exp.level === "danger" ? "بيّع أو حوّل دلوقتي"
+              : exp.level === "warning" ? "قربت تنتهي" : low ? "تحت الحد الأدنى" : "سليم";
+            return (
+              <div key={i.id}
+                className={`flex items-center gap-5 rounded-[22px] px-7 py-6 shrink-0 ${hero ? "bg-accent text-onaccent shadow-[0_4px_16px_rgb(62_18_32/.28)]" : "bg-panel2"}`}>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[23px] font-bold leading-snug">{i.itemName}{i.isIngredient ? " (خامة)" : ""}</div>
+                  <div className={`text-[17px] mt-2 leading-relaxed ${hero ? "text-onaccent/80" : exp.level === "danger" ? "text-danger font-semibold" : exp.level === "warning" || low ? "text-warn font-semibold" : "text-grey"}`}>
+                    {i.branchName} · {exp.text} · {status}
+                  </div>
+                  <div className={`text-[17px] mt-2 leading-relaxed ${hero ? "text-onaccent/70" : "text-grey"}`}>
+                    قيمة التشغيلة {egp(Math.round((i.qtyMilli / 1000) * i.unitCostPiasters))} ج · تكلفة الوحدة {egp(i.unitCostPiasters)} ج
+                    {i.minStockQtyMilli > 0 ? ` · الحد الأدنى ${qtyLabel(i.minStockQtyMilli, i.isIngredient ? "WEIGHT" : i.sellBy)}` : ""}
+                  </div>
+                </div>
+                <div className={`text-[30px] font-bold whitespace-nowrap shrink-0 ${hero ? "" : "text-accent"}`}>
+                  {qtyLabel(i.qtyMilli, i.isIngredient ? "WEIGHT" : i.sellBy)}
+                </div>
+              </div>
+            );
+          })}
+          {rows.length === 0 && (
+            <div className="rounded-[22px] bg-panel2 px-7 py-8 text-[18px] text-grey">
+              مفيش مخزون هنا — اشتري خامات أو اعمل تحويل من المصنع.
+            </div>
+          )}
+          {rows.length > 60 && (
+            <div className="text-[17px] text-grey px-2 pb-2">باين أقرب {ar(60)} تشغيلة من {ar(rows.length)} — صفّي بفرع عشان تشوف الباقي.</div>
+          )}
+        </div>
+
+        <div className="shrink-0 grid grid-cols-3 px-8 py-6">
+          {[
+            { label: "قيمة المخزون", value: `${egp(stockValue)} ج`, sub: `${ar(data.inventory.length)} تشغيلة حية بالتكلفة` },
+            { label: "أصناف تحت الحد الأدنى", value: ar(belowMin), sub: belowMin ? "محتاجة تحويل أو إنتاج" : "كله فوق الحد" },
+            { label: "تشغيلات تنتهي قريب", value: ar(expiring.length), sub: expiring.length ? "خلال يوم — بيّع أو حوّل" : "مفيش حاجة مستعجلة" },
+          ].map((t) => (
+            <div key={t.label} className="bg-panel2 rounded-[22px] px-7 py-6 min-w-0">
+              <div className="text-[17px] text-grey">{t.label}</div>
+              <div className="text-[38px] font-bold leading-tight mt-3 whitespace-nowrap">{t.value}</div>
+              <div className="text-[17px] text-grey mt-2">{t.sub}</div>
+            </div>
+          ))}
+        </div>
+      </Panel>
+
+      <Panel className="min-h-0">
+        <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 pt-7 pb-7 flex flex-col gap-5">
+          <div>
+            <h2 className="text-[28px] font-bold leading-snug">شراء خامات للمصنع</h2>
+            <div className="text-[17px] text-grey mt-2">شراء الخامة بيحدّث سعرها في الوصفات</div>
+          </div>
+          <BigField label="الخامة">
+            <select value={ingredientId} onChange={(e) => setIngredientId(e.target.value)} className={`${bigInput} cursor-pointer`}>
+              {ingredients.map((l) => <option key={l.ingredientId} value={l.ingredientId}>{l.name}</option>)}
+            </select>
+          </BigField>
+          <div className="grid grid-cols-2">
+            <BigField label="الكمية (كجم/لتر/عدد)">
+              <input value={buyQty} onChange={(e) => setBuyQty(e.target.value)} inputMode="decimal" placeholder="٠" className={`${bigInput} text-[26px] font-bold`} />
+            </BigField>
+            <BigField label="سعر الوحدة (ج)">
+              <input value={unitCost} onChange={(e) => setUnitCost(e.target.value)} inputMode="decimal" placeholder="٠" className={`${bigInput} text-[26px] font-bold`} />
+            </BigField>
+          </div>
+          <BigField label="المورّد">
+            <select value={supplierId} onChange={(e) => setSupplierId(e.target.value)} className={`${bigInput} cursor-pointer`}>
+              {data.suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </BigField>
+          <button disabled={pending || !buyQty || !unitCost}
+            onClick={() => run(
+              () => purchaseAction({
+                supplierId, branchId: factory.id,
+                lines: [{ ingredientId, qtyMilli: Math.round(parseNum(buyQty) * 1000), unitCostPiasters: Math.round(parseNum(unitCost) * 100) }],
+              }),
+              () => { setBuyQty(""); setUnitCost(""); },
+            )}
+            className="h-[68px] rounded-[18px] bg-accent text-onaccent text-[21px] font-bold shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight disabled:opacity-45 disabled:shadow-none shrink-0">
+            {pending ? "بيسجّل…" : "سجّل الشراء"}
+          </button>
+
+          <div className="pt-3">
+            <h2 className="text-[28px] font-bold leading-snug">هالك وتسوية</h2>
+            <div className="text-[17px] text-grey mt-2">الهالك والتسوية لازم سبب، وبيتسجلوا في التدقيق</div>
+          </div>
+          <div className="grid grid-cols-2">
+            {([["waste", "تسجيل هالك"], ["adjust", "تسوية جرد"]] as const).map(([k, label]) => (
+              <button key={k} onClick={() => { setForm(form === k ? null : k); setQty(""); setReason(""); }}
+                className={`h-[60px] rounded-[18px] text-[19px] font-bold ${form === k ? "bg-pinksoft text-accent" : "bg-panel2 text-ink hover:bg-pinksoft"}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {form && (
+            <>
+              <BigField label="الفرع">
+                <select value={branchId} onChange={(e) => setBranchId(e.target.value)} className={`${bigInput} cursor-pointer`}>
+                  {data.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+              </BigField>
+              <BigField label="الصنف">
+                <select value={productId} onChange={(e) => setProductId(e.target.value)} className={`${bigInput} cursor-pointer`}>
+                  {data.products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </BigField>
+              <BigField label={`الكمية (${product?.sellBy === "WEIGHT" ? "كجم" : "عدد"})${form === "adjust" ? " — موجب زيادة، سالب نقص" : ""}`}>
+                <input value={qty} onChange={(e) => setQty(e.target.value)} inputMode="decimal" placeholder="٠" className={`${bigInput} text-[26px] font-bold`} />
+              </BigField>
+              <BigField label="السبب (إلزامي)">
+                <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="بايت، مكسور، جرد…" className={bigInput} />
+              </BigField>
+              <button onClick={submitWasteAdjust} disabled={pending || !qty || !reason}
+                className="h-[64px] rounded-[18px] bg-panel2 text-accent text-[20px] font-bold hover:bg-pinksoft disabled:opacity-45 shrink-0">
+                {pending ? "بيسجّل…" : form === "waste" ? "تسجيل الهالك" : "تنفيذ التسوية"}
+              </button>
+            </>
+          )}
+        </div>
+      </Panel>
+    </div>
+  );
+}

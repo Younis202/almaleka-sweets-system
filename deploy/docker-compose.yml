@@ -1,0 +1,11 @@
+# نشر خادم واحد بصدق: SQLite على volume ثابت + نسخ مشفر.
+# تعدد الفروع مركزيًا على Postgres غير موصّل بعد (المخطط قابل للنقل،
+# لكن adapter الحالي SQLite) — لا تدّعِ غير ذلك قبل توصيله واختباره.
+services:
+  app:
+    build: ../app
+    environment: { DATABASE_URL: "file:/data/almaleka.db", NODE_ENV: production }
+    ports: ["127.0.0.1:3000:3000"]
+    volumes: [almaleka-data:/data]
+    command: ["sh", "-c", "npx prisma db push && npm run start"]
+volumes: { almaleka-data: {} }

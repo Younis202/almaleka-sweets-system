@@ -1,0 +1,12 @@
+import { chromium } from "playwright";
+const b = await chromium.launch(); const page = await b.newPage({ viewport:{width:1920,height:1080} });
+await page.goto("http://localhost:3111",{waitUntil:"networkidle"});
+await page.getByRole("button",{name:/الكاشير/}).first().click(); await page.waitForTimeout(300);
+const before = await page.locator("text=الإجمالي").locator("..").innerText();
+await page.getByRole("button",{name:/كنافة بالقشطة/}).first().click(); await page.waitForTimeout(300);
+const after = await page.locator("text=الإجمالي").locator("..").innerText();
+console.log("POS total before/after add kunafa 0.5kg:", JSON.stringify(before), "->", JSON.stringify(after));
+await page.getByRole("button",{name:/الإنتاج والوصفات/}).first().click(); await page.waitForTimeout(300);
+await page.getByRole("button",{name:"٨",exact:true}).click(); await page.waitForTimeout(300);
+console.log("production 8 batches cost visible:", await page.locator("text=تكلفة ٨ تشغيلة").count());
+await b.close();

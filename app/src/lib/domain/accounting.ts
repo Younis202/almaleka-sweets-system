@@ -1,0 +1,63 @@
+/** محاسبة قيد مزدوج + جاهزية ETA بصدق: قيود متوازنة من أحداث حقيقية،
+ *  ولا ادعاء تكامل مع المصلحة قبل بيانات تسجيل واختبار فعلي. */
+export interface JournalLine{account:string;debitPiasters:number;creditPiasters:number}
+export interface JournalEntry{source:string;summary:string;lines:JournalLine[]}
+export const ACC={cash:"١٠١٠ نقدية",card:"١٠٢٠ بنك/محفظة",sales:"٤٠١٠ مبيعات",cogs:"٥٠١٠ تكلفة مبيعات",inventory:"١١٠٠ مخزون",deposit:"٢١٠٠ عربون تورت (التزام)",waste:"٥٠٢٠ هالك",expense:"٥١٠٠ مصروفات",payable:"٢٠١٠ موردون",raw:"١١١٠ خامات",vat:"٢٢٠٠ ضريبة قيمة مضافة",discount:"٤٠٢٠ خصم مبيعات",returns:"٤٠٣٠ مرتجعات مبيعات"} as const;
+const L=(account:string,debit=0,credit=0):JournalLine=>({account,debitPiasters:debit,creditPiasters:credit});
+export function saleJournal(total:number,cost:number,method:string):JournalEntry{
+ return {source:"sale",summary:"بيع",lines:[L(method==="CASH"?ACC.cash:ACC.card,total),L(ACC.sales,0,total),L(ACC.cogs,cost),L(ACC.inventory,0,cost)]};
+}
+export function depositJournal(amount:number):JournalEntry{
+ return {source:"cake-deposit",summary:"عربون تورتة — التزام مش مبيعات",lines:[L(ACC.cash,amount),L(ACC.deposit,0,amount)]};
+}
+export function wasteJournal(cost:number):JournalEntry{
+ return {source:"waste",summary:"هالك",lines:[L(ACC.waste,cost),L(ACC.inventory,0,cost)]};
+}
+export function purchaseJournal(total:number):JournalEntry{
+ return {source:"purchase",summary:"شراء خامات",lines:[L(ACC.raw,total),L(ACC.payable,0,total)]};
+}
+export function expenseJournal(amount:number,category:string):JournalEntry{
+ return {source:"expense",summary:`مصروف ${category}`,lines:[L(ACC.expense,amount),L(ACC.cash,0,amount)]};
+}
+export const balanced=(e:JournalEntry)=>e.lines.reduce((a,l)=>a+l.debitPiasters-l.creditPiasters,0)===0;
+/** حقول ETA المطلوبة قبل أي إرسال — الحالة صريحة. */
+export interface EtaReadiness{taxId:string|null;branchCode:string|null;activityCode:string|null;certificateReady:boolean;status:"غير مهيأة"|"جاهزة للاختبار"|"متصلة"}
+export function etaStatus(r:Omit<EtaReadiness,"status">):EtaReadiness{
+ const ready=Boolean(r.taxId&&r.branchCode&&r.activityCode&&r.certificateReady);
+ return {...r,status:ready?"جاهزة للاختبار":"غير مهيأة"};
+}
+
+export function splitSaleJournal(subtotal:number,discount:number,cost:number,payments:{method:string;amountPiasters:number}[]):JournalEntry{
+ const lines=payments.map(p=>L(p.method==="CASH"?ACC.cash:ACC.card,p.amountPiasters));
+ if(discount>0)lines.push(L(ACC.discount,discount));
+ lines.push(L(ACC.sales,0,subtotal),L(ACC.cogs,cost),L(ACC.inventory,0,cost));
+ return {source:"sale",summary:discount?"بيع بخصم":"بيع",lines};
+}
+export function returnJournal(total:number,restockedCost:number,totalCost:number,method:string):JournalEntry{
+ const waste=Math.max(0,totalCost-restockedCost);
+ const lines=[L(ACC.returns,total),L(method==="CASH"?ACC.cash:ACC.card,0,total)];
+ if(restockedCost>0)lines.push(L(ACC.inventory,restockedCost));
+ if(waste>0)lines.push(L(ACC.waste,waste));
+ if(totalCost>0)lines.push(L(ACC.cogs,0,totalCost));
+ return {source:"sale-return",summary:"مرتجع بيع",lines};
+}
+
+export function cakeDeliveryJournal(deposit:number,balance:number):JournalEntry{
+ const lines:JournalLine[]=[];
+ if(balance>0)lines.push(L(ACC.cash,balance));
+ if(deposit>0)lines.push(L(ACC.deposit,deposit));
+ lines.push(L(ACC.sales,0,deposit+balance));
+ return {source:"cake-delivery",summary:"تسليم تورتة — العربون بقى إيراد والباقي اتقبض",lines};
+}
+
+export function productionJournal(rawCost:number,conversionCost:number):JournalEntry{
+ const lines=[L(ACC.inventory,rawCost+conversionCost)];
+ if(rawCost>0)lines.push(L(ACC.raw,0,rawCost));
+ if(conversionCost>0)lines.push(L(ACC.payable,0,conversionCost));
+ return {source:"production",summary:"إنتاج: خامات وتحويل بقوا منتج نهائي",lines};
+}
+export function adjustJournal(deltaCost:number):JournalEntry{
+ return deltaCost<0
+  ? {source:"inventory-adjust",summary:"تسوية نقص مخزون",lines:[L(ACC.waste,-deltaCost),L(ACC.inventory,0,-deltaCost)]}
+  : {source:"inventory-adjust",summary:"تسوية زيادة مخزون",lines:[L(ACC.inventory,deltaCost),L(ACC.waste,0,deltaCost)]};
+}

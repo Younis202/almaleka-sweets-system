@@ -1,0 +1,197 @@
+"use client";
+/** طلبات التورت — مخطط ٠٩: طلبات حسب الحالة صفوف كبيرة (الأقرب مارون)،
+ *  لوح طلب جديد بحقول كبيرة، ومربعات تحت. عربون التزام، والتسليم
+ *  وقبض الباقي حقيقيين، والمتأخر بيتحسب من ميعاد الاستلام. */
+import { useState } from "react";
+import type { Snapshot } from "@/lib/types";
+import { ar, egp, parseNum } from "@/lib/format";
+import { Panel } from "./shared";
+import { cakeAdvanceAction, cakeCollectAction, cakeCreateAction } from "@/app/actions";
+import { useAction, type Notify } from "./use-action";
+import { cakeMoney } from "@/lib/domain/core";
+
+const STATUS: Record<string, { label: string; action?: string }> = {
+  NEW: { label: "جديد", action: "ابدأ التحضير" },
+  PREP: { label: "بيتحضّر", action: "علّم جاهز" },
+  READY: { label: "جاهز", action: "سلّم واقبض الباقي" },
+  DELIVERED: { label: "اتسلّم" },
+  CANCELLED: { label: "اتلغى" },
+};
+const FILTERS = ["الكل", "NEW", "PREP", "READY", "LATE", "DELIVERED"] as const;
+const FILTER_LABEL: Record<string, string> = {
+  "الكل": "الكل", NEW: "جديد", PREP: "بيتحضّر", READY: "جاهز", LATE: "متأخر", DELIVERED: "اتسلّم",
+};
+
+const pickupLabel = (iso: string) => {
+  const d = new Date(iso);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const diff = Math.floor((new Date(d).setHours(0, 0, 0, 0) - today.getTime()) / 86400_000);
+  const time = d.toLocaleTimeString("ar-EG", { hour: "numeric", minute: "2-digit" });
+  return `${diff === 0 ? "النهاردة" : diff === 1 ? "بكرة" : diff === -1 ? "امبارح" : d.toLocaleDateString("ar-EG", { weekday: "long" })} ${time}`;
+};
+export const isLate = (c: { status: string; pickupAt: string }) =>
+  (c.status === "NEW" || c.status === "PREP") && new Date(c.pickupAt).getTime() < Date.now() + 2 * 3600_000;
+
+const bigInput = "w-full h-[64px] bg-panel2 rounded-[18px] px-6 text-[20px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint";
+function BigField({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="block min-w-0">
+      <span className="block text-[17px] text-grey mb-2">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+export default function Cakes({ data, branchId, notify }: {
+  data: Snapshot; branchId: string; notify: Notify;
+}) {
+  const shops = data.branches.filter((b) => b.kind === "SHOP");
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]>("الكل");
+  const [form, setForm] = useState({
+    customerName: "", customerPhone: "", description: "", inscription: "",
+    branchId: branchId === "all" ? shops[0]?.id ?? "" : branchId,
+    pickupAt: "", total: "", deposit: "",
+  });
+  const { pending, run } = useAction(notify);
+
+  const scoped = branchId === "all" ? data.cakes : data.cakes.filter((c) => c.branchId === branchId);
+  const isOpen = (c: (typeof scoped)[number]) => c.status !== "DELIVERED" && c.status !== "CANCELLED";
+  const shown = scoped
+    .filter((c) => filter === "الكل" ? true : filter === "LATE" ? isLate(c) : c.status === filter)
+    .sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)) ||
+      (isOpen(a)
+        ? new Date(a.pickupAt).getTime() - new Date(b.pickupAt).getTime()
+        : new Date(b.pickupAt).getTime() - new Date(a.pickupAt).getTime()));
+  const heroId = shown.find(isOpen)?.id;
+  const open = scoped.filter(isOpen);
+  const deposits = open.reduce((a, c) => a + cakeMoney(c).depositLiabilityPiasters, 0);
+  const balance = open.reduce((a, c) => a + cakeMoney(c).balancePiasters, 0);
+  const late = scoped.filter(isLate).length;
+  const branchName = branchId === "all" ? "كل الفروع" : data.branches.find((b) => b.id === branchId)?.name ?? "";
+
+  const submit = () => run(
+    () => cakeCreateAction({
+      customerName: form.customerName, customerPhone: form.customerPhone,
+      description: form.description, inscription: form.inscription || undefined,
+      branchId: form.branchId, pickupAt: new Date(form.pickupAt).toISOString(),
+      totalPiasters: Math.round(parseNum(form.total) * 100),
+      depositPiasters: Math.round(parseNum(form.deposit) * 100),
+    }),
+    () => setForm({ ...form, customerName: "", customerPhone: "", description: "", inscription: "", pickupAt: "", total: "", deposit: "" }),
+  );
+
+  return (
+    <div className="flex-1 min-h-0 grid grid-cols-[1.55fr_1fr]">
+      <Panel className="min-h-0">
+        <div className="px-8 pt-7 pb-5 shrink-0">
+          <h2 className="text-[28px] font-bold leading-snug">الطلبات حسب الحالة</h2>
+          <div className="text-[17px] text-grey mt-2">{branchName} — الأقرب للتسليم الأول</div>
+          <div className="flex flex-wrap gap-3 mt-5">
+            {FILTERS.map((f) => (
+              <button key={f} onClick={() => setFilter(f)}
+                className={`h-[52px] px-6 rounded-full text-[18px] ${filter === f ? "bg-accent text-onaccent font-bold shadow-[0_2px_8px_rgb(62_18_32/.25)]" : "bg-panel2 text-grey font-medium hover:text-ink"}`}>
+                {FILTER_LABEL[f]}
+                {f !== "الكل" && <span className={filter === f ? "text-onaccent/75" : "text-faint"}> {ar(scoped.filter((c) => f === "LATE" ? isLate(c) : c.status === f).length)}</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 flex flex-col gap-4">
+          {shown.map((o) => {
+            const st = STATUS[o.status] ?? STATUS.NEW;
+            const lateRow = isLate(o);
+            const hero = o.id === heroId;
+            const { balancePiasters } = cakeMoney(o);
+            return (
+              <div key={o.id}
+                className={`flex items-center gap-5 rounded-[22px] px-7 py-6 shrink-0 ${hero ? "bg-accent text-onaccent shadow-[0_4px_16px_rgb(62_18_32/.28)]" : "bg-panel2"}`}>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[23px] font-bold leading-snug">{o.customerName} · {o.description}</div>
+                  <div className={`text-[17px] mt-2 leading-relaxed ${hero ? "text-onaccent/80" : lateRow ? "text-danger font-semibold" : "text-grey"}`}>
+                    {lateRow ? "متأخر" : st.label} · التسليم {pickupLabel(o.pickupAt)} · {o.branchName}
+                    {balancePiasters > 0 ? ` · باقي ${egp(balancePiasters)} ج` : " · خالص"}
+                  </div>
+                  <div className={`text-[17px] mt-2 leading-relaxed ${hero ? "text-onaccent/70" : "text-grey"}`}>
+                    {o.inscription ? `«${o.inscription}» · ` : ""}{ar(o.code)} · {ar(o.customerPhone)} · إجمالي {egp(o.totalPiasters)} ج · عربون {egp(o.depositPiasters)} ج
+                  </div>
+                </div>
+                {st.action ? (
+                  <button disabled={pending}
+                    onClick={() => run(() => o.status === "READY" ? cakeCollectAction(o.id) : cakeAdvanceAction(o.id))}
+                    className={`h-[60px] px-7 rounded-[18px] text-[19px] font-bold whitespace-nowrap shrink-0 disabled:opacity-45 ${hero ? "bg-panel text-accent shadow-[0_2px_8px_rgb(62_18_32/.25)]" : "bg-panel text-accent hover:bg-pinksoft"}`}>
+                    {st.action}
+                  </button>
+                ) : (
+                  <div className="text-[20px] font-bold whitespace-nowrap shrink-0 text-grey">{st.label}</div>
+                )}
+              </div>
+            );
+          })}
+          {shown.length === 0 && (
+            <div className="rounded-[22px] bg-panel2 px-7 py-8 text-[18px] text-grey">
+              مفيش طلبات في الحالة دي في {branchName} — سجّل طلب جديد من اللوح اللي جنبك.
+            </div>
+          )}
+        </div>
+
+        <div className="shrink-0 grid grid-cols-3 px-8 py-6">
+          {[
+            { label: "طلبات مفتوحة", value: ar(open.length), sub: late ? `منهم ${ar(late)} متأخر` : "مفيش متأخر" },
+            { label: "عربون معانا (التزام)", value: `${egp(deposits)} ج`, sub: "مش مبيعات لسه" },
+            { label: "باقي عند التسليم", value: `${egp(balance)} ج`, sub: "بيتقبض مع التسليم" },
+          ].map((t) => (
+            <div key={t.label} className="bg-panel2 rounded-[22px] px-7 py-6 min-w-0">
+              <div className="text-[17px] text-grey">{t.label}</div>
+              <div className="text-[38px] font-bold leading-tight mt-3 whitespace-nowrap">{t.value}</div>
+              <div className="text-[17px] text-grey mt-2">{t.sub}</div>
+            </div>
+          ))}
+        </div>
+      </Panel>
+
+      <Panel className="min-h-0">
+        <div className="px-8 pt-7 pb-5 shrink-0">
+          <h2 className="text-[28px] font-bold leading-snug">طلب تورتة جديد</h2>
+          <div className="text-[17px] text-grey mt-2">العربون التزام على المحل لحد التسليم</div>
+        </div>
+        <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 pb-7 flex flex-col gap-5">
+          <BigField label="اسم العميل">
+            <input value={form.customerName} onChange={(e) => setForm({ ...form, customerName: e.target.value })} className={bigInput} placeholder="أم يوسف" />
+          </BigField>
+          <BigField label="الموبايل">
+            <input value={form.customerPhone} onChange={(e) => setForm({ ...form, customerPhone: e.target.value })} className={bigInput} placeholder="٠١٠٠…" />
+          </BigField>
+          <BigField label="التورتة والحشو">
+            <input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className={bigInput} placeholder="شوكولاتة وسط · حشو موس" />
+          </BigField>
+          <BigField label="الكتابة عليها بالحرف">
+            <input value={form.inscription} onChange={(e) => setForm({ ...form, inscription: e.target.value })} className={bigInput} placeholder="كل سنة وانت طيب" />
+          </BigField>
+          <div className="grid grid-cols-2">
+            <BigField label="فرع الاستلام">
+              <select value={form.branchId} onChange={(e) => setForm({ ...form, branchId: e.target.value })} className={`${bigInput} cursor-pointer`}>
+                {shops.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
+            </BigField>
+            <BigField label="ميعاد الاستلام">
+              <input type="datetime-local" value={form.pickupAt} onChange={(e) => setForm({ ...form, pickupAt: e.target.value })} className={bigInput} />
+            </BigField>
+          </div>
+          <div className="grid grid-cols-2">
+            <BigField label="الإجمالي (ج)">
+              <input value={form.total} onChange={(e) => setForm({ ...form, total: e.target.value })} inputMode="numeric" className={`${bigInput} text-[26px] font-bold`} placeholder="٠" />
+            </BigField>
+            <BigField label="العربون (ج)">
+              <input value={form.deposit} onChange={(e) => setForm({ ...form, deposit: e.target.value })} inputMode="numeric" className={`${bigInput} text-[26px] font-bold`} placeholder="٠" />
+            </BigField>
+          </div>
+          <button onClick={submit} disabled={pending || !form.customerName || !form.pickupAt || !form.total}
+            className="h-[68px] rounded-[18px] bg-accent text-onaccent text-[21px] font-bold shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight disabled:opacity-45 disabled:shadow-none shrink-0">
+            {pending ? "بيسجّل…" : "سجّل الطلب"}
+          </button>
+        </div>
+      </Panel>
+    </div>
+  );
+}
