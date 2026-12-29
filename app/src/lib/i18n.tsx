@@ -392,7 +392,7 @@ export function LanguageToggle({ className = "", rail = false }: { className?: s
   const label = locale === "ar" ? "English" : "العربية";
   if (rail) return (
     <button data-no-i18n onClick={toggle} title={label} aria-label={label}
-      className={`w-[64px] h-[64px] rounded-[20px] grid place-items-center bg-panel2 text-grey hover:text-ink shrink-0 ${className}`}>
+      className={`w-[52px] h-[52px] sm:w-[58px] sm:h-[58px] rounded-[20px] grid place-items-center bg-panel2 text-grey hover:text-ink shrink-0 ${className}`}>
       <span className="flex flex-col items-center gap-0.5">
         <Languages size={24} />
         <span className="text-[16px] font-bold leading-none">{locale === "ar" ? "EN" : "ع"}</span>

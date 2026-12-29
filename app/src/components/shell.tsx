@@ -225,8 +225,8 @@ export default function Shell({ data }: { data: Snapshot }) {
   return (
     <div data-theme={dark?"dark":"light"} data-density={touch?"touch":"ops"} className="h-screen overflow-hidden flex bg-porcelain text-ink">
       {/* ريل: أيقونات كبيرة في مربعات فاتحة، النشط مارون، شمس واحدة + خروج */}
-      <nav aria-label="الشاشات" className="shrink-0 min-h-0 w-[72px] sm:w-[82px] xl:w-[90px] bg-rail flex flex-col items-center py-6 px-4 gap-3 overflow-y-auto scroll-thin">
-        <div className="flex flex-col items-center gap-3">
+      <nav aria-label="الشاشات" className="rail shrink-0 min-h-0 w-[72px] sm:w-[82px] xl:w-[90px] bg-rail flex flex-col items-center py-[18px] px-[16px] gap-[10px] overflow-y-auto scroll-thin">
+        <div className="flex flex-col items-center gap-[10px]">
         {nav.map((n) => {
           const active = screen === n.id;
           return (
@@ -238,7 +238,7 @@ export default function Shell({ data }: { data: Snapshot }) {
           );
         })}
         </div>
-        <div className="mt-auto flex flex-col items-center gap-3 pt-4">
+        <div className="mt-auto flex flex-col items-center gap-[10px] pt-[10px]">
           <LanguageToggle rail />
           <button title={theme==="dark"?"الوضع الفاتح":"الوضع الغامق"} aria-label="تبديل الثيم" onClick={toggleTheme}
             className="w-[52px] h-[52px] sm:w-[58px] sm:h-[58px] xl:w-[58px] xl:h-[58px] rounded-[20px] grid place-items-center bg-panel2 text-grey hover:text-ink shrink-0">

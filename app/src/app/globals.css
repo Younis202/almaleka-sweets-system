@@ -121,6 +121,11 @@ h1,h2,h3,p,span,div{overflow-wrap:break-word}
 
 /* ===== هوية زرار واحدة: ظل مكثف تحت كل زرار، بيتداس وينزل — زي الناف ===== */
 button{box-shadow:0 3px 0 rgb(62 18 32/.22)}
+/* ريل الناف المعتمد: مربعات مسطحة، الظل المكثف للنشط المارون بس */
+nav.rail button{box-shadow:none}
+nav.rail button[aria-current="true"]{box-shadow:0 3px 0 rgb(62 18 32)}
+nav.rail button:active:not(:disabled){box-shadow:none}
+nav.rail button[aria-current="true"]:active{box-shadow:0 1px 0 rgb(62 18 32)}
 button:active:not(:disabled){transform:translateY(2px);box-shadow:0 1px 0 rgb(62 18 32/.22)}
 button:disabled{box-shadow:none}
 summary{list-style:none}summary::-webkit-details-marker{display:none}
