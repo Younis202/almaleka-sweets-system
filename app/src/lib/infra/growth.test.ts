@@ -38,6 +38,7 @@ beforeAll(async () => {
   const emp = await db.employee.create({ data: { code: "emp-1", name: "محمود س.", role: "كاشير",
     branchId, userId: c.id, monthlyPiasters: 900000, restWeekday: 5 } });
   employeeId = emp.id;
+  await svc.openShift(db, cashier, { branchId, openingCashPiasters: 0 });
 });
 afterAll(async () => { await db.$disconnect(); rmSync(DB_PATH, { force: true }); });
 
@@ -100,7 +101,8 @@ describe("توصيل وولاء", () => {
     expect(r.order.totalPiasters).toBe(24000 + 2500);
     const dup = await svc.createDeliveryOrder(db, cashier, {
       branchId, customerName: "أم يوسف", phone: "01001234567", address: "شارع الجمهورية عمارة ٥",
-      lines: [{ productId, qtyMilli: 1000 }], idempotencyKey: "del-1" });
+      channel: "WHATSAPP", lines: [{ productId, qtyMilli: 1000 }],
+      deliveryFeePiasters: 2500, paymentMethod: "CASH", idempotencyKey: "del-1" });
     expect(dup.duplicate).toBe(true);
     const stock = () => db.inventoryBatch.aggregate({ where: { branchId, productId }, _sum: { qtyMilli: true } });
     expect((await stock())._sum.qtyMilli).toBe(20000); // لسه حجز

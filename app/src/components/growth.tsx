@@ -5,10 +5,11 @@
 import { useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, unitLabel } from "@/lib/format";
-import { Panel, StatusText, type Tone } from "./shared";
+import { Panel, StatusText, bigInputOnSoft as input, type Tone } from "./shared";
 import {
   attendanceMarkAction, payrollPayAction, deliveryCreateAction, deliveryAdvanceAction,
-  loyaltyRedeemAction, etaQueueAction, etaRetryAction,
+  loyaltyRedeemAction, etaQueueAction, etaRetryAction, employeeCreateAction,
+  payrollAdvanceAction, customerCreateAction, deliveryCancelAction, etaRetryQueueAction,
 } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
 import { ROLE_LABEL, type Role } from "@/lib/domain/core";
@@ -16,9 +17,8 @@ import { ROLE_LABEL, type Role } from "@/lib/domain/core";
 const ATTENDANCE = [["PRESENT", "حاضر"], ["LATE", "متأخر"], ["ABSENT", "غايب"]] as const;
 const DELIVERY: Record<string, { label: string; tone: Tone; next?: string }> = {
   NEW: { label: "جديد", tone: "warning", next: "ابدأ التحضير" },
-  PREPARING: { label: "بيتحضّر", tone: "info", next: "جاهز" },
-  READY: { label: "جاهز", tone: "info", next: "طلّعه" },
-  OUT: { label: "في الطريق", tone: "info", next: "اتسلّم" },
+  PREPARING: { label: "بيتحضّر", tone: "info", next: "طلّعه للتوصيل" },
+  OUT_FOR_DELIVERY: { label: "في الطريق", tone: "info", next: "اتسلّم" },
   DELIVERED: { label: "اتسلّم", tone: "success" },
   CANCELLED: { label: "اتلغى", tone: "danger" },
 };
@@ -29,12 +29,11 @@ const ETA: Record<string, { label: string; tone: Tone }> = {
   FAILED: { label: "فشلت", tone: "danger" },
 };
 const PAY: Record<string, string> = { CASH: "كاش", CARD: "كارت", WALLET: "محفظة" };
-const OPEN = ["NEW", "PREPARING", "READY", "OUT"];
+const OPEN = ["NEW", "PREPARING", "OUT_FOR_DELIVERY"];
 /** الصفر العربي نقطة صغيرة بتضيع في الرقم الكبير — بيتكتب كلمة. */
 const bigNum = (n: number) => (n === 0 ? "صفر" : ar(n));
 const money = (piasters: number) => (piasters === 0 ? "صفر" : `${egp(piasters)} ج`);
 
-const input = "w-full h-[60px] bg-panel rounded-[16px] px-5 text-[19px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint";
 const rowBtn = "min-h-[52px] px-6 rounded-[14px] bg-pinksoft text-accent text-[18px] font-bold hover:bg-accent hover:text-onaccent disabled:opacity-45 whitespace-nowrap shrink-0";
 const row = "rounded-[20px] bg-panel2 px-6 py-5 shrink-0";
 const sub = "text-[16px] text-accentlight mt-1.5 leading-relaxed";
@@ -81,6 +80,13 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
   const [tab, setTab] = useState<Tab>("people");
   const [payConfirm, setPayConfirm] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  const [peopleForm, setPeopleForm] = useState<"employee" | "advance" | null>(null);
+  const [emp, setEmp] = useState({ name: "", role: "", branchId: "", monthly: "", rest: "5", phone: "" });
+  const [adv, setAdv] = useState({ employeeId: "", amount: "", note: "" });
+  const [custForm, setCustForm] = useState(false);
+  const [cust, setCust] = useState({ name: "", phone: "", address: "", branchId: "" });
+  const [cancelId, setCancelId] = useState<string | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
   const [redeemId, setRedeemId] = useState<string | null>(null);
   const [redeemPts, setRedeemPts] = useState("");
   const shops = data.branches.filter((b) => b.kind === "SHOP");
@@ -144,19 +150,107 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                 ["الشهر", payroll.periodLabel],
                 ["اتصرف منها", money(payroll.totalPaidPiasters)],
               ]}
-              action={firstDue ? (
-                <button disabled={pending} className={decisionBtn}
-                  onClick={() => setPayConfirm(firstDue.id)}>
-                  اصرف {firstDue.name} — {egp(dueOf(firstDue))} ج
-                </button>
-              ) : <button disabled className={decisionBtn}>المرتبات خالصة</button>}
+              action={<>
+                {firstDue ? (
+                  <button disabled={pending} className={decisionBtn}
+                    onClick={() => setPayConfirm(firstDue.id)}>
+                    اصرف <span data-no-i18n>{firstDue.name}</span> — {egp(dueOf(firstDue))} ج
+                  </button>
+                ) : <button disabled className={decisionBtn}>المرتبات خالصة</button>}
+                <div className="flex gap-3 mt-3">
+                  <button aria-pressed={peopleForm === "employee"} onClick={() => setPeopleForm(peopleForm === "employee" ? null : "employee")}
+                    className="flex-1 min-h-[54px] px-4 rounded-[16px] bg-white/13 text-onaccent text-[18px] font-bold hover:bg-white/20">موظف جديد</button>
+                  <button aria-pressed={peopleForm === "advance"} onClick={() => setPeopleForm(peopleForm === "advance" ? null : "advance")}
+                    className="flex-1 min-h-[54px] px-4 rounded-[16px] bg-white/13 text-onaccent text-[18px] font-bold hover:bg-white/20">سلفة جديدة</button>
+                </div>
+              </>}
             />
             <div className="flex flex-col gap-3 min-w-0">
+              {peopleForm === "employee" && (
+                <div className="rounded-[22px] bg-pinksoft px-6 py-6 shrink-0">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    <Field label="اسم الموظف">
+                      <input value={emp.name} autoFocus placeholder="الاسم بالكامل"
+                        onChange={(e) => setEmp({ ...emp, name: e.target.value })} className={input} />
+                    </Field>
+                    <Field label="الشغلانة">
+                      <input value={emp.role} placeholder="كاشير، شيف، سائق…"
+                        onChange={(e) => setEmp({ ...emp, role: e.target.value })} className={input} list="almaleka-roles" />
+                      <datalist id="almaleka-roles">
+                        {[...new Set(people.map((x) => x.role))].map((r) => <option key={r} value={r} />)}
+                      </datalist>
+                    </Field>
+                    <Field label="المرتب الشهري (ج)">
+                      <input value={emp.monthly} inputMode="decimal" placeholder="٠"
+                        onChange={(e) => setEmp({ ...emp, monthly: e.target.value })} className={input} />
+                    </Field>
+                    <Field label="المكان">
+                      <select value={emp.branchId} onChange={(e) => setEmp({ ...emp, branchId: e.target.value })}
+                        className={`${input} ps-5 pe-11 cursor-pointer`}>
+                        <option value="">من غير فرع</option>
+                        {data.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                      </select>
+                    </Field>
+                    <Field label="يوم الراحة">
+                      <select value={emp.rest} onChange={(e) => setEmp({ ...emp, rest: e.target.value })}
+                        className={`${input} ps-5 pe-11 cursor-pointer`}>
+                        {[["5", "الجمعة"], ["6", "السبت"], ["0", "الأحد"], ["1", "الاثنين"], ["2", "الثلاثاء"], ["3", "الأربعاء"], ["4", "الخميس"]]
+                          .map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                      </select>
+                    </Field>
+                    <Field label="الموبايل (اختياري)">
+                      <input value={emp.phone} inputMode="tel" placeholder="٠١٠٠٠٠٠٠٠٠٠"
+                        onChange={(e) => setEmp({ ...emp, phone: e.target.value })} className={input} />
+                    </Field>
+                  </div>
+                  <button disabled={pending || !emp.name.trim() || !emp.role.trim() || parseNum(emp.monthly) <= 0}
+                    onClick={() => run(() => employeeCreateAction({
+                      name: emp.name.trim(), role: emp.role.trim(),
+                      branchId: emp.branchId || undefined,
+                      monthlyPiasters: Math.round(parseNum(emp.monthly) * 100),
+                      restWeekday: Number(emp.rest), phone: emp.phone.trim() || undefined,
+                    }), () => { setPeopleForm(null); setEmp({ name: "", role: "", branchId: "", monthly: "", rest: "5", phone: "" }); })}
+                    className="mt-6 w-full h-[64px] rounded-[16px] bg-accent text-onaccent text-[20px] font-bold ds-press hover:bg-accentlight disabled:opacity-45 disabled:shadow-none">
+                    {pending ? "بيعمل…" : "اعمل الموظف"}
+                  </button>
+                </div>
+              )}
+              {peopleForm === "advance" && (
+                <div className="rounded-[22px] bg-pinksoft px-6 py-6 shrink-0">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    <Field label="الموظف">
+                      <select value={adv.employeeId || people[0]?.id || ""} onChange={(e) => setAdv({ ...adv, employeeId: e.target.value })}
+                        className={`${input} ps-5 pe-11 cursor-pointer`}>
+                        {people.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                      </select>
+                    </Field>
+                    <Field label="مبلغ السلفة (ج)">
+                      <input value={adv.amount} autoFocus inputMode="decimal" placeholder="٠"
+                        onChange={(e) => setAdv({ ...adv, amount: e.target.value })} className={input} />
+                    </Field>
+                    <div className="md:col-span-2">
+                      <Field label="ملحوظة (اختياري)">
+                        <input value={adv.note} placeholder="سبب السلفة…"
+                          onChange={(e) => setAdv({ ...adv, note: e.target.value })} className={input} />
+                      </Field>
+                    </div>
+                  </div>
+                  <button disabled={pending || !(adv.employeeId || people[0]?.id) || parseNum(adv.amount) <= 0}
+                    onClick={() => run(() => payrollAdvanceAction({
+                      employeeId: adv.employeeId || people[0].id,
+                      amountPiasters: Math.round(parseNum(adv.amount) * 100),
+                      note: adv.note.trim() || undefined,
+                    }), () => { setPeopleForm(null); setAdv({ employeeId: "", amount: "", note: "" }); })}
+                    className="mt-6 w-full h-[64px] rounded-[16px] bg-accent text-onaccent text-[20px] font-bold ds-press hover:bg-accentlight disabled:opacity-45 disabled:shadow-none">
+                    {pending ? "بيسجّل…" : "سجّل السلفة"}
+                  </button>
+                </div>
+              )}
               {people.map((p) => (
                 <div key={p.id} className={row}>
                   <div className="flex items-center gap-5 flex-wrap">
                     <div className="flex-1 min-w-[190px]">
-                      <div className="text-[21px] font-bold leading-snug">{p.name}</div>
+                      <div data-no-i18n className="text-[21px] font-bold leading-snug">{p.name}</div>
                       <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(125px,1fr))"}}>
                         <div className="fact"><span>الشغلانة</span><b>{ROLE_LABEL[p.role as Role] ?? p.role}</b></div>
                         {p.branchName && <div className="fact"><span>المكان</span><b>{p.branchName}</b></div>}
@@ -294,11 +388,11 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                   <div key={o.id} className={`${row} flex items-center gap-5 flex-wrap`}>
                     <div className="flex-1 min-w-[220px]">
                       <div className="text-[21px] font-bold leading-snug">
-                        {o.customerName}
+                        <span data-no-i18n>{o.customerName}</span>
                         <span className="text-accentlight font-semibold text-[17px]"> · {ar(o.code)}</span>
                       </div>
                       <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(135px,1fr))"}}>
-                        <div className="fact"><span>العنوان</span><b>{o.address}</b></div>
+                        <div className="fact"><span>العنوان</span><b data-no-i18n>{o.address}</b></div>
                         <div className="fact"><span>الموبايل</span><b>{ar(o.phone)}</b></div>
                         <div className="fact"><span>من فرع</span><b>{o.branchName}</b></div>
                         <div className="fact"><span>الدفع</span><b>{PAY[o.paymentMethod] ?? o.paymentMethod}</b></div>
@@ -309,11 +403,34 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                     <div className="text-[26px] font-bold text-accent whitespace-nowrap shrink-0">
                       {egp(o.totalPiasters)} ج
                     </div>
-                    {st.next && (
-                      <button disabled={pending} className={rowBtn}
-                        onClick={() => run(() => deliveryAdvanceAction(o.id))}>
-                        {st.next}
+                    <span className="flex gap-2.5 shrink-0">
+                      {st.next && (
+                        <button disabled={pending} className={rowBtn}
+                          onClick={() => run(() => deliveryAdvanceAction(o.id))}>
+                          {st.next}
+                        </button>
+                      )}
+                      <button disabled={pending} aria-expanded={cancelId === o.id}
+                        onClick={() => { setCancelId(cancelId === o.id ? null : o.id); setCancelReason(""); }}
+                        className="min-h-[52px] px-5 rounded-[14px] bg-panel text-danger text-[18px] font-bold hover:bg-pinksoft disabled:opacity-45 whitespace-nowrap">
+                        إلغاء الطلب
                       </button>
+                    </span>
+                    {cancelId === o.id && (
+                      <span className="w-full flex flex-wrap items-end gap-3">
+                        <span className="flex-1 min-w-[200px]">
+                          <Field label="سبب الإلغاء (اختياري)">
+                            <input value={cancelReason} autoFocus placeholder="الزبون لغى…"
+                              onChange={(e) => setCancelReason(e.target.value)} className={input} />
+                          </Field>
+                        </span>
+                        <button disabled={pending}
+                          onClick={() => run(() => deliveryCancelAction(o.id, cancelReason.trim() || undefined),
+                            () => { setCancelId(null); setCancelReason(""); })}
+                          className="h-[60px] px-7 rounded-[16px] bg-danger text-onaccent text-[18px] font-bold ds-press disabled:opacity-45 whitespace-nowrap">
+                          {pending ? "بيلغي…" : "أكّد الإلغاء"}
+                        </button>
+                      </span>
                     )}
                   </div>
                 );
@@ -331,10 +448,10 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                       <div key={o.id} className={`${row} flex items-center gap-5 flex-wrap`}>
                         <div className="flex-1 min-w-[220px]">
                           <div className="text-[20px] font-bold leading-snug">
-                            {o.customerName}
+                            <span data-no-i18n>{o.customerName}</span>
                             <span className="text-accentlight font-semibold text-[17px]"> · {ar(o.code)}</span>
                           </div>
-                          <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))"}}><div className="fact"><span>العنوان</span><b>{o.address}</b></div><div className="fact"><span>من فرع</span><b>{o.branchName}</b></div></div>
+                          <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))"}}><div className="fact"><span>العنوان</span><b data-no-i18n>{o.address}</b></div><div className="fact"><span>من فرع</span><b>{o.branchName}</b></div></div>
                         </div>
                         <StatusText tone={st.tone}>{st.label}</StatusText>
                         <div className="text-[22px] font-bold text-accent whitespace-nowrap shrink-0">
@@ -359,19 +476,58 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                 ["زباين الولاء", bigNum(customers.length)],
                 ["نقط اتبدلت لحد دلوقتي", bigNum(loyalty.pointsRedeemed)],
               ]}
-              action={customers[0] && customers[0].points > 0 ? (
-                <button className={decisionBtn}
-                  onClick={() => { setRedeemId(customers[0].id); setRedeemPts(""); }}>
-                  بدّل نقط {customers[0].name}
+              action={<>
+                {customers[0] && customers[0].points > 0 ? (
+                  <button className={decisionBtn}
+                    onClick={() => { setRedeemId(customers[0].id); setRedeemPts(""); }}>
+                    بدّل نقط <span data-no-i18n>{customers[0].name}</span>
+                  </button>
+                ) : <button disabled className={decisionBtn}>مفيش نقط تتبدل</button>}
+                <button aria-pressed={custForm} onClick={() => setCustForm((v) => !v)}
+                  className="w-full min-h-[54px] px-4 rounded-[16px] bg-white/13 text-onaccent text-[18px] font-bold hover:bg-white/20 mt-3">
+                  عميل جديد
                 </button>
-              ) : <button disabled className={decisionBtn}>مفيش نقط تتبدل</button>}
+              </>}
             />
             <div className="flex flex-col gap-3 min-w-0">
+              {custForm && (
+                <div className="rounded-[22px] bg-pinksoft px-6 py-6 shrink-0">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    <Field label="اسم العميل">
+                      <input value={cust.name} autoFocus placeholder="اسم الزبون"
+                        onChange={(e) => setCust({ ...cust, name: e.target.value })} className={input} />
+                    </Field>
+                    <Field label="الموبايل">
+                      <input value={cust.phone} inputMode="tel" placeholder="٠١٠٠٠٠٠٠٠٠٠"
+                        onChange={(e) => setCust({ ...cust, phone: e.target.value })} className={input} />
+                    </Field>
+                    <Field label="العنوان (اختياري)">
+                      <input value={cust.address} placeholder="الشارع والحي"
+                        onChange={(e) => setCust({ ...cust, address: e.target.value })} className={input} />
+                    </Field>
+                    <Field label="فرع التعامل (اختياري)">
+                      <select value={cust.branchId} onChange={(e) => setCust({ ...cust, branchId: e.target.value })}
+                        className={`${input} ps-5 pe-11 cursor-pointer`}>
+                        <option value="">من غير فرع</option>
+                        {shops.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                      </select>
+                    </Field>
+                  </div>
+                  <button disabled={pending || !cust.name.trim() || !cust.phone.trim()}
+                    onClick={() => run(() => customerCreateAction({
+                      name: cust.name.trim(), phone: cust.phone.trim(),
+                      address: cust.address.trim() || undefined, branchId: cust.branchId || undefined,
+                    }), () => { setCustForm(false); setCust({ name: "", phone: "", address: "", branchId: "" }); })}
+                    className="mt-6 w-full h-[64px] rounded-[16px] bg-accent text-onaccent text-[20px] font-bold ds-press hover:bg-accentlight disabled:opacity-45 disabled:shadow-none">
+                    {pending ? "بيعمل…" : "اعمل العميل"}
+                  </button>
+                </div>
+              )}
               {customers.map((c) => (
                 <div key={c.id} className={row}>
                   <div className="flex items-center gap-5 flex-wrap">
                     <div className="flex-1 min-w-[200px]">
-                      <div className="text-[21px] font-bold leading-snug">{c.name}</div>
+                      <div data-no-i18n className="text-[21px] font-bold leading-snug">{c.name}</div>
                       <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(135px,1fr))"}}>
                         <div className="fact"><span>الموبايل</span><b>{ar(c.phone)}</b></div>
                         <div className="fact"><span>زيارة</span><b>{ar(c.visits)}</b></div>
@@ -434,11 +590,17 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                 ["اتبعتت", bigNum(eta.submitted)],
                 ["فشلت", bigNum(eta.failed)],
               ]}
-              action={
+              action={<>
                 <button disabled={pending} className={decisionBtn} onClick={() => run(() => etaQueueAction())}>
                   {pending ? "بيجهّز…" : "ضيف فواتير النهاردة"}
                 </button>
-              }
+                {eta.queued > 0 && (
+                  <button disabled={pending} onClick={() => run(() => etaRetryQueueAction())}
+                    className="w-full min-h-[54px] px-4 rounded-[16px] bg-white/13 text-onaccent text-[18px] font-bold hover:bg-white/20 mt-3 disabled:opacity-45">
+                    إعادة تجهيز الطابور
+                  </button>
+                )}
+              </>}
             />
             <div className="flex flex-col gap-3 min-w-0">
               {!etaReady && (
@@ -461,14 +623,14 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                         </span>
                         <StatusText tone={st.tone}>{st.label}</StatusText>
                       </div>
-                      {d.status === "FAILED" && d.error && (
+                      {(d.status === "FAILED" || d.status === "QUEUED") && d.error && (
                         <div className="text-[16px] font-semibold text-danger mt-2 leading-relaxed">{d.error}</div>
                       )}
                     </div>
                     <div className="text-[26px] font-bold text-accent whitespace-nowrap shrink-0">
                       {egp(d.totalPiasters)} ج
                     </div>
-                    {d.status === "FAILED" && (
+                    {(d.status === "FAILED" || d.status === "QUEUED") && (
                       <button disabled={pending} className={rowBtn}
                         onClick={() => run(() => etaRetryAction(d.id))}>
                         حاول تاني

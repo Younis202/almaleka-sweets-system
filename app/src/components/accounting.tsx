@@ -5,13 +5,12 @@
 import { useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp } from "@/lib/format";
-import { Panel } from "./shared";
+import { Panel, bigInput } from "./shared";
 import { DEFAULT_DEVICES, connectSerialScale, escposReceipt } from "@/lib/domain/devices";
 import { etaStatus } from "@/lib/domain/accounting";
 import { settingAction } from "@/app/actions";
 import type { Notify } from "./use-action";
 
-const bigInput = "w-full h-[64px] bg-panel2 rounded-[18px] px-6 text-[20px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint";
 function BigField({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block min-w-0">

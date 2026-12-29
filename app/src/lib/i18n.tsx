@@ -13,6 +13,17 @@ import { dict3 } from "./i18n-dict-3";
 export type { Locale };
 
 const CORE: Record<string, string> = {
+  "طلّعه للتوصيل": "Send it out", "موظف جديد": "New employee", "سلفة جديدة": "New advance",
+  "اعمل الموظف": "Create employee", "سجّل السلفة": "Record advance", "عميل جديد": "New customer",
+  "اعمل العميل": "Create customer", "خامة جديدة": "New ingredient", "اعمل الخامة": "Create ingredient",
+  "اسم الموظف": "Employee name", "الاسم بالكامل": "Full name", "كاشير، شيف، سائق…": "Cashier, chef, driver…",
+  "المرتب الشهري (ج)": "Monthly salary (EGP)", "يوم الراحة": "Rest day", "الموبايل (اختياري)": "Mobile (optional)",
+  "مبلغ السلفة (ج)": "Advance amount (EGP)", "ملحوظة (اختياري)": "Note (optional)", "سبب السلفة…": "Advance reason…",
+  "العنوان (اختياري)": "Address (optional)", "فرع التعامل (اختياري)": "Home branch (optional)",
+  "سبب الإلغاء (اختياري)": "Cancellation reason (optional)", "الزبون لغى…": "Customer cancelled…",
+  "بيلغي…": "Cancelling…", "إعادة تجهيز الطابور": "Retry the queue", "اسم الخامة": "Ingredient name",
+  "مثال: سمن بلدي": "e.g. ghee", "وحدة الخامة": "Ingredient unit", "باللتر": "By litre",
+  "تكلفة الوحدة (ج)": "Unit cost (EGP)", "اسم الزبون": "Customer name",
   "لـ": "to", "لسه مفيش بيع النهاردة، وامبارح بيعنا": "No sales yet today; yesterday we sold",
   "كلمني عن النهاردة": "Give me today's briefing",
   "إيه اللي مستني قراري؟": "What needs my decision?",

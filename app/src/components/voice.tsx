@@ -1107,6 +1107,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
       className="flex items-center gap-3 h-[54px] ps-2 pe-6 rounded-full text-[19px] font-bold bg-white text-brand ds-elev-pop ring-1 ring-black/5 hover:bg-pinksoft focus-visible:outline-4 focus-visible:outline-offset-2">
       <span className="w-[42px] h-[42px] rounded-full bg-accent text-onaccent grid place-items-center shrink-0"><Mic size={21} /></span> {L("اتكلم", "Speak")}
     </button>
+    {open && <div aria-hidden onClick={() => close()} className="fixed inset-0 z-30 bg-black/45" />}
     {open && <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={L("الصوت", "Voice")}
       className="fixed inset-x-3 top-[150px] sm:top-[96px] lg:inset-x-auto lg:left-1/2 lg:-translate-x-1/2 lg:top-[92px] z-40 w-auto lg:w-[1160px] max-w-none lg:max-w-[calc(100vw-48px)] max-h-[calc(100dvh-170px)] sm:max-h-[calc(100dvh-120px)] lg:max-h-[calc(100vh-120px)] overflow-y-auto scroll-thin bg-porcelain text-ink rounded-[32px] ds-elev-modal p-4 sm:p-6">
       <div className="flex flex-wrap items-center px-3 pb-5 gap-x-4 gap-y-3">

@@ -96,11 +96,13 @@ export interface GrowthPayrollEmployeeDTO {
   monthlyPiasters: number; presentDays: number; absentDays: number;
   lateMinutes: number; overtimeMinutes: number;
   advancesPiasters: number; netPiasters: number; paidPiasters: number;
+  branchId?: string | null;
   /** حضور النهاردة: PRESENT/LATE/ABSENT أو فاضي لسه ما اتسجلش */
   todayStatus: string;
 }
 export interface GrowthDeliveryOrderDTO {
   id: string; code: string; customerName: string; phone: string; address: string;
+  branchId?: string; customerId?: string | null;
   branchName: string; status: string; totalPiasters: number; deliveryFeePiasters: number;
   paymentMethod: string; createdAt: string;
   /** عدد سطور الطلب (أصناف مختلفة) */
@@ -109,6 +111,8 @@ export interface GrowthDeliveryOrderDTO {
 export interface GrowthLoyaltyCustomerDTO {
   id: string; name: string; phone: string; points: number; visits: number;
   spentPiasters: number; lastVisitAt: string | null;
+  /** رصيد قسائم قابل للصرف في البيع + فرع تسجيل العميل */
+  creditPiasters?: number; branchId?: string | null;
 }
 export interface GrowthEtaDocumentDTO {
   id: string; code: string; kind: string; status: string;

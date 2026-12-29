@@ -2,11 +2,11 @@
 /** هيكل الملكة — مخططات v2 (بحث ٢٥): بوابة بسطحين، ريل أيقونات كبيرة،
  *  عنوان + بحث كبسولة في النص + «اتكلم» فوق الشمال. مفيش شريط تحكم تاني؛
  *  فلترة الفرع/اليوم جوه حالة اليوم. كل الأرقام من قاعدة البيانات. */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   LayoutGrid, Receipt, ChefHat, Store, CakeSlice, ChartColumn,
-  Search, Settings, ChevronDown, Share, Package, Clock3, LogOut, Sun,
+  Search, Settings, Share, Package, Clock3, LogOut, Sun,
   Crown, Mic as MicIcon, Landmark, Users,
 } from "lucide-react";
 import type { Snapshot } from "@/lib/types";
@@ -54,8 +54,19 @@ function ChipSelect({ value, options, onChange, label }: {
         className="rounded-full h-[58px] ps-7 pe-12 text-[19px] font-semibold outline-none cursor-pointer bg-panel ds-elev-card">
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
-      <ChevronDown size={19} className="absolute end-3 top-1/2 -translate-y-1/2 text-grey pointer-events-none" />
     </span>
+  );
+}
+
+function Toast({ toast, plain = false }: { toast: { msg: string; error: boolean } | null; plain?: boolean }) {
+  if (!toast) return null;
+  return (
+    <div role={toast.error ? "alert" : "status"}
+      className={plain
+        ? `fixed bottom-6 start-6 z-40 max-w-[calc(100vw-48px)] text-[17px] font-bold leading-relaxed ${toast.error ? "text-danger" : "text-success"}`
+        : `fixed bottom-6 left-1/2 -translate-x-1/2 z-40 max-w-[calc(100vw-32px)] px-7 py-4 rounded-[24px] bg-panel ds-elev-pop text-[17px] font-bold leading-relaxed text-center ${toast.error ? "text-danger" : "text-success"}`}>
+      {toast.msg}
+    </div>
   );
 }
 
@@ -95,9 +106,12 @@ export default function Shell({ data }: { data: Snapshot }) {
     ? (data.user.branchId && shops.some((b) => b.id === data.user.branchId) ? data.user.branchId : shops[0]?.id ?? "")
     : branchId;
 
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (toastTimer.current) clearTimeout(toastTimer.current); }, []);
   const notify = (msg: string, error = false) => {
     setToast({ msg, error });
-    setTimeout(() => setToast(null), 4200);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 4200);
   };
   const goSearch = () => {
     const q = searchQ.trim(); if (!q) return;
@@ -161,7 +175,7 @@ export default function Shell({ data }: { data: Snapshot }) {
         className="bg-brand text-white text-start px-6 sm:px-10 2xl:px-16 py-5 sm:py-8 2xl:py-12 flex flex-col hover:brightness-110 focus-visible:outline-4 focus-visible:-outline-offset-4">
         <span className="flex items-center justify-between">
           <span className="inline-flex items-center gap-3 text-[20px] font-semibold"><Crown size={27}/> الملكة</span>
-          <span className="text-[20px] text-white/85">{data.user.name}</span>
+          <span data-no-i18n className="text-[20px] text-white/85">{data.user.name}</span>
         </span>
         <span className="mt-4 sm:mt-14 block">
           <span className="block text-[clamp(34px,4.6vw,82px)] font-bold leading-[1.15]">البسيط</span>
@@ -205,7 +219,7 @@ export default function Shell({ data }: { data: Snapshot }) {
           </span>
         </span>
       </button>
-      {toast && <div role="status" className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-40 px-7 py-4 rounded-full bg-panel ds-elev-pop text-[17px] font-bold whitespace-nowrap ${toast.error ? "text-danger" : "text-success"}`}>{toast.msg}</div>}
+      <Toast toast={toast} />
     </div>); }
   if (entry === "simple") return (
     <div data-theme={theme} className="relative">
@@ -219,7 +233,7 @@ export default function Shell({ data }: { data: Snapshot }) {
           <button title="خروج" aria-label="خروج" onClick={() => void logout()}
             className="h-[54px] w-[54px] rounded-full grid place-items-center bg-panel text-grey ds-elev-card hover:text-danger"><LogOut size={24}/></button>
         </>} />
-      {toast && <div role="status" className={`fixed bottom-6 start-6 text-[17px] font-bold ${toast.error?"text-danger":"text-success"}`}>{toast.msg}</div>}
+      <Toast toast={toast} plain />
     </div>);
 
   return (
@@ -252,12 +266,12 @@ export default function Shell({ data }: { data: Snapshot }) {
       <header className="shrink-0 flex items-center gap-4 xl:gap-8 relative pb-4 xl:pb-6 flex-wrap">
         <h1 className="text-[clamp(28px,2.1vw,36px)] font-bold leading-tight">{title}</h1>
         {data.demoData && <span className="text-[17px] font-semibold text-grey whitespace-nowrap">بيانات تجريبية للعرض</span>}
-        {screen!=="pos" && <label className="flex order-3 basis-full min-[1400px]:order-none min-[1400px]:basis-auto min-[1400px]:absolute min-[1400px]:left-1/2 min-[1400px]:-translate-x-1/2 items-center gap-3 rounded-full px-8 h-[58px] min-[1400px]:h-[62px] w-full min-[1400px]:w-[540px] min-[1400px]:max-w-[42vw] bg-panel ds-elev-card">
+        {screen!=="pos" && <label className="flex order-3 basis-full min-[1400px]:order-none min-[1400px]:basis-auto min-[1400px]:absolute min-[1400px]:left-1/2 min-[1400px]:-translate-x-1/2 items-center gap-3 rounded-full px-8 h-[58px] focus-within:ring-[3px] focus-within:ring-accentlight/40 min-[1400px]:h-[62px] w-full min-[1400px]:w-[540px] min-[1400px]:max-w-[42vw] bg-panel ds-elev-card">
           <Search size={21} className="text-faint shrink-0" />
           <input value={searchQ} onChange={(e) => setSearchQ(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && goSearch()}
             placeholder="دوّر في النظام…" aria-label="دوّر في النظام"
-            className="bg-transparent outline-none text-[19px] w-full placeholder:text-faint" />
+            className="bg-transparent outline-none text-[19px] flex-1 min-w-0 placeholder:text-faint" />
         </label>}
         <div className="ms-auto">
           <VoiceControl data={data} dark={dark} go={(x)=>{ if (nav.some((n)=>n.id===x)) setScreen(x as Screen); else notify("الشاشة دي مش من صلاحياتك", true); }} posAdd={(productId,qtyMilli)=>setVoiceAdd({productId,qtyMilli,nonce:Date.now()})} posAction={posAction} notify={notify} refresh={()=>router.refresh()} />
@@ -278,11 +292,7 @@ export default function Shell({ data }: { data: Snapshot }) {
           {screen === "settings" && <SettingsScreen data={data} notify={notify} />}
         </main>
       </div>
-      {toast && (
-        <div role="status" className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-40 px-7 py-4 rounded-full bg-panel ds-elev-pop text-[17px] font-bold whitespace-nowrap ${toast.error ? "text-danger" : "text-success"}`}>
-          {toast.msg}
-        </div>
-      )}
+      <Toast toast={toast} />
     </div>
   );
 }

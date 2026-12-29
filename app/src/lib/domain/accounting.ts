@@ -2,7 +2,7 @@
  *  ولا ادعاء تكامل مع المصلحة قبل بيانات تسجيل واختبار فعلي. */
 export interface JournalLine{account:string;debitPiasters:number;creditPiasters:number}
 export interface JournalEntry{source:string;summary:string;lines:JournalLine[]}
-export const ACC={cash:"١٠١٠ نقدية",card:"١٠٢٠ بنك/محفظة",sales:"٤٠١٠ مبيعات",cogs:"٥٠١٠ تكلفة مبيعات",inventory:"١١٠٠ مخزون",deposit:"٢١٠٠ عربون تورت (التزام)",waste:"٥٠٢٠ هالك",expense:"٥١٠٠ مصروفات",payable:"٢٠١٠ موردون",raw:"١١١٠ خامات",vat:"٢٢٠٠ ضريبة قيمة مضافة",discount:"٤٠٢٠ خصم مبيعات",returns:"٤٠٣٠ مرتجعات مبيعات",payroll:"٥٢٠٠ مرتبات وأجور",advances:"١٢٠٠ سلف موظفين",deliveryIncome:"٤٠٤٠ إيراد توصيل",deliveryTransit:"١١٢٠ بضاعة خارجة للتوصيل",loyaltyLiability:"٢١١٠ التزام نقاط ولاء",loyaltyExpense:"٥٣٠٠ تكلفة نقاط ولاء",customerCredit:"٢١٢٠ أرصدة عملاء (قسائم)"} as const;
+export const ACC={cash:"١٠١٠ نقدية",card:"١٠٢٠ بنك/محفظة",sales:"٤٠١٠ مبيعات",cogs:"٥٠١٠ تكلفة مبيعات",inventory:"١١٠٠ مخزون",deposit:"٢١٠٠ عربون تورت (التزام)",waste:"٥٠٢٠ هالك",expense:"٥١٠٠ مصروفات",payable:"٢٠١٠ موردون",raw:"١١١٠ خامات",vat:"٢٢٠٠ ضريبة قيمة مضافة",discount:"٤٠٢٠ خصم مبيعات",returns:"٤٠٣٠ مرتجعات مبيعات",payroll:"٥٢٠٠ مرتبات وأجور",advances:"١٢٠٠ سلف موظفين",deliveryIncome:"٤٠٤٠ إيراد توصيل",deliveryTransit:"١١٢٠ بضاعة خارجة للتوصيل",loyaltyLiability:"٢١١٠ التزام نقاط ولاء",loyaltyExpense:"٥٣٠٠ تكلفة نقاط ولاء",customerCredit:"٢١٢٠ أرصدة عملاء (قسائم)",accruedConversion:"٢٠٢٠ تكاليف إنتاج مستحقة (عمالة وتغليف)"} as const;
 const L=(account:string,debit=0,credit=0):JournalLine=>({account,debitPiasters:debit,creditPiasters:credit});
 export function saleJournal(total:number,cost:number,method:string):JournalEntry{
  return {source:"sale",summary:"بيع",lines:[L(method==="CASH"?ACC.cash:ACC.card,total),L(ACC.sales,0,total),L(ACC.cogs,cost),L(ACC.inventory,0,cost)]};
@@ -10,8 +10,8 @@ export function saleJournal(total:number,cost:number,method:string):JournalEntry
 export function depositJournal(amount:number):JournalEntry{
  return {source:"cake-deposit",summary:"عربون تورتة — التزام مش مبيعات",lines:[L(ACC.cash,amount),L(ACC.deposit,0,amount)]};
 }
-export function wasteJournal(cost:number):JournalEntry{
- return {source:"waste",summary:"هالك",lines:[L(ACC.waste,cost),L(ACC.inventory,0,cost)]};
+export function wasteJournal(cost:number,raw=false):JournalEntry{
+ return {source:"waste",summary:raw?"هالك خامات":"هالك",lines:[L(ACC.waste,cost),L(raw?ACC.raw:ACC.inventory,0,cost)]};
 }
 export function purchaseJournal(total:number):JournalEntry{
  return {source:"purchase",summary:"شراء خامات",lines:[L(ACC.raw,total),L(ACC.payable,0,total)]};
@@ -28,14 +28,14 @@ export function etaStatus(r:Omit<EtaReadiness,"status">):EtaReadiness{
 }
 
 export function splitSaleJournal(subtotal:number,discount:number,cost:number,payments:{method:string;amountPiasters:number}[]):JournalEntry{
- const lines=payments.map(p=>L(p.method==="CASH"?ACC.cash:ACC.card,p.amountPiasters));
+ const lines=payments.map(p=>L(p.method==="CASH"?ACC.cash:p.method==="CREDIT"?ACC.customerCredit:ACC.card,p.amountPiasters));
  if(discount>0)lines.push(L(ACC.discount,discount));
  lines.push(L(ACC.sales,0,subtotal),L(ACC.cogs,cost),L(ACC.inventory,0,cost));
  return {source:"sale",summary:discount?"بيع بخصم":"بيع",lines};
 }
 export function returnJournal(total:number,restockedCost:number,totalCost:number,method:string):JournalEntry{
  const waste=Math.max(0,totalCost-restockedCost);
- const lines=[L(ACC.returns,total),L(method==="CASH"?ACC.cash:ACC.card,0,total)];
+ const lines=[L(ACC.returns,total),L(method==="CASH"?ACC.cash:method==="CREDIT"?ACC.customerCredit:ACC.card,0,total)];
  if(restockedCost>0)lines.push(L(ACC.inventory,restockedCost));
  if(waste>0)lines.push(L(ACC.waste,waste));
  if(totalCost>0)lines.push(L(ACC.cogs,0,totalCost));
@@ -53,7 +53,9 @@ export function cakeDeliveryJournal(deposit:number,balance:number):JournalEntry{
 export function productionJournal(rawCost:number,conversionCost:number):JournalEntry{
  const lines=[L(ACC.inventory,rawCost+conversionCost)];
  if(rawCost>0)lines.push(L(ACC.raw,0,rawCost));
- if(conversionCost>0)lines.push(L(ACC.payable,0,conversionCost));
+ // تكلفة التحويل (عمالة/تغليف/مصروفات) مستحقة داخليًا — مش دين مورد،
+ // عشان ما تزودش مستحقات الموردين ولا تتلخبط مع دفعاتهم.
+ if(conversionCost>0)lines.push(L(ACC.accruedConversion,0,conversionCost));
  return {source:"production",summary:"إنتاج: خامات وتحويل بقوا منتج نهائي",lines};
 }
 export function adjustJournal(deltaCost:number):JournalEntry{
@@ -103,4 +105,9 @@ export function loyaltyEarnJournal(value:number):JournalEntry{
 /** استبدال نقاط بقسيمة/رصيد عميل: الالتزام بيتحول لرصيد مستحق للعميل. */
 export function loyaltyRedeemJournal(value:number):JournalEntry{
  return {source:"loyalty-redeem",summary:"استبدال نقاط ولاء برصيد عميل",lines:[L(ACC.loyaltyLiability,value),L(ACC.customerCredit,0,value)]};
+}
+
+/** إلغاء توصيل بعد الخروج: البضاعة رجعت من الطريق للمخزون، عكس قيد الخروج. */
+export function deliveryCancelJournal(cost:number):JournalEntry{
+ return {source:"delivery-cancel",summary:"إلغاء طلب توصيل — البضاعة رجعت للمخزون",lines:[L(ACC.inventory,cost),L(ACC.deliveryTransit,0,cost)]};
 }

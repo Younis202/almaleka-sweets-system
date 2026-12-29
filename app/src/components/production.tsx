@@ -198,7 +198,7 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
               const m = marginPct(x.pricePiasters, c.unitCost);
               const sel = x.id === r.id;
               return (
-                <button key={x.id} onClick={() => { setSelId(x.id); setActual(null); setWasteReason(""); }}
+                <button key={x.id} aria-pressed={sel} onClick={() => { setSelId(x.id); setActual(null); setWasteReason(""); }}
                   className={`w-full text-start flex items-center justify-between gap-5 rounded-[22px] px-7 py-5 ${sel ? "bg-accent text-onaccent ds-press" : "bg-panel2 hover:bg-pinksoft"}`}>
                   <span className="min-w-0">
                     <span className="block text-[22px] font-bold leading-snug">{x.productName}</span>

@@ -32,10 +32,11 @@ describe("P0 الكاشير", () => {
   it("خصم فوق حد الكاشير من غير موافقة مدير بيترفض، وبموافقة بيعدي", async () => {
     const base = { branchId, paymentMethod: "CASH", paidPiasters: 50000, clientCreatedAt: new Date().toISOString(), lines: [{ productId, qtyMilli: 1000 }], discountBps: 1000 };
     await expect(svc.createSale(db, cashier, { ...base, idempotencyKey: "p0-disc-no" })).rejects.toThrow(/المدير/);
-    const r = await svc.createSale(db, cashier, { ...base, idempotencyKey: "p0-disc-ok", discountApproved: true });
+    const r = await svc.createSale(db, cashier, { ...base, idempotencyKey: "p0-disc-ok", discountApproved: true, discountManagerId: owner.id });
     expect(r.sale.subtotalPiasters).toBe(20000);
     expect(r.sale.discountPiasters).toBe(2000);
     expect(r.sale.totalPiasters).toBe(18000);
+    expect(r.sale.discountById).toBe(owner.id); // الموافقة متسجلة باسم المدير مش البائع
   });
   it("دفع مقسم كاش+فيزا: المجموع إجباري والوردية تحسب الكاش بس", async () => {
     await expect(svc.createSale(db, cashier, {

@@ -4,7 +4,7 @@
 import { useMemo, useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, qtyLabel } from "@/lib/format";
-import { Panel } from "./shared";
+import { Panel, bigInput } from "./shared";
 import { adjustAction, expenseAction, purchaseAction, wasteAction } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
 
@@ -17,7 +17,6 @@ const expiryLabel = (iso: string | null) => {
   return { text: `تنتهي بعد ${ar(Math.ceil(hours / 24))} أيام`, level: "ok" as const };
 };
 
-const bigInput = "w-full h-[64px] bg-panel2 rounded-[18px] px-6 text-[20px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint";
 function BigField({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block min-w-0">
@@ -94,7 +93,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
           <h2 className="text-[28px] font-bold leading-snug">التشغيلات — الأقرب انتهاءً الأول</h2>
           <div className="flex flex-wrap items-center gap-3 mt-5">
             {(isCashier ? [["products", "منتجات فرعك"]] as const : [["products", "منتجات"], ["ingredients", "خامات المصنع"]] as const).map(([k, label]) => (
-              <button key={k} onClick={() => setKind(k)}
+              <button key={k} onClick={() => setKind(k)} aria-pressed={kind === k}
                 className={`h-[52px] px-6 rounded-full text-[18px] ${kind === k ? "bg-accent text-onaccent font-bold ds-elev-accent" : "bg-panel2 text-grey font-medium hover:text-ink"}`}>
                 {label}
               </button>
@@ -214,7 +213,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {([["waste", "تسجيل هالك"], ...(data.user.role === "CASHIER" ? [] : [["adjust", "تسوية جرد"]] as const)] as const).map(([k, label]) => (
-              <button key={k} onClick={() => { setForm(form === k ? null : k); setQty(""); setReason(""); }}
+              <button key={k} aria-pressed={form === k} onClick={() => { setForm(form === k ? null : k); setQty(""); setReason(""); }}
                 className={`h-[60px] rounded-[18px] text-[19px] font-bold ${form === k ? "bg-pinksoft text-accent" : "bg-panel2 text-ink hover:bg-pinksoft"}`}>
                 {label}
               </button>

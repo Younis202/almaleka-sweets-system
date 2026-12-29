@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, pct, unitLabel } from "@/lib/format";
-import { Panel } from "./shared";
+import { Panel, bigInput } from "./shared";
 import {
   branchTargetAction, productPriceAction, settingAction,
   userCreateAction, userResetPinAction, userToggleAction, anonymizeOldPhonesAction,
@@ -15,7 +15,6 @@ import { useAction, type Notify } from "./use-action";
 import Catalog from "./catalog";
 import { ROLE_LABEL, ROLES, canManageUser, type Role } from "@/lib/domain/core";
 
-const bigInput = "w-full h-[64px] bg-panel2 rounded-[18px] px-6 text-[20px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint";
 const edgeInput = "w-[150px] h-[60px] bg-panel rounded-[16px] px-4 text-center text-[22px] font-bold outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint shrink-0";
 function BigField({ label, children }: { label: string; children: React.ReactNode }) {
   return (

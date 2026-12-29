@@ -53,6 +53,8 @@ beforeAll(async () => {
       { branchId: factoryId, ingredientId: sugar.id, qtyMilli: 100000, unitCostPiasters: 3800 },
     ],
   });
+  // الكاشير ما يبيعش من غير وردية مفتوحة في فرعه
+  await svc.openShift(db, cashier, { branchId, openingCashPiasters: 0 });
 });
 
 afterAll(async () => { await db.$disconnect(); rmSync(DB_PATH, { force: true }); });
@@ -170,6 +172,8 @@ describe("الإنتاج والتورت والوردية", () => {
     await expect(svc.collectCakeBalance(db, factoryActor, order.id)).rejects.toThrow("صلاحياتك");
   });
   it("وردية: قفل بعدّ أعمى وفرق محسوب من المبيعات النقدية", async () => {
+    const prior = await db.shift.findFirst({ where: { branchId, userId: cashier.id, status: "OPEN" } });
+    if (prior) await svc.closeShift(db, cashier, { shiftId: prior.id, countedCashPiasters: 0 });
     const shift = await svc.openShift(db, cashier, { branchId, openingCashPiasters: 100000 });
     await svc.createSale(db, cashier, {
       idempotencyKey: "shift-sale", branchId, paymentMethod: "CASH", paidPiasters: 22000,
@@ -215,10 +219,12 @@ describe("تدقيق ٢٠٢٦: منتهي ومرتجع مكرر", () => {
     const cat = await db.category.findFirstOrThrow();
     const prod = await db.product.create({ data: { code: "expired-x", name: "منتهي", categoryId: cat.id, sellBy: "PIECE", pricePiasters: 1000, shelfLifeDays: 1 } });
     await db.inventoryBatch.create({ data: { branchId, productId: prod.id, qtyMilli: 5000, unitCostPiasters: 500, expiresAt: new Date(Date.now() - 86400_000) } });
+    const shift = await svc.openShift(db, cashier, { branchId, openingCashPiasters: 0 });
     await expect(svc.createSale(db, cashier, {
       idempotencyKey: "expired-sale", branchId, paymentMethod: "CASH", paidPiasters: 1000,
       clientCreatedAt: new Date().toISOString(), lines: [{ productId: prod.id, qtyMilli: 1000 }],
     })).rejects.toThrow("المخزون مش كفاية");
+    await svc.closeShift(db, cashier, { shiftId: shift.id, countedCashPiasters: 0 });
   });
   it("مرتجع بنفس البند مرتين ما يعديش اللي اتباع", async () => {
     const sale = await db.sale.findUniqueOrThrow({ where: { idempotencyKey: "test-key-1" }, include: { lines: true } });

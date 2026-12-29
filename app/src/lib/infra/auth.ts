@@ -63,19 +63,24 @@ export function weakPin(pin: string, role?: string): boolean {
   return ["1234","0000","1111","2222","3333","4444","5555","6666","7777","8888","9999","2580","0852","123456","654321","112233"].includes(pin);
 }
 // تصريح step-up: بعد إدخال الرقم السري، توكن مرة واحدة مربوط بالمستخدم والعملية و٥ دقايق.
-export async function createStepUpGrant(userId: string, action: string): Promise<string> {
+export async function createStepUpGrant(userId: string, action: string, approvedById?: string): Promise<string> {
   await dbReady();
   const token = randomBytes(32).toString("hex");
-  await db.stepUpGrant.create({ data: { userId, action, tokenHash: tokenHash(token), expiresAt: new Date(Date.now() + 5 * 60_000) } });
+  await db.stepUpGrant.create({ data: { userId, action, approvedById: approvedById ?? null, tokenHash: tokenHash(token), expiresAt: new Date(Date.now() + 5 * 60_000) } });
   return token;
 }
-export async function consumeStepUpGrant(userId: string, action: string, token?: string): Promise<boolean> {
-  if (!token) return false;
+/** استهلاك تصريح مع معرفة مين وافق: undefined = تصريح بايظ/منتهي،
+ *  null = تصريح سليم من غير موافق (رقم الشخص نفسه)، string = id المدير الموافق. */
+export async function consumeStepUpGrantApprover(userId: string, action: string, token?: string): Promise<string | null | undefined> {
+  if (!token) return undefined;
   await dbReady();
   const g = await db.stepUpGrant.findUnique({ where: { tokenHash: tokenHash(token) } });
-  if (!g || g.userId !== userId || g.action !== action || g.usedAt || g.expiresAt.getTime() < Date.now()) return false;
+  if (!g || g.userId !== userId || g.action !== action || g.usedAt || g.expiresAt.getTime() < Date.now()) return undefined;
   const r = await db.stepUpGrant.updateMany({ where: { id: g.id, usedAt: null }, data: { usedAt: new Date() } });
-  return r.count === 1;
+  return r.count === 1 ? g.approvedById : undefined;
+}
+export async function consumeStepUpGrant(userId: string, action: string, token?: string): Promise<boolean> {
+  return (await consumeStepUpGrantApprover(userId, action, token)) !== undefined;
 }
 
 

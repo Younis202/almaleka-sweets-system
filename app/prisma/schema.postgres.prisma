@@ -38,6 +38,7 @@ model Branch {
   attendance       AttendanceRecord[]
   deliveryOrders   DeliveryOrder[]
   etaDocuments     EtaDocument[]
+  customers        Customer[]
 }
 
 model User {
@@ -265,6 +266,20 @@ model TransferLine {
   receivedQtyMilli Int?
   unitCostPiasters Int  @default(0)
   expiresAt    DateTime?
+  allocations  TransferLineAllocation[]
+}
+
+// تخصيص FEFO لكل سطر تحويل: كل تشغيلة مصدر بصلاحيتها وتكلفتها بتسافر
+// لوحدها، والاستلام بيخلق تشغيلات وجهة منفصلة — الصلاحية ما بتتخلطش.
+model TransferLineAllocation {
+  id               String       @id @default(cuid())
+  transferLineId   String
+  transferLine     TransferLine @relation(fields: [transferLineId], references: [id], onDelete: Cascade)
+  qtyMilli         Int
+  receivedQtyMilli Int?
+  unitCostPiasters Int          @default(0)
+  expiresAt        DateTime?
+  @@index([transferLineId])
 }
 
 model CakeOrder {
@@ -284,6 +299,8 @@ model CakeOrder {
   createdById      String?
   createdBy        User?    @relation(fields: [createdById], references: [id])
   deliveredAt      DateTime?
+  collectedById    String? // مين قبض الباقي — درج ورديته هو اللي يتحاسب
+  cancelledById    String? // مين رد العربون عند الإلغاء
   refundPiasters   Int      @default(0) // عربون اترد عند الإلغاء
   cancelReason     String?
   cancelledAt      DateTime?
@@ -309,6 +326,7 @@ model Shift {
 
   sales Sale[]
   returns SaleReturn[]
+  deliveryOrders DeliveryOrder[]
 
   @@index([branchId, status])
 }
@@ -326,7 +344,10 @@ model Sale {
   subtotalPiasters Int     @default(0)
   discountPiasters Int     @default(0)
   discountBps      Int     @default(0)
-  discountById     String?
+  discountById     String? // المدير المعتمد للخصم فوق الحد، أو البائع لو جوه حده
+  customerId       String?
+  customer         Customer? @relation(fields: [customerId], references: [id])
+  payloadHash      String? // بصمة محتوى الفاتورة: نفس مفتاح عدم التكرار بمحتوى مختلف بيترفض
   totalPiasters   Int
   costPiasters    Int      @default(0)
   paidPiasters    Int      @default(0)
@@ -339,7 +360,7 @@ model Sale {
   lines SaleLine[]
   payments SalePayment[]
   returns SaleReturn[]
-  etaDocument EtaDocument?
+  etaDocuments EtaDocument[]
 
   @@index([branchId, createdAt])
 }
@@ -364,10 +385,12 @@ model SaleReturn {
   costPiasters Int @default(0)
   restockedCostPiasters Int @default(0)
   reason String
+  payloadHash String?
   idempotencyKey String @unique
   createdById String?
   createdAt DateTime @default(now())
   lines SaleReturnLine[]
+  etaDocument EtaDocument?
   @@index([branchId,createdAt])
 }
 model SaleReturnLine {
@@ -380,6 +403,20 @@ model SaleReturnLine {
   amountPiasters Int
   costPiasters Int @default(0)
   restockedQtyMilli Int @default(0)
+  allocations SaleReturnAllocation[]
+}
+
+// تخصيص مرتجع على تشغيلات البيع الأصلية: المرتجع التاني ما يرجعش نفس
+// الكمية تاني، والجزء المنتهي بيتسجل هالك (restocked=false) ومش بيرجع للبيع.
+model SaleReturnAllocation {
+  id               String         @id @default(cuid())
+  returnLineId     String
+  returnLine       SaleReturnLine @relation(fields: [returnLineId], references: [id], onDelete: Cascade)
+  inventoryBatchId String?
+  qtyMilli         Int
+  restocked        Boolean        @default(false)
+  unitCostPiasters Int            @default(0)
+  @@index([returnLineId])
 }
 model HeldInvoice {
   id String @id @default(cuid())
@@ -465,6 +502,7 @@ model PurchaseLine {
   qtyMilli         Int
   unitCostPiasters Int
   lineTotalPiasters Int
+  expiresAt        DateTime? // صلاحية الخامة المستلمة — بتدخل تشغيلة المخزون
 }
 
 model Setting {
@@ -514,6 +552,7 @@ model StepUpGrant {
   id        String    @id @default(cuid())
   userId    String
   action    String
+  approvedById String? // المدير صاحب الرقم في موافقات الخصم/التجاوز — مش البائع أبدًا
   tokenHash String    @unique
   expiresAt DateTime
   usedAt    DateTime?
@@ -648,6 +687,9 @@ model Customer {
   phone          String    @unique
   address        String?
   points         Int       @default(0)
+  creditPiasters Int       @default(0) // رصيد قسائم قابل للصرف في البيع (CREDIT)
+  branchId       String?   // فرع إنشاء العميل — الكاشير يشوف عملاء فرعه بس
+  branch         Branch?   @relation(fields: [branchId], references: [id])
   visits         Int       @default(0)
   spentPiasters  Int       @default(0)
   lastVisitAt    DateTime?
@@ -657,6 +699,7 @@ model Customer {
 
   deliveryOrders DeliveryOrder[]
   loyaltyTxns    LoyaltyTransaction[]
+  sales          Sale[]
 }
 
 model LoyaltyTransaction {
@@ -695,6 +738,11 @@ model DeliveryOrder {
   costPiasters        Int       @default(0)
   paymentMethod       String    @default("CASH") // CASH | CARD | WALLET
   paidPiasters        Int       @default(0)
+  payloadHash         String?
+  deliveredById       String?
+  cancelledById       String?
+  shiftId             String?   // وردية قبض الكاش عند التسليم — درجها يتحاسب
+  shift               Shift?    @relation(fields: [shiftId], references: [id])
   idempotencyKey      String?   @unique
   note                String?
   createdById         String?
@@ -706,7 +754,7 @@ model DeliveryOrder {
   updatedAt           DateTime  @updatedAt
 
   lines               DeliveryLine[]
-  etaDocument         EtaDocument?
+  etaDocuments        EtaDocument[]
 
   @@index([branchId, status, createdAt])
   @@index([createdAt])
@@ -731,9 +779,11 @@ model EtaDocument {
   id              String         @id @default(cuid())
   code            String         @unique
   kind            String         @default("RECEIPT") // RECEIPT | INVOICE | CREDIT_NOTE
-  saleId          String?        @unique
+  saleId          String?
   sale            Sale?          @relation(fields: [saleId], references: [id])
-  deliveryOrderId String?        @unique
+  saleReturnId    String?        @unique // إشعار دائن لكل مرتجع مرة واحدة
+  saleReturn      SaleReturn?    @relation(fields: [saleReturnId], references: [id])
+  deliveryOrderId String?
   deliveryOrder   DeliveryOrder? @relation(fields: [deliveryOrderId], references: [id])
   branchId        String?
   branch          Branch?        @relation(fields: [branchId], references: [id])
@@ -752,4 +802,6 @@ model EtaDocument {
   updatedAt       DateTime       @updatedAt
 
   @@index([status, createdAt])
+  @@index([saleId])
+  @@index([deliveryOrderId])
 }

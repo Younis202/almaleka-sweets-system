@@ -4,7 +4,7 @@
 import { useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, pct, qtyLabel } from "@/lib/format";
-import { Panel, PinGate } from "./shared";
+import { Panel, PinGate, bigInputOnSoft as inputCls } from "./shared";
 import { transferApproveAction, transferCreateAction, transferReceiveAction, transferResolveDiffAction } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
 
@@ -65,7 +65,6 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
     setFormOpen(true);
   };
 
-  const inputCls = "w-full h-[60px] bg-panel rounded-[16px] px-5 text-[18px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/50 placeholder:text-faint";
   const fieldLabel = "block text-[17px] font-semibold text-grey mb-3";
 
   return (

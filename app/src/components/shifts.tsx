@@ -4,14 +4,13 @@
 import { useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum } from "@/lib/format";
-import { Panel } from "./shared";
+import { Panel, bigInput } from "./shared";
 import { expenseAction, shiftCloseAction, shiftOpenAction } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
 
 const timeLabel = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString("ar-EG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "—";
 
-const bigInput = "w-full h-[64px] bg-panel2 rounded-[18px] px-6 text-[20px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint";
 function BigField({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block min-w-0">

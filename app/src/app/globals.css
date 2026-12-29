@@ -1,6 +1,9 @@
 @import "tailwindcss";
 /* مخططات v2 (بحث ٢٥): كانفس أبيض دافي فاتح، لوح أبيض صريح،
-   صف دافي، مارون الملكة، ونص صغير دافي بمسافة واضحة تحت العنوان. */
+   صف دافي، مارون الملكة، ونص صغير دافي بمسافة واضحة تحت العنوان.
+   الطبقات: مرجعية العناصر في base فتكسبها أي utility مقصودة
+   (bg-panel على حقل، text-onaccent على dt)، والمكونات في components،
+   والتجاوزات المقصودة بس في utilities. مفيش قواعد عناصر بره طبقة. */
 :root{
  --c-porcelain:#F7F2ED;--c-slab:#FFFDFB;--c-panel:#FFFDFB;--c-panel2:#F3EAE4;
  --c-ink:#21181b;--c-grey:#6E4F45;--c-faint:#86665B;--c-hairline:#eadcd2;
@@ -8,6 +11,14 @@
  --c-gold:#a07d4f;--c-danger:#b23a2e;--c-warn:#855712;--c-info:#46657f;--c-success:#2f7a4d;
  --c-night:#24181d;--c-nightline:#453239;--c-nighttext:#fff7f3;--c-nightgrey:#c9afa6;
  --c-rail:#F7F2ED;--c-chart:#641F31;--c-onaccent:#ffffff;--c-successsoft:#dce8d8;--c-successdeep:#2f5d3a;--c-warnsoft:#f3e3c2;--c-warndeep:#5c4310;
+ --r-tile:14px;--r-control:16px;--r-row:18px;--r-nav:20px;--r-card:22px;--r-hero:26px;--r-dialog:28px;--r-panel:32px;--r-pill:999px;
+ --shadow-press:0 3px 0 rgb(62 18 32);--shadow-press-lg:0 4px 0 rgb(62 18 32);
+ --shadow-press-soft:0 3px 0 rgb(62 18 32/.22);--shadow-press-dark:0 3px 0 rgb(0 0 0/.35);
+ --shadow-panel:0 2px 14px rgb(60 30 35/.07);--shadow-card:0 2px 10px rgb(60 30 35/.09);
+ --shadow-accent:0 2px 8px rgb(62 18 32/.25);--shadow-hero:0 5px 20px rgb(62 18 32/.29);
+ --shadow-pop:0 6px 24px rgb(60 30 35/.18);--shadow-modal:0 22px 58px rgb(40 15 25/.32);
+ --c-strip-1:#c98a4b;--c-strip-2:#e3c07a;--c-strip-3:#b5763f;--c-strip-4:#8a9a5b;--c-strip-5:#dd9a52;
+ --c-strip-6:#9a6a55;--c-strip-7:#641f31;--c-strip-8:#d9b98c;--c-strip-9:#6b4a3f;
 }
 [data-theme="dark"]{
  --c-porcelain:#24181d;--c-slab:#2e2126;--c-panel:#2e2126;--c-panel2:#3a2b31;
@@ -28,165 +39,141 @@
  --color-onaccent:var(--c-onaccent);--color-successsoft:var(--c-successsoft);--color-successdeep:var(--c-successdeep);--color-warnsoft:var(--c-warnsoft);--color-warndeep:var(--c-warndeep);
  --font-sans:"IBM Plex Sans Arabic",system-ui,sans-serif;
 }
-html,body{height:100%}
-body{font-family:var(--font-sans);font-size:17px;line-height:1.65;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;background:var(--c-porcelain);color:var(--c-ink)}
-*,*::before,*::after{font-family:var(--font-sans)}
-button,input,select,textarea,option,optgroup{font-family:var(--font-sans);font-size:inherit}
-input::placeholder,textarea::placeholder{font-family:var(--font-sans)}
-button{cursor:pointer;transition:background-color .12s,color .12s}
-button:disabled{cursor:not-allowed;opacity:.45}
-select{appearance:none}
-:focus-visible{outline:3px solid var(--c-accentlight);outline-offset:2px}
-.scroll-thin{scrollbar-width:thin;scrollbar-color:var(--c-hairline) transparent}
-.scroll-thin::-webkit-scrollbar{width:6px;height:6px}
-.scroll-thin::-webkit-scrollbar-thumb{background:var(--c-hairline)}
-[data-density="touch"]{font-size:18px}[data-density="touch"] button{min-height:52px}
-/* وصولية: حد أدنى 16px من المصدر، مفيش ترقيع */
-button{min-height:44px}
-input,select{min-height:44px}
-/* جداول: فصل بدرجة متناوبة، مش خطوط قلم */
-tbody tr:nth-child(even){background:color-mix(in srgb,var(--c-panel2) 55%,transparent)}
-tbody tr{transition:background-color .12s}
-@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
-
-
-/* ===== مخططات v2 — نظام مكونات واحد، تنفس، لون جوه المكون ===== */
-/* مسافات صريحة في كل مكون — مفيش override عام يبوّظ المحاذاة */
-.rounded-xl{border-radius:24px}.rounded-\[10px\]{border-radius:16px}.rounded-md{border-radius:16px}
-.border-hairline,.border-nightline{border-color:transparent}
-input,select,textarea{border:0}
-button:active{transform:translateY(1px)}
-/* النص الصغير تحت العنوان: مسافة ≥٨px ولون دافي #8A6E66، مش رمادي لازق */
-div.text-grey,p.text-grey{margin-top:.55rem;color:var(--c-grey);line-height:1.65}
-.subtext{margin-top:.55rem;color:var(--c-grey);line-height:1.65}
-.text-\[16px\]{font-size:17px}.text-\[17px\]{font-size:18px}.text-\[18px\]{font-size:19px}
-tbody td{padding-block:1.05rem}
-thead th{padding-block:.95rem}
-
-.invoice-dark .bg-panel2{background:#33272c}
-.invoice-dark .bg-panel{background:#3d2f35}
-.invoice-dark .text-grey{color:#d8c3c9}
-.invoice-dark .text-faint{color:#bda6ad}
-.invoice-dark .bg-pinksoft{background:#4a2a36}
-.invoice-dark input{color:#fff}
-
-/* قوائم الاختيار: نفس الخط والحجم، مش قائمة صغنونة غريبة */
-select{line-height:1.5}
-option{font-size:19px;padding:10px}
-/* مناطق التمرير: آخر صف ما يتقصش نصه تحت اللوح */
-.scroll-thin{scroll-padding-block:20px;overscroll-behavior:contain}
-
-/* تبديل اللغة: شريط loader هادي بلون الملكة */
-@keyframes lang-loader{0%{transform:translateX(-110%)}100%{transform:translateX(230%)}}
-.lang-loader-bar{animation:lang-loader .85s ease-in-out infinite}
-[dir="ltr"] body{letter-spacing:0}
-
-/* ===== محرك responsive/dynamic: كل عنصر يتنفس ويتزامن مع عرضه ===== */
-*,*::before,*::after{box-sizing:border-box}
-html,body{max-width:100%;overflow-x:hidden}
-@layer base{main,section,div,span,label,button,input,select,textarea{min-width:0}}
-button{max-width:100%}
-input,select,textarea{max-width:100%}
-h1,h2,h3,p,span,div{overflow-wrap:break-word}
 [dir="ltr"]{--font-sans:"IBM Plex Sans","IBM Plex Sans Arabic",system-ui,sans-serif}
-@media (max-width:1279px){
-  main{overflow-y:auto;scrollbar-width:thin;padding-bottom:8px}
-  main>*{flex:none!important}
-  main section{min-height:420px}
-}
-@media (max-width:1023px){
-  main section{min-height:0}
-}
-@media (max-width:640px){
-  body{font-size:16px}
-}
-
-/* ===== كثافة يونس الحية: ١٠٠٪ تحس ٨٥–٩٠٪ تخطيطًا، والكتابة تكبر نسبيًا =====
-   --spacing هو وحدة Tailwind: تصغيره يقلّص الحشو والفجوات والهوامش والأحجام الرقمية
-   كلها متزامنة، بينما النصوص بالبكسل تفضل وتكبر — عكس زوم المتصفح اللي بيصغّر الكتابة. */
-@media (min-width:1024px){
-  :root{--spacing:.193rem}
-  body{font-size:18.5px}
-  .text-\[16px\]{font-size:18px}.text-\[17px\]{font-size:19px}
-  .text-\[18px\]{font-size:20px}.text-\[19px\]{font-size:20.5px}.text-\[20px\]{font-size:21.5px}
-  tbody td{padding-block:.78rem} thead th{padding-block:.72rem}
-  button,input,select{min-height:46px}
-}
-@media (min-width:1600px){
-  :root{--spacing:.185rem}
-}
-@media (max-width:1023px){
-  :root{--spacing:.207rem}
-}
-
-/* ===== هوية زرار واحدة: ظل مكثف تحت كل زرار، بيتداس وينزل — زي الناف ===== */
-button:not(.pos-tile):not(.seg-btn):not(.qty-btn):not(.plain-btn){box-shadow:0 3px 0 rgb(62 18 32/.22)}
-/* ريل الناف المعتمد: مربعات مسطحة، الظل المكثف للنشط المارون بس */
-nav.rail button{box-shadow:none}
-nav.rail button[aria-current="true"]{box-shadow:0 3px 0 rgb(62 18 32)}
-nav.rail button:active:not(:disabled){box-shadow:none}
-nav.rail button[aria-current="true"]:active{box-shadow:0 1px 0 rgb(62 18 32)}
-button:active:not(:disabled):not(.pos-tile):not(.seg-btn):not(.qty-btn):not(.plain-btn){transform:translateY(2px);box-shadow:0 1px 0 rgb(62 18 32/.22)}
-.pos-tile:active:not(:disabled){transform:translateY(1px)}
-.seg-btn,.qty-btn,.plain-btn{box-shadow:none!important}
-button:disabled{box-shadow:none}
-summary{list-style:none}summary::-webkit-details-marker{display:none}
-/* ===== حقائق بلاطات وصفوف — ممنوع فقرات النمل ===== */
-.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:10px}
-.fact{background:var(--c-panel);border-radius:16px;padding:12px 16px;min-width:0}
-.facts.on-panel .fact{background:var(--c-panel2)}
-.fact span{display:block;font-size:16px;font-weight:600;color:var(--c-grey);margin-bottom:7px;line-height:1.4}
-.fact b{display:block;font-size:23px;font-weight:700;line-height:1.25}
-.fact.danger b{color:var(--c-danger)}
-.minirow{display:flex;align-items:center;justify-content:space-between;gap:16px;background:var(--c-panel);border-radius:16px;padding:13px 17px;min-width:0}
-
-.facts.on-accent .fact{background:rgb(255 255 255/.13)}
-.facts.on-accent .fact span{color:rgb(255 255 255/.78)}
-.facts.on-dark .fact{background:#33272c}
-.facts.on-dark .fact span{color:#d8c3c9}
-.fact b{overflow-wrap:anywhere}
-
-.facts.in-row .fact{background:var(--c-panel)}
-.facts.compact{gap:8px}
-.facts.compact .fact{padding:9px 13px;border-radius:14px}
-.facts.compact .fact span{font-size:16px;margin-bottom:4px}
-.facts.compact .fact b{font-size:19px}
 
 /* ===== مرجعية الملكة التصميمية — كل عنصر HTML له هوية واحدة =====
-   التخصيص بالمكان والحالة فوق المرجع، ممنوع قيم مرمية: راديوس/ظل/لون/خط
-   من التوكنز دي بس، وفحص design:check بيقفل الباب على العك. */
-:root{
- --r-tile:14px;--r-control:16px;--r-row:18px;--r-nav:20px;--r-card:22px;--r-hero:26px;--r-dialog:28px;--r-panel:32px;--r-pill:999px;
- --shadow-press:0 3px 0 rgb(62 18 32);--shadow-press-lg:0 4px 0 rgb(62 18 32);
- --shadow-press-soft:0 3px 0 rgb(62 18 32/.22);--shadow-press-dark:0 3px 0 rgb(0 0 0/.35);
- --shadow-panel:0 2px 14px rgb(60 30 35/.07);--shadow-card:0 2px 10px rgb(60 30 35/.09);
- --shadow-accent:0 2px 8px rgb(62 18 32/.25);--shadow-hero:0 5px 20px rgb(62 18 32/.29);
- --shadow-pop:0 6px 24px rgb(60 30 35/.18);--shadow-modal:0 22px 58px rgb(40 15 25/.32);
- --c-strip-1:#c98a4b;--c-strip-2:#e3c07a;--c-strip-3:#b5763f;--c-strip-4:#8a9a5b;--c-strip-5:#dd9a52;
- --c-strip-6:#9a6a55;--c-strip-7:#641f31;--c-strip-8:#d9b98c;--c-strip-9:#6b4a3f;
+   في @layer base: أي utility على العنصر نفسه تكسبها، فالحقل اللي
+   واخد bg-panel يبان، وdt اللي واخد text-onaccent يبان على المارون،
+   وحقل الكاشير الغامق واخد bg-transparent يفضل غامق. */
+@layer base{
+ html,body{height:100%;max-width:100%;overflow-x:hidden}
+ body{font-family:var(--font-sans);font-size:17px;line-height:1.65;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;background:var(--c-porcelain);color:var(--c-ink)}
+ [dir="ltr"] body{letter-spacing:0}
+ *,*::before,*::after{box-sizing:border-box;font-family:var(--font-sans)}
+ main,section,div,span,label,button,input,select,textarea{min-width:0}
+ h1,h2,h3,h4{font-weight:700;line-height:1.35;color:inherit}
+ h1,h2,h3,p,span,div{overflow-wrap:break-word}
+ p{line-height:1.7} b,strong{font-weight:700} small{font-size:16px;color:var(--c-grey)}
+ a{color:var(--c-accent);font-weight:700;text-decoration:none} a:hover{text-decoration:underline}
+ ul,ol{list-style:none;margin:0;padding:0} li{min-width:0}
+ dl,dt,dd{margin:0} dt{color:var(--c-grey);font-weight:600} dd{font-weight:700}
+ hr{border:0;height:1px;background:var(--c-hairline)}
+ img,svg{display:block;max-width:100%} i{font-style:normal}
+ /* وصولية: أرضية لمس ٤٤×٤٤ من المصدر مهما الكثافة صغّرت الـspacing —
+    w-11 مع --spacing المضغوط كانت ٣٤px بس */
+ button{cursor:pointer;transition:background-color .12s,color .12s;min-height:44px;min-width:44px;max-width:100%}
+ button:disabled{cursor:not-allowed;opacity:.45}
+ button,input,select,textarea,option,optgroup{font-family:var(--font-sans);font-size:inherit}
+ input,select{min-height:44px}
+ input,select,textarea{border:0;max-width:100%;background:var(--c-panel2);color:var(--c-ink);border-radius:var(--r-control)}
+ input::placeholder,textarea::placeholder{font-family:var(--font-sans)}
+ textarea{line-height:1.65;resize:vertical}
+ label{color:inherit} fieldset{border:0;margin:0;padding:0} legend{font-weight:700}
+ /* قائمة الاختيار: شيفرون واحد من المرجعية، مش أيقونة مرسومة في كل مكان */
+ select{appearance:none;cursor:pointer;line-height:1.5;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%2386665B' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:left 16px center;background-size:20px}
+ [dir="ltr"] select{background-position:right 16px center}
+ option{font-size:19px;padding:10px}
+ input[type="checkbox"],input[type="radio"]{accent-color:var(--c-accent);width:24px;height:24px;min-height:24px;min-width:24px}
+ progress{appearance:none;height:14px;border-radius:var(--r-pill);overflow:hidden;background:var(--c-panel2)}
+ progress::-webkit-progress-bar{background:var(--c-panel2)} progress::-webkit-progress-value{background:var(--c-accent);border-radius:var(--r-pill)}
+ :focus-visible{outline:3px solid var(--c-accentlight);outline-offset:2px}
+ /* جداول: فصل بدرجة متناوبة، مش خطوط قلم */
+ table{border-collapse:separate;border-spacing:0;width:100%}
+ th{font-weight:600;color:var(--c-grey);text-align:start} td{vertical-align:middle}
+ tbody tr:nth-child(even){background:color-mix(in srgb,var(--c-panel2) 55%,transparent)}
+ tbody tr{transition:background-color .12s}
+ tbody td{padding-block:1.05rem} thead th{padding-block:.95rem}
+ summary{list-style:none} summary::-webkit-details-marker{display:none}
+ details>summary{cursor:pointer;font-weight:700;color:var(--c-accent)}
+ details>summary:focus-visible{outline:3px solid var(--c-accentlight);outline-offset:2px}
+ [data-density="touch"]{font-size:18px} [data-density="touch"] button{min-height:52px}
+ @media (max-width:640px){body{font-size:16px}}
+ /* كثافة يونس الحية: ١٠٠٪ تحس ٨٥–٩٠٪ تخطيطًا، والكتابة تكبر نسبيًا */
+ @media (min-width:1024px){
+  body{font-size:18.5px}
+  tbody td{padding-block:.78rem} thead th{padding-block:.72rem}
+  button,input,select{min-height:46px}
+ }
 }
-.ds-press{box-shadow:var(--shadow-press)}.ds-press-lg{box-shadow:var(--shadow-press-lg)}
-.ds-press-soft{box-shadow:var(--shadow-press-soft)}.ds-press-dark{box-shadow:var(--shadow-press-dark)}
-.ds-elev-panel{box-shadow:var(--shadow-panel)}.ds-elev-card{box-shadow:var(--shadow-card)}
-.ds-elev-accent{box-shadow:var(--shadow-accent)}.ds-elev-hero{box-shadow:var(--shadow-hero)}
-.ds-elev-pop{box-shadow:var(--shadow-pop)}.ds-elev-modal{box-shadow:var(--shadow-modal)}
-/* عناصر النص والبنية */
-h1,h2,h3,h4{font-weight:700;line-height:1.35;color:inherit}
-p{line-height:1.7} b,strong{font-weight:700} small{font-size:16px;color:var(--c-grey)}
-a{color:var(--c-accent);font-weight:700;text-decoration:none} a:hover{text-decoration:underline}
-ul,ol{list-style:none;margin:0;padding:0} li{min-width:0}
-dl,dt,dd{margin:0} dt{color:var(--c-grey);font-weight:600} dd{font-weight:700}
-hr{border:0;height:1px;background:var(--c-hairline)}
-img,svg{display:block;max-width:100%} i{font-style:normal}
-/* عناصر الإدخال: حقل دافي بلا حدود قلم، تركيز مارون واحد */
-label{color:inherit} fieldset{border:0;margin:0;padding:0} legend{font-weight:700}
-input,select,textarea{background:var(--c-panel2);color:var(--c-ink);border-radius:var(--r-control)}
-textarea{line-height:1.65;resize:vertical} select{cursor:pointer}
-input[type="checkbox"],input[type="radio"]{accent-color:var(--c-accent);width:24px;height:24px;min-height:24px}
-progress{appearance:none;height:14px;border-radius:var(--r-pill);overflow:hidden;background:var(--c-panel2)}
-progress::-webkit-progress-bar{background:var(--c-panel2)} progress::-webkit-progress-value{background:var(--c-accent);border-radius:var(--r-pill)}
-/* جداول وقوائم قابلة للطي */
-table{border-collapse:separate;border-spacing:0;width:100%}
-th{font-weight:600;color:var(--c-grey);text-align:start} td{vertical-align:middle}
-details>summary{cursor:pointer;font-weight:700;color:var(--c-accent)}
-details>summary:focus-visible{outline:3px solid var(--c-accentlight);outline-offset:2px}
+/* --spacing وحدة Tailwind: تصغيره يقلّص الحشو والفجوات متزامنة،
+   بينما النصوص بالبكسل تفضل وتكبر — عكس زوم المتصفح. */
+@media (min-width:1024px){:root{--spacing:.193rem}}
+@media (min-width:1600px){:root{--spacing:.185rem}}
+@media (max-width:1023px){:root{--spacing:.207rem}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* ===== مكونات: هوية زرار واحدة وحقائق بلاطات — تكسبها الـutilities ===== */
+@layer components{
+ .scroll-thin{scrollbar-width:thin;scrollbar-color:var(--c-hairline) transparent;scroll-padding-block:20px;overscroll-behavior:contain}
+ .scroll-thin::-webkit-scrollbar{width:6px;height:6px}
+ .scroll-thin::-webkit-scrollbar-thumb{background:var(--c-hairline)}
+ .subtext{margin-top:.55rem;color:var(--c-grey);line-height:1.65}
+ .ds-press{box-shadow:var(--shadow-press)} .ds-press-lg{box-shadow:var(--shadow-press-lg)}
+ .ds-press-soft{box-shadow:var(--shadow-press-soft)} .ds-press-dark{box-shadow:var(--shadow-press-dark)}
+ .ds-elev-panel{box-shadow:var(--shadow-panel)} .ds-elev-card{box-shadow:var(--shadow-card)}
+ .ds-elev-accent{box-shadow:var(--shadow-accent)} .ds-elev-hero{box-shadow:var(--shadow-hero)}
+ .ds-elev-pop{box-shadow:var(--shadow-pop)} .ds-elev-modal{box-shadow:var(--shadow-modal)}
+ /* ظل مكثف تحت كل زرار، بيتداس وينزل — زي الناف */
+ button:not(.pos-tile):not(.seg-btn):not(.qty-btn):not(.plain-btn){box-shadow:0 3px 0 rgb(62 18 32/.22)}
+ button:active{transform:translateY(1px)}
+ button:active:not(:disabled):not(.pos-tile):not(.seg-btn):not(.qty-btn):not(.plain-btn){transform:translateY(2px);box-shadow:0 1px 0 rgb(62 18 32/.22)}
+ .pos-tile:active:not(:disabled){transform:translateY(1px)}
+ .seg-btn,.qty-btn,.plain-btn{box-shadow:none}
+ button:disabled{box-shadow:none}
+ /* ريل الناف المعتمد: مربعات مسطحة، الظل المكثف للنشط المارون بس */
+ nav.rail button{box-shadow:none}
+ nav.rail button[aria-current="true"]{box-shadow:0 3px 0 rgb(62 18 32)}
+ nav.rail button:active:not(:disabled){box-shadow:none}
+ nav.rail button[aria-current="true"]:active{box-shadow:0 1px 0 rgb(62 18 32)}
+ /* حقائق بلاطات وصفوف — ممنوع فقرات النمل */
+ .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:10px}
+ .fact{background:var(--c-panel);border-radius:16px;padding:12px 16px;min-width:0}
+ .facts.on-panel .fact{background:var(--c-panel2)}
+ .fact span{display:block;font-size:17px;font-weight:600;color:var(--c-grey);margin-bottom:7px;line-height:1.4}
+ .fact b{display:block;font-size:23px;font-weight:700;line-height:1.25;overflow-wrap:anywhere}
+ .fact.danger b{color:var(--c-danger)}
+ .minirow{display:flex;align-items:center;justify-content:space-between;gap:16px;background:var(--c-panel);border-radius:16px;padding:13px 17px;min-width:0}
+ .facts.on-accent .fact{background:rgb(255 255 255/.13)}
+ .facts.on-accent .fact span{color:rgb(255 255 255/.78)}
+ .facts.on-dark .fact{background:#33272c}
+ .facts.on-dark .fact span{color:#d8c3c9}
+ .facts.in-row .fact{background:var(--c-panel)}
+ .facts.compact{gap:8px}
+ .facts.compact .fact{padding:9px 13px;border-radius:14px}
+ .facts.compact .fact span{font-size:17px;margin-bottom:4px}
+ .facts.compact .fact b{font-size:19px}
+ /* تبديل اللغة: شريط loader هادي بلون الملكة */
+ @keyframes lang-loader{0%{transform:translateX(-110%)}100%{transform:translateX(230%)}}
+ .lang-loader-bar{animation:lang-loader .85s ease-in-out infinite}
+}
+
+/* ===== تجاوزات مقصودة بس: سلم الراديوس/النص المعتمد، النص الصغير
+   تحت العنوان بمسافة ولون دافي، وفاتورة الكاشير الغامقة ===== */
+@layer utilities{
+ .rounded-xl{border-radius:24px} .rounded-\[10px\]{border-radius:16px} .rounded-md{border-radius:16px}
+ .border-hairline,.border-nightline{border-color:transparent}
+ div.text-grey,p.text-grey{margin-top:.55rem;color:var(--c-grey);line-height:1.65}
+ .text-\[16px\]{font-size:17px} .text-\[17px\]{font-size:18px} .text-\[18px\]{font-size:19px}
+ /* مساحة الشيفرون: النص ما يعديش تحتها مهما الحشو الجانبي */
+ select[class]{padding-inline-end:2.75rem}
+ .invoice-dark .bg-panel2{background:#33272c}
+ .invoice-dark .bg-panel{background:#3d2f35}
+ .invoice-dark .text-grey{color:#d8c3c9}
+ .invoice-dark .text-faint{color:#bda6ad}
+ .invoice-dark .bg-pinksoft{background:#4a2a36}
+ .invoice-dark input{color:#fff}
+ @media (min-width:1024px){
+  .text-\[16px\]{font-size:18px} .text-\[17px\]{font-size:19px}
+  .text-\[18px\]{font-size:20px} .text-\[19px\]{font-size:20.5px} .text-\[20px\]{font-size:21.5px}
+ }
+ /* تحت ١٢٨٠ الشاشة بتتمرر كلها: main بلوك والألواح بطولها الطبيعي */
+ @media (max-width:1279px){
+  main.flex{display:block;overflow-y:auto;scrollbar-width:thin;padding-bottom:8px}
+  main section.min-h-0{min-height:420px}
+ }
+ @media (max-width:1023px){
+  main section.min-h-0{min-height:0}
+ }
+}

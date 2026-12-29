@@ -50,6 +50,7 @@ beforeAll(async () => {
   const key = await db.deviceKey.create({ data: { userId: cashier.id,
     publicJwk: JSON.stringify(kp.publicKey.export({ format: "jwk" })) } });
   keyId = key.id;
+  await svc.openShift(db, cashier, { branchId, openingCashPiasters: 0 });
 });
 afterAll(async () => { await db.$disconnect(); rmSync(DB_PATH, { force: true }); });
 

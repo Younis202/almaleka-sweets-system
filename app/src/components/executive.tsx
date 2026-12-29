@@ -2,7 +2,7 @@
 /** وضع المدير: متابعة سريعة (اسأل + قرارات + رسايل مستنية) أو كامل (قنوات ومراسلات بقواعد). */
 import { useMemo, useState, type ReactNode } from "react";
 import { useI18n } from "@/lib/i18n";
-import { Mic, Send, Check, CheckCheck, Crown, ArrowLeft, LayoutGrid, MessageSquare, ChevronDown } from "lucide-react";
+import { Mic, Send, Check, CheckCheck, Crown, ArrowLeft, LayoutGrid, MessageSquare } from "lucide-react";
 import type { Snapshot, WorkMessageDTO } from "@/lib/types";
 import { ar, egp, pct, qtyLabel } from "@/lib/format";
 import { parseVoice } from "@/lib/domain/voice";
@@ -159,7 +159,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
   const simpleMsg=(m:WorkMessageDTO, primary:boolean)=>(
     <article key={m.id} className="flex items-center gap-5 px-7 py-6 rounded-[22px] bg-panel2 shrink-0">
       <div className="flex-1 min-w-0">
-        <b className="text-[24px] leading-snug block">{m.title}</b>
+        <b data-no-i18n className="text-[24px] leading-snug block">{m.title}</b>
         <span className="block mt-2.5 text-[17px] text-grey">{metaOf(m)}</span>
       </div>
       <div className="flex gap-2.5 shrink-0">
@@ -305,8 +305,8 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
       className={`max-w-[86%] rounded-[26px] px-8 py-7 shrink-0 ${acked
         ? "bg-brand text-white self-end"
         : done ? "bg-panel2 self-start opacity-80" : "bg-panel ds-elev-panel self-start"}`}>
-      <b className="text-[25px] leading-snug block">{m.title}</b>
-      <p className={`text-[19px] mt-3 leading-relaxed ${acked?"text-white/90":"text-grey"}`}>{m.body}</p>
+      <b data-no-i18n className="text-[25px] leading-snug block">{m.title}</b>
+      <p data-no-i18n className={`text-[19px] mt-3 leading-relaxed ${acked?"text-white/90":"text-grey"}`}>{m.body}</p>
       <div className="flex flex-wrap items-center gap-2.5 mt-5">
         <span className={`px-4 py-1.5 rounded-full text-[16px] font-semibold ${acked?"bg-white/15":"bg-panel2"}`}>
           {KIND[m.kind]}{m.priority==="URGENT"?" عاجلة":""}</span>
@@ -396,7 +396,6 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
                   className="w-full h-[58px] rounded-[18px] bg-panel2 ps-5 pe-11 text-[18px] font-medium outline-none cursor-pointer focus:ring-[3px] focus:ring-accentlight/50">
                   {opts.map(([k,v])=><option key={k} value={k}>{v}</option>)}
                 </select>
-                <ChevronDown size={20} className="absolute end-4 top-1/2 -translate-y-1/2 text-grey pointer-events-none"/>
               </span></label>))}
           <label className="block">
             <span className="text-[17px] font-semibold text-grey block mb-2.5">العنوان</span>

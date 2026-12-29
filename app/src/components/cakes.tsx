@@ -5,7 +5,7 @@
 import { useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum } from "@/lib/format";
-import { Panel, PinGate } from "./shared";
+import { Panel, PinGate, bigInput, bigInputPanel } from "./shared";
 import { cakeAdvanceAction, cakeCancelAction, cakeCollectAction, cakeCreateAction } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
 import { cakeMoney } from "@/lib/domain/core";
@@ -32,7 +32,6 @@ const pickupLabel = (iso: string) => {
 export const isLate = (c: { status: string; pickupAt: string }) =>
   (c.status === "NEW" || c.status === "PREP") && new Date(c.pickupAt).getTime() < Date.now() + 2 * 3600_000;
 
-const bigInput = "w-full h-[64px] bg-panel2 rounded-[18px] px-6 text-[20px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint";
 function BigField({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block min-w-0">
@@ -95,7 +94,7 @@ export default function Cakes({ data, branchId, notify }: {
           <div className="text-[17px] font-semibold text-accentlight mt-2.5">{branchName}</div>
           <div className="flex flex-wrap gap-3 mt-5">
             {FILTERS.map((f) => (
-              <button key={f} onClick={() => setFilter(f)}
+              <button key={f} onClick={() => setFilter(f)} aria-pressed={filter === f}
                 className={`h-[52px] px-6 rounded-full text-[18px] ${filter === f ? "bg-accent text-onaccent font-bold ds-elev-accent" : "bg-panel2 text-grey font-medium hover:text-ink"}`}>
                 {FILTER_LABEL[f]}
                 {!["الكل","DELIVERED","CANCELLED"].includes(f) && scoped.filter((c) => f === "LATE" ? isLate(c) : c.status === f).length > 0 && <span className={filter === f ? "text-onaccent/75" : "text-faint"}> {ar(scoped.filter((c) => f === "LATE" ? isLate(c) : c.status === f).length)}</span>}
@@ -115,7 +114,7 @@ export default function Cakes({ data, branchId, notify }: {
               <div
                 className={`flex items-center gap-5 rounded-[22px] px-7 py-6 ${hero ? "bg-accent text-onaccent ds-elev-hero" : "bg-panel2"}`}>
                 <div className="flex-1 min-w-0">
-                  <div className="text-[23px] font-bold leading-snug">{o.customerName} — {o.description}</div>
+                  <div className="text-[23px] font-bold leading-snug"><span data-no-i18n>{o.customerName}</span> — <span data-no-i18n>{o.description}</span></div>
                   <div className={`facts compact mt-4 ${hero ? "on-accent" : "in-row"}`} style={{gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))"}}>
                     <div className="fact"><span>الحالة</span><b className={lateRow && !hero ? "text-danger" : ""}>{lateRow ? "متأخر" : st.label}</b></div>
                     <div className="fact"><span>التسليم</span><b>{pickupLabel(o.pickupAt)}</b></div>
@@ -125,8 +124,8 @@ export default function Cakes({ data, branchId, notify }: {
                     {!isFactory && <div className="fact"><span>الإجمالي</span><b>{egp(o.totalPiasters)} ج</b></div>}
                     {!isFactory && <div className="fact"><span>الموبايل</span><b>{ar(o.customerPhone)}</b></div>}
                     <div className="fact"><span>رقم الطلب</span><b>{ar(o.code)}</b></div>
-                    {o.inscription && <div className="fact"><span>الكتابة بالحرف</span><b>«{o.inscription}»</b></div>}
-                    {o.status === "CANCELLED" && !isFactory && <div className="fact danger"><span>اترد للزبون</span><b>{egp(o.refundPiasters)} ج{o.cancelReason ? ` — ${o.cancelReason}` : ""}</b></div>}
+                    {o.inscription && <div className="fact"><span>الكتابة بالحرف</span><b data-no-i18n>«{o.inscription}»</b></div>}
+                    {o.status === "CANCELLED" && !isFactory && <div className="fact danger"><span>اترد للزبون</span><b>{egp(o.refundPiasters)} ج{o.cancelReason ? <> — <span data-no-i18n>{o.cancelReason}</span></> : ""}</b></div>}
                   </div>
                 </div>
                 {st.action && !(isFactory && o.status === "READY") ? (
@@ -154,10 +153,10 @@ export default function Cakes({ data, branchId, notify }: {
                   <p className="mt-2 text-[17px] text-grey leading-relaxed">اللي هيترد بيطلع من الدرج وبيتسجل قيد وتدقيق. الباقي المحتجَز بيبقى إيراد.</p>
                   <div className="grid grid-cols-1 sm:grid-cols-[220px_1fr_auto] gap-4 mt-4 items-end">
                     <BigField label="هيترد للزبون (ج)">
-                      <input value={refund} onChange={(e) => setRefund(e.target.value)} inputMode="numeric" className={`${bigInput} !bg-panel text-[24px] font-bold`} />
+                      <input value={refund} onChange={(e) => setRefund(e.target.value)} inputMode="numeric" className={`${bigInputPanel} text-[24px] font-bold`} />
                     </BigField>
                     <BigField label="سبب الإلغاء (إلزامي)">
-                      <input value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="الزبون غيّر رأيه…" className={`${bigInput} !bg-panel`} />
+                      <input value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="الزبون غيّر رأيه…" className={bigInputPanel} />
                     </BigField>
                     <button disabled={pending || !cancelReason.trim()}
                       onClick={() => run(() => cakeCancelAction(o.id, { refundPiasters: Math.round(parseNum(refund) * 100), reason: cancelReason }),
@@ -206,12 +205,12 @@ export default function Cakes({ data, branchId, notify }: {
             .sort((a, b) => new Date(a.pickupAt).getTime() - new Date(b.pickupAt).getTime())
             .map((o, i) => (
             <div key={o.id} className={`rounded-[22px] px-7 py-6 shrink-0 ${i === 0 ? "bg-accent text-onaccent ds-elev-hero" : "bg-panel2"}`}>
-              <div className="text-[22px] font-bold leading-snug">{o.description}</div>
+              <div data-no-i18n className="text-[22px] font-bold leading-snug">{o.description}</div>
               <div className={`facts compact mt-4 ${i === 0 ? "on-accent" : "in-row"}`} style={{gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))"}}>
                 <div className="fact"><span>الحالة</span><b>{o.status === "NEW" ? "جديد لسه ما بدأش" : "بيتحضّر"}</b></div>
                 <div className="fact"><span>التسليم</span><b>{pickupLabel(o.pickupAt)}</b></div>
                 <div className="fact"><span>الفرع</span><b>{o.branchName}</b></div>
-                {o.inscription && <div className="fact"><span>الكتابة بالحرف</span><b>«{o.inscription}»</b></div>}
+                {o.inscription && <div className="fact"><span>الكتابة بالحرف</span><b data-no-i18n>«{o.inscription}»</b></div>}
               </div>
             </div>
           ))}

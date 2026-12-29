@@ -15,7 +15,8 @@ export type Permission =
   | "shift.open" | "shift.close" | "inventory.adjust" | "inventory.waste"
   | "settings.manage" | "users.manage" | "reports.view" | "expense.create"
   | "purchase.create" | "product.manage" | "sale.discount" | "sale.return" | "invoice.hold" | "cake.cancel" | "supplier.pay"
-  | "attendance.mark" | "payroll.pay" | "delivery.create" | "delivery.advance" | "loyalty.redeem" | "eta.manage";
+  | "attendance.mark" | "payroll.pay" | "delivery.create" | "delivery.advance" | "loyalty.redeem" | "eta.manage"
+  | "delivery.cancel" | "employee.manage" | "payroll.advance" | "ingredient.manage" | "customer.create";
 
 const MATRIX: Record<Role, Permission[] | "*"> = {
   OWNER: "*",
@@ -25,9 +26,10 @@ const MATRIX: Record<Role, Permission[] | "*"> = {
     "shift.open", "shift.close", "inventory.adjust", "inventory.waste",
     "settings.manage", "users.manage", "reports.view", "expense.create", "purchase.create", "product.manage", "sale.discount", "sale.return", "invoice.hold", "cake.cancel", "supplier.pay",
     "attendance.mark", "payroll.pay", "delivery.create", "delivery.advance", "loyalty.redeem", "eta.manage",
+    "delivery.cancel", "employee.manage", "payroll.advance", "ingredient.manage", "customer.create",
   ],
-  FACTORY: ["production.create", "transfer.create", "transfer.receive", "inventory.waste", "inventory.adjust", "cake.advance", "purchase.create", "expense.create"],
-  CASHIER: ["sale.create", "cake.create", "cake.advance", "cake.collect", "cake.cancel", "shift.open", "shift.close", "transfer.create", "transfer.receive", "inventory.waste", "expense.create", "sale.discount", "sale.return", "invoice.hold", "delivery.create", "delivery.advance", "loyalty.redeem"],
+  FACTORY: ["production.create", "transfer.create", "transfer.receive", "inventory.waste", "inventory.adjust", "cake.advance", "purchase.create", "expense.create", "ingredient.manage"],
+  CASHIER: ["sale.create", "cake.create", "cake.advance", "cake.collect", "cake.cancel", "shift.open", "shift.close", "transfer.create", "transfer.receive", "inventory.waste", "expense.create", "sale.discount", "sale.return", "invoice.hold", "delivery.create", "delivery.advance", "loyalty.redeem", "delivery.cancel", "customer.create"],
 };
 
 export function can(role: string, perm: Permission): boolean {
@@ -177,7 +179,8 @@ export function verifyAuditChain(events: AuditRow[]) {
 export interface QueuedSale {
   idempotencyKey: string; branchId: string; paymentMethod: string;
   paidPiasters: number; clientCreatedAt: string;
-  discountBps?: number; discountApproved?: boolean;
+  discountBps?: number; discountApproved?: boolean; discountManagerId?: string;
+  customerId?: string;
   payments?: { method: string; amountPiasters: number }[];
   lines: { productId: string; qtyMilli: number; unitPricePiasters?: number }[];
   deviceKeyId?: string; prevHash?: string; queueHash?: string; signature?: string; queuedBy?: string;
@@ -207,8 +210,8 @@ export function assertDiscountAllowed(role: string, discountBps = 0, managerAppr
   if (discountBps > 5000) throw new Error("الخصم أكبر من المسموح");
 }
 export function validateSplit(totalPiasters: number, payments: {method:string;amountPiasters:number}[], paidPiasters: number) {
-  const methods = new Set(["CASH","CARD","WALLET"]);
-  if (!payments.length || payments.length > 3) throw new Error("الدفعات مش سليمة");
+  const methods = new Set(["CASH","CARD","WALLET","CREDIT"]);
+  if (!payments.length || payments.length > 4) throw new Error("الدفعات مش سليمة");
   const seen = new Set<string>();
   for (const p of payments) {
     if (!methods.has(p.method) || seen.has(p.method) || !Number.isInteger(p.amountPiasters) || p.amountPiasters <= 0)
@@ -226,4 +229,14 @@ export function returnAmount(lineTotalPiasters:number, qtyMilli:number, soldQtyM
   const gross = Math.round(lineTotalPiasters * qtyMilli / soldQtyMilli);
   const netRatio = subtotalPiasters > 0 ? (subtotalPiasters - discountPiasters) / subtotalPiasters : 1;
   return Math.round(gross * netRatio);
+}
+
+/* ---------------- حدود الكاشير: فوقها موافقة مدير (مش هو) ---------------- */
+export const CASHIER_CAPS = {
+  expensePiasters: 20000,      // مصروف فوق ٢٠٠ جنيه
+  wasteCostPiasters: 20000,    // هالك بتكلفة فوق ٢٠٠ جنيه
+  returnTotalPiasters: 50000,  // مرتجع فوق ٥٠٠ جنيه
+} as const;
+export function cashierNeedsManager(role: string, amountPiasters: number, capPiasters: number): boolean {
+  return role === "CASHIER" && amountPiasters > capPiasters;
 }

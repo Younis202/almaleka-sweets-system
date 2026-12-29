@@ -5,7 +5,7 @@ import { db, dbReady } from "@/lib/infra/db";
 import {
   clearLoginFailures, createSession, currentUser, destroySession, hashPin,
   loginRateLimited, pinGateBlocked, recordLoginFailure, verifyPin, weakPin,
-  createStepUpGrant, consumeStepUpGrant, assertNotDemoInProduction,
+  createStepUpGrant, consumeStepUpGrant, consumeStepUpGrantApprover, assertNotDemoInProduction,
 } from "@/lib/infra/auth";
 import * as svc from "@/lib/infra/services";
 import { writeAudit } from "@/lib/infra/audit";
@@ -110,6 +110,14 @@ async function requireStepUp(userId: string, action: string, token?: string) {
   if (!(await consumeStepUpGrant(userId, action, token)))
     throw new Error("محتاج تأكيد بالرقم السري للعملية دي");
 }
+/** موافقة مدير اختيارية من الواجهة: التوكن بيتحول لاسم المدير الموافق،
+ *  والخدمة هي اللي تقرر لو المبلغ فوق الحد أصلًا. */
+async function managerApproval(userId: string, token?: string) {
+  if (!token) return { managerApproved: false, managerId: undefined as string | undefined };
+  const approver = await consumeStepUpGrantApprover(userId, "manager-approve", token);
+  if (!approver) throw new Error("موافقة المدير انتهت أو مش سليمة — دخّل رقمه تاني");
+  return { managerApproved: true, managerId: approver };
+}
 /* ---------------- العمليات ---------------- */
 export async function productionAction(input: { recipeId: string; branchId: string; batchCount: number; actualQtyMilli: number; wasteReason?: string; stepUpToken?: string }) {
   return run(async (a) => { await requireStepUp(a.id, "production", input.stepUpToken);
@@ -126,7 +134,7 @@ export async function transferResolveDiffAction(id: string) {
   return run(async (a) => { await svc.resolveTransferDiff(db, a, id); return "الفرق اتقبل والتحويل اتقفل"; });
 }
 export async function transferReceiveAction(id: string, received?: { lineId: string; receivedQtyMilli: number }[], stepUpToken?: string) {
-  return run(async (a) => { if (stepUpToken !== undefined) await requireStepUp(a.id, "transfer-receive", stepUpToken);
+  return run(async (a) => { await requireStepUp(a.id, "transfer-receive", stepUpToken);
     const t = await svc.receiveTransfer(db, a, id, received); return t.status === "RECEIVED_DIFF" ? "اتستلم بفرق" : "اتستلم مطابق"; });
 }
 export async function cakeCreateAction(input: {
@@ -143,7 +151,7 @@ export async function cakeAdvanceAction(id: string, stepUpToken?: string) {
     await svc.advanceCakeOrder(db, a, id); return "اتقدّم الطلب"; });
 }
 export async function cakeCollectAction(id: string, stepUpToken?: string) {
-  return run(async (a) => { if (stepUpToken !== undefined) await requireStepUp(a.id, "cake-deliver", stepUpToken);
+  return run(async (a) => { await requireStepUp(a.id, "cake-deliver", stepUpToken);
     await svc.collectCakeBalance(db, a, id); return "اتسلّم واتقبض الباقي"; });
 }
 export async function shiftOpenAction(input: { branchId: string; openingCashPiasters: number }) {
@@ -155,17 +163,19 @@ export async function shiftCloseAction(input: { shiftId: string; countedCashPias
     return `اتقفلت — الفرق ${((s.variancePiasters ?? 0) / 100).toFixed(0)} جنيه`;
   });
 }
-export async function wasteAction(input: { branchId: string; productId: string; qtyMilli: number; reason: string; stepUpToken?: string }) {
-  return run(async (a) => { if (input.stepUpToken !== undefined) await requireStepUp(a.id, "waste-record", input.stepUpToken);
-    await svc.wasteInventory(db, a, input); return "اتسجل الهالك"; });
+export async function wasteAction(input: { branchId: string; productId?: string; ingredientId?: string; qtyMilli: number; reason: string; stepUpToken?: string; managerToken?: string }) {
+  return run(async (a) => { await requireStepUp(a.id, "waste-record", input.stepUpToken);
+    const approval = await managerApproval(a.id, input.managerToken);
+    await svc.wasteInventory(db, a, { ...input, ...approval }); return "اتسجل الهالك"; });
 }
-export async function adjustAction(input: { branchId: string; productId: string; deltaQtyMilli: number; reason: string }) {
+export async function adjustAction(input: { branchId: string; productId?: string; ingredientId?: string; deltaQtyMilli: number; reason: string; unitCostPiasters?: number; expiresAt?: string }) {
   return run(async (a) => { await svc.adjustInventory(db, a, input); return "اتعملت التسوية"; });
 }
-export async function expenseAction(input: { branchId?: string; category: string; amountPiasters: number; note?: string }) {
-  return run(async (a) => { await svc.createExpense(db, a, input); return "اتسجل المصروف"; });
+export async function expenseAction(input: { branchId?: string; category: string; amountPiasters: number; note?: string; managerToken?: string }) {
+  return run(async (a) => { const approval = await managerApproval(a.id, input.managerToken);
+    await svc.createExpense(db, a, { ...input, ...approval }); return "اتسجل المصروف"; });
 }
-export async function purchaseAction(input: { supplierId: string; branchId: string; lines: { ingredientId: string; qtyMilli: number; unitCostPiasters: number }[] }) {
+export async function purchaseAction(input: { supplierId: string; branchId: string; lines: { ingredientId: string; qtyMilli: number; unitCostPiasters: number; expiresAt?: string }[] }) {
   return run(async (a) => { const p = await svc.createPurchase(db, a, input); return `اتسجل ${p.code} ودخل المخزن`; });
 }
 
@@ -294,24 +304,30 @@ export async function anonymizeOldPhonesAction(retentionDays = 180) {
 }
 
 /* ---------------- خصم بموافقة مدير / مرتجع / تعليق ---------------- */
-export async function verifyManagerPinAction(pin: string): Promise<ActionResult> {
+export async function verifyManagerPinAction(pin: string, purpose = "sale-discount"): Promise<ActionResult> {
   const user = await currentUser();
   if (!user) return { ok: false, error: "لازم تسجل دخول الأول" };
   if (pinGateBlocked(user)) return { ok: false, error: "غيّر الرقم المؤقت الأول" };
   const key = `mgrpin:${user.id}`;
   if (await loginRateLimited(key)) return { ok: false, error: "محاولات كتير غلط — استنى ١٠ دقايق" };
-  const managers = await db.user.findMany({ where: { active: true, mustChangePin: false, role: { in: ["OWNER", "ADMIN"] } } });
-  if (!managers.length) return { ok: false, error: "المدير لسه ما بدّلش رقمه المؤقت — ما ينفعش يعتمد خصم لحد ما يبدّله" };
-  const ok = typeof pin === "string" && pin.length <= 8 && managers.some((m) => verifyPin(pin, m.pinHash));
-  if (!ok) { await recordLoginFailure(key); return { ok: false, error: "رقم المدير غلط" }; }
+  if (!["sale-discount", "manager-approve"].includes(purpose))
+    return { ok: false, error: "عملية موافقة مش معروفة" };
+  // البائع ما يعتمدش لنفسه أبدًا — حتى لو هو مدير بيبيع على الكاونتر.
+  const managers = await db.user.findMany({ where: { active: true, mustChangePin: false,
+    role: { in: ["OWNER", "ADMIN"] }, id: { not: user.id } } });
+  if (!managers.length) return { ok: false, error: "مفيش مدير تاني برقم مبدّل يعتمد — الموافقة الذاتية ممنوعة" };
+  const manager = typeof pin === "string" && pin.length <= 8
+    ? managers.find((m) => verifyPin(pin, m.pinHash)) : undefined;
+  if (!manager) { await recordLoginFailure(key); return { ok: false, error: "رقم المدير غلط" }; }
   await clearLoginFailures(key);
-  const token = await createStepUpGrant(user.id, "sale-discount");
+  const token = await createStepUpGrant(user.id, purpose, manager.id);
   return { ok: true, token };
 }
-export async function saleReturnAction(input: { saleId: string; reason: string; refundMethod?: string; idempotencyKey: string; lines: { saleLineId: string; qtyMilli: number }[] }) {
+export async function saleReturnAction(input: { saleId: string; reason: string; refundMethod?: string; idempotencyKey: string; lines: { saleLineId: string; qtyMilli: number }[]; managerToken?: string }) {
   return run(async (a) => {
     if (!input.idempotencyKey || input.idempotencyKey.length > 128) throw new Error("مفتاح عدم تكرار المرتجع ناقص");
-    const r = await svc.createSaleReturn(db, a, input);
+    const approval = await managerApproval(a.id, input.managerToken);
+    const r = await svc.createSaleReturn(db, a, { ...input, ...approval });
     return `اتسجل ${r.saleReturn.code} — الرد ${(r.saleReturn.totalPiasters/100).toFixed(0)} جنيه`;
   });
 }
@@ -470,4 +486,49 @@ export async function etaRetryAction(id: string) {
     return d.status === "READY" ? "المستند جاهز للإرسال — لسه ما اتبعتش"
       : `المستند لسه مستني: ${d.lastError ?? "بيانات ETA"}`;
   });
+}
+
+/* ---------------- إنشاء تشغيلي / إلغاء توصيل / طابور ETA ---------------- */
+export async function employeeCreateAction(input: {
+  name: string; role: string; branchId?: string; monthlyPiasters: number;
+  restWeekday?: number; phone?: string; userId?: string;
+}) {
+  return run(async (a) => { const e = await svc.createEmployee(db, a, input);
+    return `اتعمل موظف ${e.name} (${e.code})`; });
+}
+export async function payrollAdvanceAction(input: {
+  employeeId: string; amountPiasters: number; periodKey?: string; note?: string;
+}) {
+  return run(async (a) => { await svc.createPayrollAdvance(db, a, input);
+    return "اتسجلت السلفة على مرتب الفترة"; });
+}
+export async function ingredientCreateAction(input: {
+  name: string; baseUnit: string; costPiastersPerUnit: number; minStockQtyMilli?: number;
+}) {
+  return run(async (a) => { const i = await svc.createIngredient(db, a, input);
+    return `اتعملت خامة ${i.name}`; });
+}
+export async function customerCreateAction(input: {
+  name: string; phone: string; address?: string; branchId?: string;
+}) {
+  return run(async (a) => { const c = await svc.createCustomer(db, a, input);
+    return `اتعمل عميل ${c.name}`; });
+}
+export async function deliveryCancelAction(id: string, reason?: string) {
+  return run(async (a) => { const o = await svc.cancelDeliveryOrder(db, a, id, reason);
+    return `اتلغى طلب ${o.code}`; });
+}
+/** إعادة تجهيز طابور ETA الجماعية: QUEUED الأقدم الأول. */
+export async function etaRetryQueueAction(limit = 50) {
+  return run(async (a) => {
+    const r = await svc.retryEtaQueue(db, a, limit);
+    return r.retried
+      ? `اتعاد تجهيز ${r.retried} مستند: ${r.ready} جاهز للإرسال و${r.queued} لسه مستني و${r.failed} فشل — لسه ما اتبعتش حاجة للمصلحة`
+      : "طابور ETA فاضي — مفيش مستندات مستنية";
+  });
+}
+export async function ingredientDisposeAction(input: { branchId: string; ingredientId: string; qtyMilli: number; reason: string; stepUpToken?: string; managerToken?: string }) {
+  return run(async (a) => { await requireStepUp(a.id, "waste-record", input.stepUpToken);
+    const approval = await managerApproval(a.id, input.managerToken);
+    await svc.disposeIngredient(db, a, { ...input, ...approval }); return "اتعدم الخامة واتسجلت هالك"; });
 }

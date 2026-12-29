@@ -4,14 +4,13 @@
 import { useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum } from "@/lib/format";
-import { Panel } from "./shared";
+import { Panel, bigInputSm as bigInput } from "./shared";
 import {
   branchCreateAction, productCreateAction, recipeCreateAction,
-  supplierCreateAction, supplierPayAction,
+  supplierCreateAction, supplierPayAction, ingredientCreateAction,
 } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
 
-const bigInput = "w-full h-[60px] bg-panel2 rounded-[16px] px-5 text-[19px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint";
 function F({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block min-w-0">
@@ -24,7 +23,7 @@ const primary = "min-h-[60px] px-8 rounded-[16px] bg-accent text-onaccent text-[
 
 export default function Catalog({ data, notify }: { data: Snapshot; notify: Notify }) {
   const { pending, run } = useAction(notify);
-  const [tab, setTab] = useState<"product" | "recipe" | "branch" | "supplier" | "pay">("product");
+  const [tab, setTab] = useState<"product" | "recipe" | "ingredient" | "branch" | "supplier" | "pay">("product");
   const [p, setP] = useState({ name: "", category: data.categories[0] ?? "شرقي", sellBy: "WEIGHT", price: "", shelf: "3", min: "" });
   const noRecipe = data.products.filter((x) => !data.recipes.some((r) => r.productId === x.id));
   const [r, setR] = useState({ productId: "", label: "صاج ٤٠×٦٠", yieldQty: "", labour: "", packaging: "", overhead: "", waste: "3" });
@@ -32,9 +31,10 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
   const [b, setB] = useState({ name: "", target: "" });
   const [s, setS] = useState({ name: "", phone: "" });
   const [pay, setPay] = useState({ supplierId: data.suppliers[0]?.id ?? "", amount: "", method: "CASH", note: "" });
+  const [ing, setIng] = useState({ name: "", baseUnit: "KG", cost: "", min: "" });
   const due = data.ops.supplierBalances.find((x) => x.supplierId === pay.supplierId);
 
-  const tabs = [["product", "صنف جديد"], ["recipe", "وصفة جديدة"], ["branch", "فرع جديد"], ["supplier", "مورد جديد"], ["pay", "دفع مورد"]] as const;
+  const tabs = [["product", "صنف جديد"], ["recipe", "وصفة جديدة"], ["ingredient", "خامة جديدة"], ["branch", "فرع جديد"], ["supplier", "مورد جديد"], ["pay", "دفع مورد"]] as const;
 
   return (
     <Panel className="min-h-0">
@@ -125,6 +125,25 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
               }), () => { setR({ ...r, productId: "", yieldQty: "" }); setLines([{ ingredientId: data.ingredients[0]?.id ?? "", qty: "" }]); })}>
               {pending ? "بيعمل…" : "اعمل الوصفة"}</button>
             </>)}
+          </div>
+        )}
+
+        {tab === "ingredient" && (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 items-end">
+            <F label="اسم الخامة"><input aria-label="اسم الخامة" value={ing.name} onChange={(e) => setIng({ ...ing, name: e.target.value })} className={bigInput} placeholder="مثال: سمن بلدي" /></F>
+            <F label="وحدة الخامة">
+              <select aria-label="وحدة الخامة" value={ing.baseUnit} onChange={(e) => setIng({ ...ing, baseUnit: e.target.value })} className={`${bigInput} cursor-pointer`}>
+                <option value="KG">بالكيلو</option><option value="LITER">باللتر</option><option value="PIECE">بالقطعة</option>
+              </select>
+            </F>
+            <F label="تكلفة الوحدة (ج)"><input aria-label="تكلفة الوحدة (ج)" value={ing.cost} onChange={(e) => setIng({ ...ing, cost: e.target.value })} inputMode="decimal" className={`${bigInput} text-[24px] font-bold`} placeholder="٠" /></F>
+            <F label="حد أدنى للمخزون"><input aria-label="حد أدنى لمخزون الخامة" value={ing.min} onChange={(e) => setIng({ ...ing, min: e.target.value })} inputMode="decimal" className={bigInput} placeholder="٠" /></F>
+            <button disabled={pending || !ing.name.trim() || parseNum(ing.cost) <= 0} className={primary}
+              onClick={() => run(() => ingredientCreateAction({ name: ing.name.trim(), baseUnit: ing.baseUnit,
+                costPiastersPerUnit: Math.round(parseNum(ing.cost) * 100),
+                minStockQtyMilli: Math.round(parseNum(ing.min) * 1000) }),
+                () => setIng({ name: "", baseUnit: "KG", cost: "", min: "" }))}>
+              {pending ? "بيعمل…" : "اعمل الخامة"}</button>
           </div>
         )}
 
