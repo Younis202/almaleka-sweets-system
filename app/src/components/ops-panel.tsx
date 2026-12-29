@@ -30,7 +30,7 @@ export function OpsPlan({ data, go, compact = false }: {
   const errPct = ops.wapePct ?? ops.mapePct;
 
   return (
-    <section className="bg-panel rounded-[32px] shadow-[0_2px_14px_rgb(60_30_35/.06)] px-6 sm:px-9 py-8 min-h-0">
+    <section className="bg-panel rounded-[32px] ds-elev-panel px-6 sm:px-9 py-8 min-h-0">
       <div className="flex flex-wrap items-start justify-between gap-5">
         <div className="min-w-0">
           <h2 className="text-[28px] font-bold leading-snug">خطة بكرة — {ops.tomorrowLabel}</h2>
@@ -81,7 +81,7 @@ export function OpsPlan({ data, go, compact = false }: {
                 {f.coverDays !== null && <Fact label="يكفي" value={`${num(f.coverDays, 1)} يوم`} danger={f.coverDays < 1} />}
               </div>
               <details className="mt-3">
-                <summary className="min-h-[48px] inline-flex items-center cursor-pointer rounded-[14px] bg-panel px-5 text-[17px] font-bold text-accent shadow-[0_3px_0_rgb(62_18_32/.22)]">ليه؟ شوف التفاصيل</summary>
+                <summary className="min-h-[48px] inline-flex items-center cursor-pointer rounded-[14px] bg-panel px-5 text-[17px] font-bold text-accent ds-press-soft">ليه؟ شوف التفاصيل</summary>
                 <div className="mt-3 flex flex-col gap-2.5">
                   {Math.abs(f.trendPct) >= 3 && <Row label="الطلب" value={`${f.trendPct > 0 ? "طالع" : "نازل"} ${pct(Math.abs(f.trendPct))}`} />}
                   {f.forecastLoQtyMilli != null && f.forecastHiQtyMilli != null &&

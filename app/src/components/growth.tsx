@@ -54,7 +54,7 @@ function Decision({ label, value, unit, facts, action }: {
   facts: [string, string][]; action?: React.ReactNode;
 }) {
   return (
-    <section className="rounded-[26px] bg-accent text-onaccent px-7 py-7 shadow-[0_6px_22px_rgb(62_18_32/.30)] shrink-0 xl:sticky xl:top-0">
+    <section className="rounded-[26px] bg-accent text-onaccent px-7 py-7 ds-elev-hero shrink-0 xl:sticky xl:top-0">
       <div className="text-[17px] font-semibold text-onaccent/75">{label}</div>
       <div className="mt-3 flex items-baseline gap-2.5 flex-wrap">
         <span className="text-[58px] font-bold leading-none">{value}</span>
@@ -72,7 +72,7 @@ function Decision({ label, value, unit, facts, action }: {
     </section>
   );
 }
-const decisionBtn = "w-full min-h-[60px] px-6 rounded-[16px] bg-panel text-accent text-[19px] font-bold shadow-[0_2px_10px_rgb(62_18_32/.30)] hover:bg-pinksoft disabled:opacity-45 disabled:shadow-none";
+const decisionBtn = "w-full min-h-[60px] px-6 rounded-[16px] bg-panel text-accent text-[19px] font-bold ds-elev-accent hover:bg-pinksoft disabled:opacity-45 disabled:shadow-none";
 
 type Tab = "people" | "delivery" | "loyalty" | "eta";
 
@@ -124,7 +124,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
         {tabs.map(([k, label, count]) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
             className={`min-h-[52px] px-6 rounded-full text-[18px] ${tab === k
-              ? "bg-accent text-onaccent font-bold shadow-[0_2px_8px_rgb(62_18_32/.25)]"
+              ? "bg-accent text-onaccent font-bold ds-elev-accent"
               : "bg-panel2 font-semibold hover:text-accent"}`}>
             {label}
             {count > 0 && <span className={tab === k ? "text-onaccent/75" : "text-accent"}> · {ar(count)}</span>}
@@ -282,7 +282,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                       }),
                       () => { setFormOpen(false); setForm({ ...form, customerName: "", phone: "", address: "", qty: "" }); },
                     )}
-                    className="mt-6 w-full h-[64px] rounded-[16px] bg-accent text-onaccent text-[20px] font-bold shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight disabled:opacity-45 disabled:shadow-none">
+                    className="mt-6 w-full h-[64px] rounded-[16px] bg-accent text-onaccent text-[20px] font-bold ds-press hover:bg-accentlight disabled:opacity-45 disabled:shadow-none">
                     {pending ? "بيعمل الطلب…" : `اعمل الطلب${formTotal ? ` — ${egp(formTotal)} ج` : ""}`}
                   </button>
                 </div>
@@ -404,7 +404,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                           () => loyaltyRedeemAction(c.id, Math.round(parseNum(redeemPts))),
                           () => { setRedeemId(null); setRedeemPts(""); },
                         )}
-                        className="h-[60px] px-8 rounded-[16px] bg-accent text-onaccent text-[19px] font-bold shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight disabled:opacity-45 disabled:shadow-none whitespace-nowrap">
+                        className="h-[60px] px-8 rounded-[16px] bg-accent text-onaccent text-[19px] font-bold ds-press hover:bg-accentlight disabled:opacity-45 disabled:shadow-none whitespace-nowrap">
                         {pending ? "بيبدّل…" : `أكّد — ${egp(Math.round(parseNum(redeemPts)) * 50)} ج`}
                       </button>
                       {parseNum(redeemPts) > c.points && (

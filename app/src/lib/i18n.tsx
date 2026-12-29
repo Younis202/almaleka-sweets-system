@@ -366,19 +366,19 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
       {children}
       {switching && (
         <div data-no-i18n role="status" aria-live="polite" dir={switching === "en" ? "ltr" : "rtl"}
-          className="fixed inset-0 z-[90] grid place-items-center bg-[#F7F2ED] text-[#21181b]">
+          className="fixed inset-0 z-[90] grid place-items-center bg-porcelain text-ink">
           <div className="flex flex-col items-center gap-7">
-            <span className="w-[104px] h-[104px] rounded-[30px] bg-[#641F31] text-white grid place-items-center shadow-[0_4px_0_rgb(62_18_32)] animate-pulse">
+            <span className="w-[104px] h-[104px] rounded-[28px] bg-brand text-white grid place-items-center ds-press-lg animate-pulse">
               <Crown size={52} />
             </span>
             <span className="text-[34px] font-bold leading-none">
               {switching === "en" ? "Almaleka" : "الملكة"}
             </span>
-            <span className="text-[19px] font-semibold text-[#8A6E66] -mt-3">
+            <span className="text-[19px] font-semibold text-grey -mt-3">
               {switching === "en" ? "Switching to English…" : "بنبدّل للعربي…"}
             </span>
-            <span className="block w-[240px] h-[10px] rounded-full bg-[#F3EAE4] overflow-hidden" aria-hidden>
-              <span className="block h-full w-1/2 rounded-full bg-[#641F31] lang-loader-bar" />
+            <span className="block w-[240px] h-[10px] rounded-full bg-panel2 overflow-hidden" aria-hidden>
+              <span className="block h-full w-1/2 rounded-full bg-brand lang-loader-bar" />
             </span>
           </div>
         </div>
@@ -401,7 +401,7 @@ export function LanguageToggle({ className = "", rail = false }: { className?: s
   );
   return (
     <button data-no-i18n onClick={toggle} title={label} aria-label={label}
-      className={`inline-flex items-center gap-2.5 h-[54px] px-6 rounded-full bg-panel text-ink text-[18px] font-bold shadow-[0_2px_10px_rgb(60_30_35/.12)] hover:text-accent ${className}`}>
+      className={`inline-flex items-center gap-2.5 h-[54px] px-6 rounded-full bg-panel text-ink text-[18px] font-bold ds-elev-card hover:text-accent ${className}`}>
       <Languages size={21} /> {locale === "ar" ? "EN" : "عربي"}
     </button>
   );

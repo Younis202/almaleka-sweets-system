@@ -15,12 +15,12 @@ const bigInput = "w-full h-[60px] bg-panel2 rounded-[16px] px-5 text-[19px] font
 function F({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block min-w-0">
-      <span className="block text-[17px] font-semibold text-[#8A6E66] mb-2.5">{label}</span>
+      <span className="block text-[17px] font-semibold text-grey mb-2.5">{label}</span>
       {children}
     </label>
   );
 }
-const primary = "min-h-[60px] px-8 rounded-[16px] bg-accent text-onaccent text-[19px] font-bold shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight disabled:opacity-45 disabled:shadow-none whitespace-nowrap";
+const primary = "min-h-[60px] px-8 rounded-[16px] bg-accent text-onaccent text-[19px] font-bold ds-press hover:bg-accentlight disabled:opacity-45 disabled:shadow-none whitespace-nowrap";
 
 export default function Catalog({ data, notify }: { data: Snapshot; notify: Notify }) {
   const { pending, run } = useAction(notify);
@@ -43,7 +43,7 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
         <div className="flex flex-wrap gap-3 mt-5">
           {tabs.map(([k, label]) => (
             <button key={k} onClick={() => setTab(k)} aria-pressed={tab === k}
-              className={`min-h-[52px] px-6 rounded-full text-[18px] ${tab === k ? "bg-accent text-onaccent font-bold shadow-[0_2px_8px_rgb(62_18_32/.25)]" : "bg-panel2 font-semibold hover:text-accent"}`}>
+              className={`min-h-[52px] px-6 rounded-full text-[18px] ${tab === k ? "bg-accent text-onaccent font-bold ds-elev-accent" : "bg-panel2 font-semibold hover:text-accent"}`}>
               {label}</button>
           ))}
         </div>
@@ -93,7 +93,7 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
             </div>
             <div>
               <div className="text-[20px] font-bold">المكونات لكل تشغيلة</div>
-              <p className="mt-2 text-[17px] text-[#8A6E66]">الكمية بوحدة الخامة (كجم/لتر/عدد)</p>
+              <p className="mt-2 text-[17px] text-grey">الكمية بوحدة الخامة (كجم/لتر/عدد)</p>
               <div className="flex flex-col gap-3.5 mt-4">
                 {lines.map((l, i) => (
                   <div key={i} className="grid grid-cols-[1fr_180px_auto] gap-3.5 items-center">
@@ -156,9 +156,9 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
               {data.ops.supplierBalances.map((x) => (
                 <button key={x.supplierId} onClick={() => setPay({ ...pay, supplierId: x.supplierId })}
                   aria-pressed={pay.supplierId === x.supplierId}
-                  className={`text-start rounded-[22px] px-6 py-6 ${pay.supplierId === x.supplierId ? "bg-accent text-onaccent shadow-[0_3px_0_rgb(62_18_32)]" : "bg-panel2 hover:bg-pinksoft"}`}>
+                  className={`text-start rounded-[22px] px-6 py-6 ${pay.supplierId === x.supplierId ? "bg-accent text-onaccent ds-press" : "bg-panel2 hover:bg-pinksoft"}`}>
                   <span className="block text-[20px] font-bold leading-snug">{x.name}</span>
-                  <span className={`block mt-2.5 text-[17px] leading-relaxed ${pay.supplierId === x.supplierId ? "text-white/80" : "text-[#8A6E66]"}`}>
+                  <span className={`block mt-2.5 text-[17px] leading-relaxed ${pay.supplierId === x.supplierId ? "text-white/80" : "text-grey"}`}>
                     مشتريات {egp(x.purchasedPiasters)} ج · اتدفع {egp(x.paidPiasters)} ج</span>
                   <span className="block mt-3 text-[30px] font-bold leading-none">مستحق {egp(x.duePiasters)} ج</span>
                 </button>
@@ -181,7 +181,7 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
                   () => setPay({ ...pay, amount: "", note: "" }))}>
                 {pending ? "بيدفع…" : "سجّل الدفع"}</button>
             </div>
-            {due && <p className="text-[17px] text-[#8A6E66]">المستحق لـ{due.name} دلوقتي {egp(due.duePiasters)} ج — الدفع أكبر من المستحق بيترفض.</p>}
+            {due && <p className="text-[17px] text-grey">المستحق لـ{due.name} دلوقتي {egp(due.duePiasters)} ج — الدفع أكبر من المستحق بيترفض.</p>}
           </div>
         )}
       </div>
