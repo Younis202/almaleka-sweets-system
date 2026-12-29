@@ -225,7 +225,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
               {["كلمني عن النهاردة","إيه اللي مستني قراري؟","مين ما قفلش ورديته؟","التحويلات المستنية إيه؟","خطة بكرة؟","الهالك كام في كل فرع؟"].map((s,i)=>(
                 <span key={s} className="inline-flex items-center gap-3">
                   {i>0 && <span aria-hidden>·</span>}
-                  <button onClick={()=>{setQ(s);ask(s);}} className="min-h-[44px] font-semibold text-white/85 hover:text-white">{s}</button>
+                  <button onClick={()=>{setQ(s);ask(s);}} className="min-h-[48px] px-5 rounded-full bg-white/12 font-bold text-white hover:bg-white/22">{s}</button>
                 </span>))}
             </div>
             <div className="flex flex-wrap gap-3 mt-4">

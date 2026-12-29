@@ -81,9 +81,12 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
         <div className="flex flex-wrap items-start justify-between gap-4 px-5 sm:px-8 pt-7 pb-5 shrink-0">
           <div className="min-w-0">
             <h2 className="text-[28px] font-bold leading-snug">حاسبة التشغيلة — {r.productName}</h2>
-            <p className="mt-2.5 text-grey text-[17px] leading-relaxed">
-              {ar(batches)} تشغيلات · إنتاج متوقع {qtyLabel(expectedQty, r.sellBy)}{isFactory ? "" : ` · إيراد متوقع ${egp(revenue)} ج`} · {r.batchLabel} · صلاحية {ar(r.shelfLifeDays)} أيام
-            </p>
+            <div className="facts on-panel mt-4">
+              <div className="fact"><span>تشغيلات</span><b>{ar(batches)}</b></div>
+              <div className="fact"><span>إنتاج متوقع</span><b>{qtyLabel(expectedQty, r.sellBy)}</b></div>
+              {!isFactory && <div className="fact"><span>إيراد متوقع</span><b>{egp(revenue)} ج</b></div>}
+              <div className="fact"><span>صلاحية</span><b>{ar(r.shelfLifeDays)} أيام</b></div>
+            </div>
           </div>
           <span className="flex flex-wrap items-center gap-3 shrink-0 pt-1 max-w-full">
             {(() => { const f = data.ops.forecast.find((x) => x.recipeId === r.id);
@@ -107,9 +110,10 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
               <div key={l.ingredientId} className="flex items-center justify-between gap-4 bg-panel2 rounded-[22px] px-5 sm:px-7 py-5">
                 <div className="min-w-0">
                   <div className="text-[23px] font-bold leading-snug">{l.name}</div>
-                  <p className={`mt-2 text-[17px] leading-relaxed ${short ? "text-danger font-semibold" : "text-grey"}`}>
-                    الوصفة {ingredientQtyLabel(need, l.baseUnit)} · {short ? `المخزون ${ingredientQtyLabel(l.stockQtyMilli, l.baseUnit)} — ناقص` : "المخزون يكفي"} · تكلفة {egp(Math.round((need / 1000) * l.costPiastersPerUnit))} ج
-                  </p>
+                  <div className="facts mt-3">
+                    <div className="fact"><span>المخزون</span><b className={short ? "text-danger" : ""}>{short ? `${ingredientQtyLabel(l.stockQtyMilli, l.baseUnit)} — ناقص` : "يكفي"}</b></div>
+                    <div className="fact"><span>تكلفة</span><b>{egp(Math.round((need / 1000) * l.costPiastersPerUnit))} ج</b></div>
+                  </div>
                 </div>
                 <b className="text-[26px] sm:text-[34px] font-bold leading-none text-grey shrink-0 whitespace-nowrap">{ingredientQtyLabel(need, l.baseUnit)}</b>
               </div>
@@ -118,7 +122,11 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
           <div className="flex items-center justify-between gap-4 bg-panel2 rounded-[22px] px-5 sm:px-7 py-5">
             <div className="min-w-0">
               <div className="text-[23px] font-bold leading-snug">عمالة وتغليف ومصروفات</div>
-              <p className="mt-2 text-grey text-[17px] leading-relaxed">عمالة {egp(r.labourPiasters * batches)} ج · تغليف {egp(r.packagingPiasters * batches)} ج · مصروفات {egp(r.overheadPiasters * batches)} ج</p>
+              <div className="facts mt-3">
+                <div className="fact"><span>عمالة</span><b>{egp(r.labourPiasters * batches)} ج</b></div>
+                <div className="fact"><span>تغليف</span><b>{egp(r.packagingPiasters * batches)} ج</b></div>
+                <div className="fact"><span>مصروفات</span><b>{egp(r.overheadPiasters * batches)} ج</b></div>
+              </div>
             </div>
             <b className="text-[26px] sm:text-[34px] font-bold leading-none text-grey shrink-0 whitespace-nowrap">{egp((r.labourPiasters + r.packagingPiasters + r.overheadPiasters) * batches)} ج</b>
           </div>
@@ -242,11 +250,12 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
                 <div key={p.id} className="flex items-center justify-between gap-4 bg-panel2 rounded-[22px] px-5 sm:px-7 py-5">
                   <div className="min-w-0">
                     <div className="text-[20px] font-bold leading-snug">{p.productName}</div>
-                    <p className="mt-2 text-grey text-[16px] leading-relaxed">
-                      {ar(p.code)} · متوقع {qtyLabel(p.expectedQtyMilli, p.sellBy)} · فعلي {qtyLabel(p.actualQtyMilli, p.sellBy)}
-                      {" · "}<span className={wp > data.wasteLimitBps / 100 ? "text-danger font-semibold" : ""}>هالك {pct(wp, 1)}</span>
-                      {p.wasteReason ? ` · ${p.wasteReason}` : ""}
-                    </p>
+                    <div className="facts mt-3">
+                      <div className="fact"><span>متوقع</span><b>{qtyLabel(p.expectedQtyMilli, p.sellBy)}</b></div>
+                      <div className="fact"><span>فعلي</span><b>{qtyLabel(p.actualQtyMilli, p.sellBy)}</b></div>
+                      <div className="fact"><span>هالك</span><b className={wp > data.wasteLimitBps / 100 ? "text-danger" : ""}>{pct(wp, 1)}</b></div>
+                      {p.wasteReason ? <div className="fact"><span>السبب</span><b>{p.wasteReason}</b></div> : null}
+                    </div>
                   </div>
                   <b className="text-[24px] font-bold leading-none shrink-0 whitespace-nowrap">{egp(p.totalCostPiasters)} <span className="text-[16px] text-grey">ج</span></b>
                 </div>

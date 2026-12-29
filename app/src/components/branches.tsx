@@ -83,9 +83,11 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
             <Panel className="px-8 py-7">
               <h2 className="text-[28px] font-bold leading-snug">{myBranch.name} — فرعك</h2>
               <div className="mt-4 text-[56px] font-bold leading-none">{egp(sales)} <span className="text-[22px] text-grey">ج</span></div>
-              <p className="mt-3 text-grey text-[17px] leading-relaxed">
-                مبيعات اليوم · {ar(d?.invoices ?? 0)} فاتورة · هالك {pct(d?.wastePct ?? 0, 1)}
-              </p>
+              <div className="facts on-panel mt-4">
+                <div className="fact"><span>مبيعات اليوم</span><b>{egp(sales)} ج</b></div>
+                <div className="fact"><span>فاتورة</span><b>{ar(d?.invoices ?? 0)}</b></div>
+                <div className="fact"><span>هالك</span><b>{pct(d?.wastePct ?? 0, 1)}</b></div>
+              </div>
               <div className="flex items-baseline justify-between gap-4 mt-6">
                 <span className="text-[18px] font-semibold">من الهدف</span>
                 <b className="text-[18px]">{pct(pctOfTarget)}</b>
@@ -105,9 +107,10 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
             <Panel className="px-8 py-7">
               <h2 className="text-[28px] font-bold leading-snug">محتاج متابعة في فرعك</h2>
               <div className="mt-4 flex items-baseline gap-4"><span className="text-[56px] font-bold leading-none">{belowMin ? ar(belowMin) : "صفر"}</span><span className="text-[22px] text-grey font-semibold">صنف تحت الحد</span></div>
-              <p className="mt-3 text-grey text-[17px] leading-relaxed">
-                {ar(openCakes)} طلب تورتة مفتوح · {shift ? "ورديتك مفتوحة" : "مفيش وردية مفتوحة باسمك"}
-              </p>
+              <div className="facts on-panel mt-4">
+                <div className="fact"><span>طلب تورتة مفتوح</span><b>{ar(openCakes)}</b></div>
+                <div className="fact"><span>ورديتك</span><b>{shift ? "مفتوحة" : "مش مفتوحة"}</b></div>
+              </div>
             </Panel>
             </>); })()}
         </>) : shops.map((b) => {
@@ -123,9 +126,10 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
             <Panel key={b.id} className="px-8 py-7">
               <h2 className="text-[28px] font-bold leading-snug">{b.name}</h2>
               <div className="mt-4 flex items-baseline gap-4"><span className="text-[56px] font-bold leading-none">{ar(below)}</span><span className="text-[22px] text-grey font-semibold">صنف تحت الحد</span></div>
-              <p className="mt-3 text-grey text-[17px] leading-relaxed">
-                هالك الفرع {pct(d?.wastePct ?? 0, 1)} · {ar(openCakes)} طلب تورتة مفتوح
-              </p>
+              <div className="facts on-panel mt-4">
+                <div className="fact"><span>هالك الفرع</span><b>{pct(d?.wastePct ?? 0, 1)}</b></div>
+                <div className="fact"><span>طلب تورتة مفتوح</span><b>{ar(openCakes)}</b></div>
+              </div>
               <div className="flex items-baseline justify-between gap-4 mt-6">
                 <span className="text-[18px] font-semibold">حد الهالك</span>
                 <b className="text-[18px]">{pct(data.wasteLimitBps / 100)}</b>
@@ -151,9 +155,11 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
             <Panel key={b.id} className="px-8 py-7">
               <h2 className="text-[28px] font-bold leading-snug">{b.name}</h2>
               <div className="mt-4 text-[56px] font-bold leading-none">{egp(sales)} <span className="text-[22px] text-grey">ج</span></div>
-              <p className="mt-3 text-grey text-[17px] leading-relaxed">
-                مبيعات اليوم · {ar(d?.invoices ?? 0)} فاتورة · هالك {pct(d?.wastePct ?? 0, 1)}
-              </p>
+              <div className="facts on-panel mt-4">
+                <div className="fact"><span>مبيعات اليوم</span><b>{egp(sales)} ج</b></div>
+                <div className="fact"><span>فاتورة</span><b>{ar(d?.invoices ?? 0)}</b></div>
+                <div className="fact"><span>هالك</span><b>{pct(d?.wastePct ?? 0, 1)}</b></div>
+              </div>
               <div className="flex items-baseline justify-between gap-4 mt-6">
                 <span className="text-[18px] font-semibold">من الهدف</span>
                 <b className="text-[18px]">{pct(p)}</b>
@@ -256,16 +262,15 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                     <div className={`text-[22px] font-bold leading-snug ${t.status === "RECEIVED_DIFF" ? "text-danger" : ""}`}>
                       {ar(t.code)} · {st.label}
                     </div>
-                    <p className="mt-2.5 text-grey text-[17px] leading-relaxed">
-                      {t.fromName} ← {t.toName}
-                      {" · "}{t.lines.map((l) => `${l.productName} ${qtyLabel(l.qtyMilli, l.sellBy)}`).join(" · ")}
-                      {diffs.length > 0 && (
-                        <span className="text-danger font-semibold">
-                          {" · "}{diffs.map((l) => `ناقص ${qtyLabel(Math.abs(l.qtyMilli - (l.receivedQtyMilli ?? 0)), l.sellBy)} ${l.productName}`).join(" · ")}
-                        </span>
-                      )}
-                      {t.note ? ` · ${t.note}` : ""}
-                    </p>
+                    <div className="mt-2 text-[17px] font-semibold text-grey">{t.fromName} ← {t.toName}{t.note ? ` — ${t.note}` : ""}</div>
+                    <div className="facts mt-3">
+                      {t.lines.map((l, li) => (
+                        <div key={li} className="fact"><span>{l.productName}</span><b>{qtyLabel(l.qtyMilli, l.sellBy)}</b></div>
+                      ))}
+                      {diffs.map((l, li) => (
+                        <div key={`d${li}`} className="fact danger"><span>ناقص — {l.productName}</span><b>{qtyLabel(Math.abs(l.qtyMilli - (l.receivedQtyMilli ?? 0)), l.sellBy)}</b></div>
+                      ))}
+                    </div>
                   </div>
                   {st.action && canAct(t) ? (
                     <button disabled={pending}
@@ -315,14 +320,12 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                     <div className="text-[22px] font-bold leading-snug">
                       {s.itemName}{nearMin ? " — الأقرب للحد الأدنى" : expiring ? " — قرب ينتهي" : ""}
                     </div>
-                    <p className="mt-2.5 text-grey text-[17px] leading-relaxed">
-                      {s.branchName} · باقي {qtyLabel(s.qtyMilli, s.sellBy)} · الحد {qtyLabel(s.minStockQtyMilli, s.sellBy)}
-                      {days !== null && (
-                        <span className={expiring ? "text-danger font-semibold" : ""}>
-                          {" · "}{days <= 0 ? "ينتهي الليلة" : days === 1 ? "ينتهي بكرة" : `ينتهي بعد ${ar(days)} أيام`}
-                        </span>
-                      )}
-                    </p>
+                    <div className="mt-2 text-[17px] font-semibold text-grey">{s.branchName}</div>
+                    <div className="facts mt-3">
+                      <div className="fact"><span>باقي</span><b>{qtyLabel(s.qtyMilli, s.sellBy)}</b></div>
+                      <div className="fact"><span>الحد</span><b>{qtyLabel(s.minStockQtyMilli, s.sellBy)}</b></div>
+                      {days !== null && <div className={`fact${expiring ? " danger" : ""}`}><span>الصلاحية</span><b>{days <= 0 ? "ينتهي الليلة" : days === 1 ? "ينتهي بكرة" : `بعد ${ar(days)} أيام`}</b></div>}
+                    </div>
                   </div>
                   <button onClick={() => requestTransfer(s.branchId, s.productId)}
                     className={`h-[56px] px-7 shrink-0 rounded-[16px] text-[18px] font-bold ${i === 0

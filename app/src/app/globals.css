@@ -105,7 +105,7 @@ h1,h2,h3,p,span,div{overflow-wrap:break-word}
    --spacing هو وحدة Tailwind: تصغيره يقلّص الحشو والفجوات والهوامش والأحجام الرقمية
    كلها متزامنة، بينما النصوص بالبكسل تفضل وتكبر — عكس زوم المتصفح اللي بيصغّر الكتابة. */
 @media (min-width:1024px){
-  :root{--spacing:.214rem}
+  :root{--spacing:.193rem}
   body{font-size:18.5px}
   .text-\[16px\]{font-size:18px}.text-\[17px\]{font-size:19px}
   .text-\[18px\]{font-size:20px}.text-\[19px\]{font-size:20.5px}.text-\[20px\]{font-size:21.5px}
@@ -113,8 +113,22 @@ h1,h2,h3,p,span,div{overflow-wrap:break-word}
   button,input,select{min-height:46px}
 }
 @media (min-width:1600px){
-  :root{--spacing:.205rem}
+  :root{--spacing:.185rem}
 }
 @media (max-width:1023px){
-  :root{--spacing:.23rem}
+  :root{--spacing:.207rem}
 }
+
+/* ===== هوية زرار واحدة: ظل مكثف تحت كل زرار، بيتداس وينزل — زي الناف ===== */
+button{box-shadow:0 3px 0 rgb(62 18 32/.22)}
+button:active:not(:disabled){transform:translateY(2px);box-shadow:0 1px 0 rgb(62 18 32/.22)}
+button:disabled{box-shadow:none}
+summary{list-style:none}summary::-webkit-details-marker{display:none}
+/* ===== حقائق بلاطات وصفوف — ممنوع فقرات النمل ===== */
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:10px}
+.fact{background:var(--c-panel);border-radius:16px;padding:12px 16px;min-width:0}
+.facts.on-panel .fact{background:var(--c-panel2)}
+.fact span{display:block;font-size:16px;font-weight:600;color:var(--c-grey);margin-bottom:7px;line-height:1.4}
+.fact b{display:block;font-size:23px;font-weight:700;line-height:1.25}
+.fact.danger b{color:var(--c-danger)}
+.minirow{display:flex;align-items:center;justify-content:space-between;gap:16px;background:var(--c-panel);border-radius:16px;padding:13px 17px;min-width:0}
