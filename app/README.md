@@ -33,14 +33,23 @@
   بسلسلة hash. صلاحيات OWNER/ADMIN/FACTORY/CASHIER على كل أكشن.
 
 ## التشغيل
+محتاج Node.js 22 LTS بس (`.nvmrc`). مفيش Visual Studio ولا Python ولا أي
+أدوات بناء: `better-sqlite3` مثبّت على v12 عمدًا لأن v13 فيه عيب معروف على
+ويندوز بيخلي npm يشغّل node-gyp رغم وجود نسخة جاهزة
+(WiseLibs/better-sqlite3#1503)، بينما v12 بينزّل النسخة الجاهزة لويندوز
+مباشرة. ما ترفعوش لـv13 قبل ما العيب ده يتصلح فوق.
+
 ```bash
 npm install
 npm run db:setup                    # قاعدة + بيانات تجريبية (محروس ضد الإعادة)
-ALMALEKA_DEMO_MODE=1 npm run dev    # وضع تجريبي: بيعدّي بوابة الرقم المؤقت
-npm test                            # ١١٤ اختبار دومين + تكامل + تدقيق
+npm run dev:demo                    # وضع تجريبي على localhost:3123 (ويندوز ولينكس)
+npm test                            # اختبارات دومين + تكامل + تدقيق
 npm run db:verify-seed              # فحص سلامة البيانات المتراكمة
 npm run build
 ```
+لو `npm install` وقف بخطأ `EPERM` على ويندوز، ده فولدر `node_modules`
+قديم مقفول ببرنامج شغال: اقفل المحرر/السيرفر، امسح `node_modules`
+بإيدك، وكرر `npm install`.
 أكواد دخول تجريبية: owner ‏(123456) / admin ‏(222222) / factory ‏(3333) / matafi1 ‏(4444) / jarhi1 ‏(5555) / abdulalim1 ‏(6666) — وكلها mustChangePin
 (كلها مؤقتة — في الإنتاج أول دخول بيجبر تغييرها).
 إعادة الزرع من الصفر: `npx tsx prisma/seed.ts --force`.
