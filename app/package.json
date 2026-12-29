@@ -6,17 +6,18 @@
     "node": ">=22"
   },
   "scripts": {
+    "postinstall": "node scripts/ensure-prisma.mjs --if-schema",
     "dev": "next dev",
     "dev:demo": "node scripts/dev-demo.mjs",
     "build": "prisma generate && prisma generate --config prisma.config.postgres.ts && next build",
     "start": "next start",
     "test": "vitest run",
     "db:push": "prisma db push",
-    "db:seed": "tsx prisma/seed.ts",
-    "db:setup": "prisma db push && tsx prisma/seed.ts",
+    "db:seed": "prisma generate && prisma generate --config prisma.config.postgres.ts && tsx prisma/seed.ts",
+    "db:setup": "prisma generate && prisma generate --config prisma.config.postgres.ts && prisma db push && tsx prisma/seed.ts",
     "db:migrate": "prisma migrate deploy",
     "db:pg:migrate": "prisma migrate deploy --config prisma.config.postgres.ts",
-    "db:bootstrap": "tsx scripts/bootstrap-owner.ts",
+    "db:bootstrap": "prisma generate && prisma generate --config prisma.config.postgres.ts && tsx scripts/bootstrap-owner.ts",
     "db:schema-twin": "node scripts/check-schema-twin.mjs",
     "db:generate": "prisma generate && prisma generate --config prisma.config.postgres.ts",
     "db:verify-seed": "node scripts/verify-seed.mjs"

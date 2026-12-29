@@ -6,6 +6,10 @@ import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensurePrismaClients } from "./ensure-prisma.mjs";
+
+// نسخة نضيفة: src/generated/ مش في الريبو، فولّدها قبل ما Next يبدأ.
+ensurePrismaClients({ ifMissing: true });
 
 const appDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(import.meta.url);
