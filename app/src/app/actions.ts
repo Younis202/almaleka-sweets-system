@@ -402,3 +402,72 @@ export async function deadLetterRetryAction(id: string) {
 export async function deadLetterDiscardAction(id: string) {
   return run(async (a) => { await svc.discardDeadLetter(db, a, id); return "اتستبعدت بعد المراجعة"; });
 }
+
+/* ---------------- النمو: حضور ومرتبات / توصيل / ولاء / ETA ---------------- */
+export async function attendanceMarkAction(employeeId: string, status: string,
+  opts?: { date?: string; lateMinutes?: number; overtimeMinutes?: number; note?: string }) {
+  return run(async (a) => {
+    await svc.markAttendance(db, a, { employeeId, status, ...opts });
+    return "اتسجل الحضور";
+  });
+}
+export async function payrollPayAction(employeeId: string,
+  opts?: { amountPiasters?: number; method?: string; periodKey?: string }) {
+  return run(async (a) => {
+    const r = await svc.payPayroll(db, a, { employeeId, ...opts });
+    return r.remainingPiasters > 0
+      ? `اتدفع جزء من المرتب — باقي ${(r.remainingPiasters / 100).toFixed(0)} جنيه`
+      : "اتصرف المرتب كامل";
+  });
+}
+export async function deliveryCreateAction(input: {
+  branchId: string; customerName: string; phone: string; address: string;
+  productId?: string; qtyMilli?: number;
+  lines?: { productId: string; qtyMilli: number }[];
+  channel?: string; deliveryFeePiasters?: number; paymentMethod?: string;
+  note?: string; idempotencyKey?: string;
+}) {
+  return run(async (a) => {
+    const lines = input.lines?.length ? input.lines
+      : input.productId && input.qtyMilli ? [{ productId: input.productId, qtyMilli: input.qtyMilli }] : [];
+    const r = await svc.createDeliveryOrder(db, a, { ...input, lines });
+    return r.duplicate ? `الطلب ${r.order.code} موجود أصلًا` : `اتعمل طلب ${r.order.code}`;
+  });
+}
+export async function deliveryAdvanceAction(id: string) {
+  return run(async (a) => {
+    const o = await svc.advanceDeliveryOrder(db, a, id);
+    return { PREPARING: "الطلب بيتحضّر", OUT_FOR_DELIVERY: "الطلب خرج للتوصيل",
+      DELIVERED: "اتسلّم واتقبضت قيمته" }[o.status] ?? "اتقدّم الطلب";
+  });
+}
+export async function loyaltyRedeemAction(customerId: string, points: number) {
+  return run(async (a) => {
+    const r = await svc.redeemLoyalty(db, a, { customerId, points });
+    return `اتستبدلت النقاط بـ${(r.valuePiasters / 100).toFixed(0)} جنيه رصيد للعميل`;
+  });
+}
+/** من غير مدخلات: تجهيز جماعي لأحدث فواتير/طلبات من غير مستند.
+ *  التجهيز مش إرسال — الحالة بتقول بصدق إيه الناقص. */
+export async function etaQueueAction(input?: {
+  saleId?: string; deliveryOrderId?: string; kind?: string;
+  receiverName?: string; receiverTaxId?: string;
+}) {
+  return run(async (a) => {
+    if (input?.saleId || input?.deliveryOrderId) {
+      const r = await svc.queueEtaDocument(db, a, input);
+      return r.duplicate ? `المستند ${r.document.code} في الطابور أصلًا`
+        : `اتجهّز ${r.document.code} في الطابور — لسه ما اتبعتش للمصلحة`;
+    }
+    const r = await svc.queueEtaBacklog(db, a);
+    return r.queued ? `اتجهّز ${r.queued} مستند في الطابور — لسه ما اتبعتوش للمصلحة`
+      : "مفيش فواتير جديدة محتاجة تجهيز";
+  });
+}
+export async function etaRetryAction(id: string) {
+  return run(async (a) => {
+    const d = await svc.retryEtaDocument(db, a, id);
+    return d.status === "READY" ? "المستند جاهز للإرسال — لسه ما اتبعتش"
+      : `المستند لسه مستني: ${d.lastError ?? "بيانات ETA"}`;
+  });
+}

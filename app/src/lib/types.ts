@@ -89,6 +89,48 @@ export interface OpsDTO {
   tomorrowLoPiasters?: number | null; tomorrowHiPiasters?: number | null;
   supplierBalances: { supplierId: string; name: string; purchasedPiasters: number; paidPiasters: number; duePiasters: number }[];
 }
+
+/* ---- النمو: مرتبات وحضور / توصيل / ولاء / ETA (عقد data.growth) ---- */
+export interface GrowthPayrollEmployeeDTO {
+  id: string; name: string; role: string; branchName: string | null;
+  monthlyPiasters: number; presentDays: number; absentDays: number;
+  lateMinutes: number; overtimeMinutes: number;
+  advancesPiasters: number; netPiasters: number; paidPiasters: number;
+  /** حضور النهاردة: PRESENT/LATE/ABSENT أو فاضي لسه ما اتسجلش */
+  todayStatus: string;
+}
+export interface GrowthDeliveryOrderDTO {
+  id: string; code: string; customerName: string; phone: string; address: string;
+  branchName: string; status: string; totalPiasters: number; deliveryFeePiasters: number;
+  paymentMethod: string; createdAt: string;
+  /** عدد سطور الطلب (أصناف مختلفة) */
+  items: number;
+}
+export interface GrowthLoyaltyCustomerDTO {
+  id: string; name: string; phone: string; points: number; visits: number;
+  spentPiasters: number; lastVisitAt: string | null;
+}
+export interface GrowthEtaDocumentDTO {
+  id: string; code: string; kind: string; status: string;
+  totalPiasters: number; createdAt: string; error: string | null;
+}
+export interface GrowthDTO {
+  payroll: {
+    employees: GrowthPayrollEmployeeDTO[]; periodLabel: string;
+    totalNetPiasters: number; totalPaidPiasters: number;
+  };
+  delivery: {
+    orders: GrowthDeliveryOrderDTO[]; openCount: number; todayRevenuePiasters: number;
+  };
+  loyalty: {
+    customers: GrowthLoyaltyCustomerDTO[]; pointsIssued: number; pointsRedeemed: number;
+  };
+  eta: {
+    queued: number; ready: number; failed: number; submitted: number;
+    documents: GrowthEtaDocumentDTO[];
+  };
+}
+
 export interface Snapshot {
   user: { id: string; name: string; role: string; branchId: string | null };
   demoData: boolean; wasteLimitBps: number; todayLabel: string;
@@ -104,6 +146,7 @@ export interface Snapshot {
     rows: { branchId: string; branchName: string; salesPiasters: number; targetPct: number; wastePct: number; marginPct: number }[];
   };
   messages: WorkMessageDTO[];
+  growth: GrowthDTO;
   ops: OpsDTO;
   categories: string[];
   ingredients: { id: string; name: string; baseUnit: string }[];
@@ -114,5 +157,5 @@ export interface Snapshot {
   deadLetters: { id: string; error: string; attempts: number; userName: string; branchName: string | null; firstSeenAt: string; totalPiasters: number }[];
   meta: { generatedAt: string; caps: Record<string, number>; truncated: Record<string, boolean> };
   accounting: { trial: { account: string; debitPiasters: number; creditPiasters: number }[];
-    journals: { id: string; source: string; summary: string; createdAt: string; totalPiasters: number }[] };
+    journals: { id: string; source: string; summary: string; createdAt: string; totalPiasters: number }[]; journalCount: number };
 }

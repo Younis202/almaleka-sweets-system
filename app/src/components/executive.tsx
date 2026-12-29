@@ -359,7 +359,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
       <section className="bg-porcelain rounded-[32px] px-9 py-8 flex flex-col min-h-0">
         <div className="flex items-baseline justify-between gap-4 shrink-0">
           <h2 className="text-[32px] font-bold">{channelName}</h2>
-          <span className="text-[17px] text-grey">{ar(shown.length)} رسالة · {ar(openIn(channel))} مفتوحة</span>
+          <span className="text-[17px] text-grey">آخر {ar(shown.length)} رسالة · {ar(openIn(channel))} مفتوحة</span>
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin flex flex-col gap-5 mt-7 pe-1">
           {shown.length?shown.map(bubble):<p className="text-[19px] text-grey py-8">لسه مفيش رسايل هنا.</p>}

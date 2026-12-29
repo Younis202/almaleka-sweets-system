@@ -78,7 +78,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
                 {balanced ? "متوازن ✓" : "في فرق"}
               </div>
               <div className={`text-[17px] mt-2 leading-relaxed ${balanced ? "text-onaccent/80" : "text-grey"}`}>
-                مدين {egp(debit)} ج {balanced ? "= دائن" : `· دائن ${egp(credit)} ج`} · {ar(data.accounting.journals.length)} قيد مسجل
+                مدين {egp(debit)} ج {balanced ? "= دائن" : `· دائن ${egp(credit)} ج`} · {ar(data.accounting.journalCount)} قيد مسجل · آخر {ar(data.accounting.journals.length)} معروض
               </div>
             </div>
             <div className={`text-[30px] font-bold whitespace-nowrap shrink-0 ${balanced ? "" : "text-danger"}`}>{egp(debit)} ج</div>
@@ -90,7 +90,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
                 <div className="flex-1 min-w-0">
                   <div className="text-[23px] font-bold leading-snug">{r.account}</div>
                   <div className="text-[17px] text-grey mt-2 leading-relaxed">
-                    {side} · مدين {egp(r.debitPiasters)} ج · دائن {egp(r.creditPiasters)} ج
+                    رصيد {side}
                   </div>
                 </div>
                 <div className="text-[28px] font-bold text-accent whitespace-nowrap shrink-0">

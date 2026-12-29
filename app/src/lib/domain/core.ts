@@ -14,7 +14,8 @@ export type Permission =
   | "transfer.receive" | "cake.create" | "cake.advance" | "cake.collect"
   | "shift.open" | "shift.close" | "inventory.adjust" | "inventory.waste"
   | "settings.manage" | "users.manage" | "reports.view" | "expense.create"
-  | "purchase.create" | "product.manage" | "sale.discount" | "sale.return" | "invoice.hold" | "cake.cancel" | "supplier.pay";
+  | "purchase.create" | "product.manage" | "sale.discount" | "sale.return" | "invoice.hold" | "cake.cancel" | "supplier.pay"
+  | "attendance.mark" | "payroll.pay" | "delivery.create" | "delivery.advance" | "loyalty.redeem" | "eta.manage";
 
 const MATRIX: Record<Role, Permission[] | "*"> = {
   OWNER: "*",
@@ -23,9 +24,10 @@ const MATRIX: Record<Role, Permission[] | "*"> = {
     "transfer.receive", "cake.create", "cake.advance", "cake.collect",
     "shift.open", "shift.close", "inventory.adjust", "inventory.waste",
     "settings.manage", "users.manage", "reports.view", "expense.create", "purchase.create", "product.manage", "sale.discount", "sale.return", "invoice.hold", "cake.cancel", "supplier.pay",
+    "attendance.mark", "payroll.pay", "delivery.create", "delivery.advance", "loyalty.redeem", "eta.manage",
   ],
   FACTORY: ["production.create", "transfer.create", "transfer.receive", "inventory.waste", "inventory.adjust", "cake.advance", "purchase.create", "expense.create"],
-  CASHIER: ["sale.create", "cake.create", "cake.advance", "cake.collect", "cake.cancel", "shift.open", "shift.close", "transfer.create", "transfer.receive", "inventory.waste", "expense.create", "sale.discount", "sale.return", "invoice.hold"],
+  CASHIER: ["sale.create", "cake.create", "cake.advance", "cake.collect", "cake.cancel", "shift.open", "shift.close", "transfer.create", "transfer.receive", "inventory.waste", "expense.create", "sale.discount", "sale.return", "invoice.hold", "delivery.create", "delivery.advance", "loyalty.redeem"],
 };
 
 export function can(role: string, perm: Permission): boolean {

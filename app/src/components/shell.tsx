@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import {
   LayoutGrid, Receipt, ChefHat, Store, CakeSlice, ChartColumn,
   Search, Settings, ChevronDown, Share, Package, Clock3, LogOut, Sun,
-  Crown, Mic as MicIcon, Landmark,
+  Crown, Mic as MicIcon, Landmark, Users,
 } from "lucide-react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, pct, qtyLabel } from "@/lib/format";
@@ -20,6 +20,7 @@ import Inventory from "./inventory";
 import Shifts from "./shifts";
 import SettingsScreen from "./settings";
 import Accounting from "./accounting";
+import Growth from "./growth";
 import VoiceControl, { type PosVoiceAction } from "./voice";
 import Executive from "./executive";
 import { OpsPlan } from "./ops-panel";
@@ -28,7 +29,7 @@ import { LanguageToggle, useI18n, translateText } from "@/lib/i18n";
 import { formatLocale } from "@/lib/format";
 import type { Role } from "@/lib/domain/core";
 
-type Screen = "today" | "pos" | "production" | "branches" | "cakes" | "inventory" | "shifts" | "owner" | "executive" | "accounting" | "settings";
+type Screen = "today" | "pos" | "production" | "branches" | "cakes" | "inventory" | "shifts" | "owner" | "executive" | "accounting" | "growth" | "settings";
 const NAV: { id: Screen; label: string; icon: typeof Store; roles?: Role[] }[] = [
   { id: "today", label: "حالة اليوم", icon: LayoutGrid },
   { id: "pos", label: "الكاشير", icon: Receipt, roles: ["OWNER", "ADMIN", "CASHIER"] },
@@ -40,6 +41,7 @@ const NAV: { id: Screen; label: string; icon: typeof Store; roles?: Role[] }[] =
   { id: "executive", label: "المراسلات", icon: Crown, roles: ["OWNER", "ADMIN", "FACTORY", "CASHIER"] },
   { id: "owner", label: "تقارير المالك", icon: ChartColumn, roles: ["OWNER", "ADMIN"] },
   { id: "accounting", label: "المحاسبة والأجهزة", icon: Landmark, roles: ["OWNER", "ADMIN"] },
+  { id: "growth", label: "الناس والتوصيل", icon: Users, roles: ["OWNER", "ADMIN", "CASHIER"] },
   { id: "settings", label: "الإعدادات والمستخدمون", icon: Settings, roles: ["OWNER", "ADMIN"] },
 ];
 
@@ -273,6 +275,7 @@ export default function Shell({ data }: { data: Snapshot }) {
           {screen === "executive" && <Executive data={data} notify={notify} go={(x)=>setScreen(x as Screen)} mode="full" onSwitch={(m)=>setEntry(m)} refresh={()=>router.refresh()} />}
           {screen === "owner" && <Owner data={data} go={setScreen} />}
           {screen === "accounting" && <Accounting data={data} notify={notify} />}
+          {screen === "growth" && <Growth data={data} notify={notify} />}
           {screen === "settings" && <SettingsScreen data={data} notify={notify} />}
         </main>
       </div>

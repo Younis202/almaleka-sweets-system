@@ -1,6 +1,7 @@
 import { db, dbReady } from "./db";
 import type { SessionUser } from "./auth";
-import type { Snapshot } from "@/lib/types";
+import type { GrowthDTO, Snapshot } from "@/lib/types";
+import { cairoPeriodKey, payrollNet, scheduledDaysInMonth, DELIVERY_OPEN } from "@/lib/domain/growth";
 import { cakeMoney } from "@/lib/domain/core";
 
 const wastePctOf = (rows: { wasteQtyMilli: number; expectedQtyMilli: number; totalCostPiasters: number }[]) => {
@@ -49,7 +50,119 @@ const cairoWeekday = (d: Date) =>
 /** سقوف الـsnapshot معلنة مش صامتة: القوائم الطويلة ليها أقسام بصفحات
  *  (/api/snapshot?section=…&cursor=…) والسقف هنا للشاشة الأولى بس. */
 export const SNAPSHOT_CAPS = { production: 40, transfers: 30, cakes: 60, shifts: 30,
-  inventory: 400, messages: 80, recentSales: 30, held: 20, audit: 15, journals: 25, expenses: 20 } as const;
+  inventory: 400, messages: 80, recentSales: 30, held: 20, audit: 15, journals: 25, expenses: 20,
+  growthEmployees: 100, growthDelivery: 40, growthCustomers: 60, growthEta: 30 } as const;
+
+/** المفتوح/المستني الأول دايمًا، وبعده الأحدث — سقف القائمة ما يدفنش شغل
+ *  مفتوح تحت تاريخ متراكم (تورت متسلمة قديمة كانت بتخبي الطلبات الجاية). */
+const openFirst = <T extends { id: string }>(open: T[], recent: T[], cap: number): T[] => {
+  const seen = new Set<string>(); const out: T[] = [];
+  for (const row of [...open, ...recent]) {
+    if (seen.has(row.id)) continue;
+    seen.add(row.id); out.push(row);
+    if (out.length >= cap) break;
+  }
+  return out;
+};
+
+/** قسم النمو في الـsnapshot — نطاق صادق حسب الدور:
+ *  المرتبات وETA للإدارة بس (رواتب وبيانات ضريبية)، التوصيل للكاشير
+ *  في فرعه، والولاء للكاشير والإدارة، والمصنع ما يشوفش بيانات عملاء. */
+async function loadGrowth(user: SessionUser, today: Date, tomorrow: Date): Promise<GrowthDTO> {
+  const privileged = user.role === "OWNER" || user.role === "ADMIN";
+  const isFactory = user.role === "FACTORY";
+  const branchScope = user.branchId && user.role !== "OWNER" ? user.branchId : null;
+  const periodKey = cairoPeriodKey(new Date());
+  const tp = cairoParts(new Date());
+  const todayKey = `${tp.year}-${tp.month}-${tp.day}`;
+  const periodLabel = new Date().toLocaleDateString("ar-EG",
+    { month: "long", year: "numeric", timeZone: CAIRO });
+
+  const payroll = await (async (): Promise<GrowthDTO["payroll"]> => {
+    if (!privileged) return { employees: [], periodLabel, totalNetPiasters: 0, totalPaidPiasters: 0 };
+    const [employees, records, advances, payments] = await Promise.all([
+      db.employee.findMany({ where: { active: true }, include: { branch: { select: { name: true } } },
+        orderBy: [{ branchId: "asc" }, { createdAt: "asc" }], take: SNAPSHOT_CAPS.growthEmployees }),
+      db.attendanceRecord.findMany({ where: { date: { startsWith: periodKey } },
+        select: { employeeId: true, date: true, status: true, lateMinutes: true, overtimeMinutes: true } }),
+      db.payrollAdvance.groupBy({ by: ["employeeId"], where: { periodKey }, _sum: { amountPiasters: true } }),
+      db.payrollPayment.groupBy({ by: ["employeeId"], where: { periodKey }, _sum: { amountPiasters: true } }),
+    ]);
+    const advOf = new Map(advances.map((a) => [a.employeeId, a._sum.amountPiasters ?? 0]));
+    const paidOf = new Map(payments.map((a) => [a.employeeId, a._sum.amountPiasters ?? 0]));
+    const rows = employees.map((e) => {
+      const mine = records.filter((r) => r.employeeId === e.id);
+      const presentDays = mine.filter((r) => r.status !== "ABSENT").length;
+      const absentDays = mine.filter((r) => r.status === "ABSENT").length;
+      const lateMinutes = mine.reduce((a, r) => a + r.lateMinutes, 0);
+      const overtimeMinutes = mine.reduce((a, r) => a + r.overtimeMinutes, 0);
+      const advancesPiasters = advOf.get(e.id) ?? 0;
+      const net = payrollNet({ monthlyPiasters: e.monthlyPiasters, paidDays: presentDays, absentDays,
+        lateMinutes, overtimeMinutes, advancesPiasters,
+        scheduledDays: scheduledDaysInMonth(periodKey, e.restWeekday) });
+      return { id: e.id, name: e.name, role: e.role, branchName: e.branch?.name ?? null,
+        monthlyPiasters: e.monthlyPiasters, presentDays, absentDays, lateMinutes, overtimeMinutes,
+        advancesPiasters, netPiasters: net.netPiasters, paidPiasters: paidOf.get(e.id) ?? 0,
+        todayStatus: mine.find((r) => r.date === todayKey)?.status ?? "" };
+    });
+    return { employees: rows, periodLabel,
+      totalNetPiasters: rows.reduce((a, r) => a + r.netPiasters, 0),
+      totalPaidPiasters: rows.reduce((a, r) => a + r.paidPiasters, 0) };
+  })();
+
+  const delivery = await (async (): Promise<GrowthDTO["delivery"]> => {
+    if (isFactory) return { orders: [], openCount: 0, todayRevenuePiasters: 0 };
+    const scope = branchScope ? { branchId: branchScope } : {};
+    const include = { branch: { select: { name: true } }, lines: { select: { id: true } } } as const;
+    const [open, recent, openCount, todayAgg] = await Promise.all([
+      db.deliveryOrder.findMany({ where: { ...scope, status: { in: [...DELIVERY_OPEN] } },
+        include, orderBy: { createdAt: "asc" }, take: SNAPSHOT_CAPS.growthDelivery }),
+      db.deliveryOrder.findMany({ where: scope, include,
+        orderBy: { createdAt: "desc" }, take: SNAPSHOT_CAPS.growthDelivery }),
+      db.deliveryOrder.count({ where: { ...scope, status: { in: [...DELIVERY_OPEN] } } }),
+      db.deliveryOrder.aggregate({ where: { ...scope, status: "DELIVERED",
+        deliveredAt: { gte: today, lt: tomorrow } }, _sum: { totalPiasters: true } }),
+    ]);
+    return {
+      orders: openFirst(open, recent, SNAPSHOT_CAPS.growthDelivery).map((o) => ({
+        id: o.id, code: o.code, customerName: o.customerName, phone: o.phone, address: o.address,
+        branchName: o.branch.name, status: o.status, totalPiasters: o.totalPiasters,
+        deliveryFeePiasters: o.deliveryFeePiasters, paymentMethod: o.paymentMethod,
+        createdAt: o.createdAt.toISOString(), items: o.lines.length })),
+      openCount, todayRevenuePiasters: todayAgg._sum.totalPiasters ?? 0 };
+  })();
+
+  const loyalty = await (async (): Promise<GrowthDTO["loyalty"]> => {
+    if (isFactory) return { customers: [], pointsIssued: 0, pointsRedeemed: 0 };
+    const [customers, earned, redeemed] = await Promise.all([
+      db.customer.findMany({ where: { active: true }, orderBy: [{ points: "desc" }, { lastVisitAt: "desc" }],
+        take: SNAPSHOT_CAPS.growthCustomers }),
+      db.loyaltyTransaction.aggregate({ where: { kind: "EARN" }, _sum: { points: true } }),
+      db.loyaltyTransaction.aggregate({ where: { kind: "REDEEM" }, _sum: { points: true } }),
+    ]);
+    return {
+      customers: customers.map((c) => ({ id: c.id, name: c.name, phone: c.phone, points: c.points,
+        visits: c.visits, spentPiasters: c.spentPiasters,
+        lastVisitAt: c.lastVisitAt?.toISOString() ?? null })),
+      pointsIssued: earned._sum.points ?? 0,
+      pointsRedeemed: Math.abs(redeemed._sum.points ?? 0) };
+  })();
+
+  const eta = await (async (): Promise<GrowthDTO["eta"]> => {
+    if (!privileged) return { queued: 0, ready: 0, failed: 0, submitted: 0, documents: [] };
+    const [counts, documents] = await Promise.all([
+      db.etaDocument.groupBy({ by: ["status"], _count: true }),
+      db.etaDocument.findMany({ orderBy: { createdAt: "desc" }, take: SNAPSHOT_CAPS.growthEta }),
+    ]);
+    const countOf = (status: string) => counts.find((c) => c.status === status)?._count ?? 0;
+    return { queued: countOf("QUEUED"), ready: countOf("READY"), failed: countOf("FAILED"),
+      submitted: countOf("SUBMITTED"),
+      documents: documents.map((d) => ({ id: d.id, code: d.code, kind: d.kind, status: d.status,
+        totalPiasters: d.totalPiasters, createdAt: d.createdAt.toISOString(), error: d.lastError })) };
+  })();
+
+  return { payroll, delivery, loyalty, eta };
+}
 
 export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
   const privileged = user.role === "OWNER" || user.role === "ADMIN"; // هامش/محاسبة/تدقيق للإدارة بس
@@ -62,7 +175,7 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
   const cashierBranch = user.role === "CASHIER" ? branchScope : null;
   const [branches, categories, products, recipes, production, transfers, cakes, shifts,
     invBatches, invTotal, stockAgg, expiryRows, ingredientAgg, users, settings, suppliers,
-    expenses, audit, trialRows, journalRows, workMessages, deadLetters] = await Promise.all([
+    expenses, audit, trialRows, journalRows, journalCount, workMessages, deadLetters] = await Promise.all([
     db.branch.findMany({ where: { active: true }, orderBy: { createdAt: "asc" } }),
     db.category.findMany({ orderBy: { sort: "asc" } }),
     db.product.findMany({ where: { active: true }, include: { category: true }, orderBy: { createdAt: "asc" } }),
@@ -70,12 +183,23 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
       db.recipe.findMany({ where: { active: true }, include: { product: true, lines: { include: { ingredient: true } } } }),
     user.role === "CASHIER" ? Promise.resolve([]) :
       db.productionBatch.findMany({ include: { product: true }, orderBy: { createdAt: "desc" }, take: SNAPSHOT_CAPS.production }),
-    db.transfer.findMany({ where: branchScope ? { OR: [{ fromBranchId: branchScope }, { toBranchId: branchScope }] } : {},
-      include: { fromBranch: true, toBranch: true, lines: { include: { product: true } } }, orderBy: { createdAt: "desc" }, take: SNAPSHOT_CAPS.transfers }),
-    db.cakeOrder.findMany({ where: cashierBranch ? { branchId: cashierBranch } : {},
-      include: { branch: true }, orderBy: { pickupAt: "asc" }, take: SNAPSHOT_CAPS.cakes }),
-    db.shift.findMany({ where: branchScope ? { branchId: branchScope } : {},
-      include: { branch: true, user: true }, orderBy: { openedAt: "desc" }, take: SNAPSHOT_CAPS.shifts }),
+    (async () => { const scope = branchScope ? { OR: [{ fromBranchId: branchScope }, { toBranchId: branchScope }] } : {};
+      const include = { fromBranch: true, toBranch: true, lines: { include: { product: true } } } as const;
+      const [open, recent] = await Promise.all([
+        db.transfer.findMany({ where: { ...scope, status: { in: ["PENDING", "IN_TRANSIT", "RECEIVED_DIFF"] } }, include, orderBy: { createdAt: "asc" }, take: SNAPSHOT_CAPS.transfers }),
+        db.transfer.findMany({ where: scope, include, orderBy: { createdAt: "desc" }, take: SNAPSHOT_CAPS.transfers })]);
+      return openFirst(open, recent, SNAPSHOT_CAPS.transfers); })(),
+    (async () => { const scope = cashierBranch ? { branchId: cashierBranch } : {};
+      const [open, recent] = await Promise.all([
+        db.cakeOrder.findMany({ where: { ...scope, status: { in: ["NEW", "PREP", "READY"] } }, include: { branch: true }, orderBy: { pickupAt: "asc" }, take: SNAPSHOT_CAPS.cakes }),
+        db.cakeOrder.findMany({ where: scope, include: { branch: true }, orderBy: { pickupAt: "desc" }, take: SNAPSHOT_CAPS.cakes })]);
+      return openFirst(open, recent, SNAPSHOT_CAPS.cakes); })(),
+    (async () => { const scope = branchScope ? { branchId: branchScope } : {};
+      const include = { branch: true, user: true } as const;
+      const [open, recent] = await Promise.all([
+        db.shift.findMany({ where: { ...scope, status: "OPEN" }, include, orderBy: { openedAt: "asc" }, take: SNAPSHOT_CAPS.shifts }),
+        db.shift.findMany({ where: scope, include, orderBy: { openedAt: "desc" }, take: SNAPSHOT_CAPS.shifts })]);
+      return openFirst(open, recent, SNAPSHOT_CAPS.shifts); })(),
     db.inventoryBatch.findMany({
       where: { qtyMilli: { gt: 0 }, ...(cashierBranch ? { branchId: cashierBranch } : {}) },
       include: { branch: true, product: true, ingredient: true },
@@ -98,9 +222,13 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
     privileged ? db.auditEvent.findMany({ orderBy: { seq: "desc" }, take: SNAPSHOT_CAPS.audit }) : Promise.resolve([]),
     privileged ? db.journalLine.groupBy({ by: ["account"], _sum: { debitPiasters: true, creditPiasters: true } }) : Promise.resolve([]),
     privileged ? db.journalEntry.findMany({ include: { lines: true }, orderBy: { createdAt: "desc" }, take: SNAPSHOT_CAPS.journals }) : Promise.resolve([]),
-    db.workMessage.findMany({ where: privileged ? {} : { OR: [{ channel: "ALL" },
-      ...(user.branchId ? [{ branchId: user.branchId }] : []), { assigneeId: user.id }, { createdById: user.id }] },
-      include: { branch: true }, orderBy: [{ status: "asc" }, { createdAt: "desc" }], take: SNAPSHOT_CAPS.messages }),
+    privileged ? db.journalEntry.count() : Promise.resolve(0),
+    (async () => { const scope = privileged ? {} : { OR: [{ channel: "ALL" },
+        ...(user.branchId ? [{ branchId: user.branchId }] : []), { assigneeId: user.id }, { createdById: user.id }] };
+      const [open, recent] = await Promise.all([
+        db.workMessage.findMany({ where: { ...scope, status: { in: ["OPEN", "ACKED"] } }, include: { branch: true }, orderBy: { createdAt: "asc" }, take: SNAPSHOT_CAPS.messages }),
+        db.workMessage.findMany({ where: scope, include: { branch: true }, orderBy: { createdAt: "desc" }, take: SNAPSHOT_CAPS.messages })]);
+      return openFirst(open, recent, SNAPSHOT_CAPS.messages); })(),
     privileged ? db.syncDeadLetter.findMany({ where: { status: "OPEN" }, orderBy: { firstSeenAt: "asc" }, take: 50 }) : Promise.resolve([]),
   ]);
 
@@ -456,6 +584,7 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
     };
   })();
 
+  const growth = await loadGrowth(user, today, tomorrow);
   const [recentSalesRaw, heldRaw] = await Promise.all([
     db.sale.findMany({ where: branchScope ? { branchId: branchScope } : {}, orderBy: { createdAt: "desc" }, take: 30,
       include: { payments: true, lines: { include: { product: true } } } }),
@@ -565,6 +694,7 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
       drawerCashPiasters: privileged ? drawerCash : 0, rows: privileged ? ownerRows : ownerRows.filter((r) => r.branchId === branchScope),
     },
     ops,
+    growth,
     categories: categories.map((c) => c.name),
     ingredients: privileged || isFactory ? (await db.ingredient.findMany({ where: { active: true }, select: { id: true, name: true, baseUnit: true } })) : [],
     messages: workMessages.filter((m) => privileged || m.channel === "ALL" || (!!m.branchId && m.branchId === user.branchId) || m.branchId === user.branchId || m.assigneeId === user.id || m.createdById === user.id).map((m) => ({
@@ -583,11 +713,14 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
     suppliers: privileged || isFactory
       ? suppliers.map((s) => ({ id: s.id, name: s.name, phone: privileged ? s.phone : null })) : [],
     accounting: privileged ? {
-      trial: trialRows.map((r) => ({ account: r.account, debitPiasters: r._sum.debitPiasters ?? 0, creditPiasters: r._sum.creditPiasters ?? 0 }))
+      // ميزان مراجعة بأرصدة صافية، مش إجمالي حركات مدين/دائن طول التاريخ.
+      trial: trialRows.map((r) => { const net = (r._sum.debitPiasters ?? 0) - (r._sum.creditPiasters ?? 0);
+        return { account: r.account, debitPiasters: Math.max(net, 0), creditPiasters: Math.max(-net, 0) }; })
         .sort((a,b)=>a.account.localeCompare(b.account,"ar")),
       journals: journalRows.map((j) => ({ id: j.id, source: j.source, summary: j.summary, createdAt: j.createdAt.toISOString(),
         totalPiasters: j.lines.reduce((a,l)=>a+l.debitPiasters,0) })),
-    } : { trial: [], journals: [] },
+      journalCount,
+    } : { trial: [], journals: [], journalCount: 0 },
     deadLetters: deadLetters.map((d) => ({ id: d.id, error: d.error, attempts: d.attempts,
       userName: users.find((u) => u.id === d.userId)?.name ?? "—",
       branchName: branches.find((b) => b.id === d.branchId)?.name ?? null,

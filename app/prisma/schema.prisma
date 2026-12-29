@@ -34,6 +34,10 @@ model Branch {
   expenses         Expense[]
   productionBatches ProductionBatch[]
   workMessages     WorkMessage[]
+  employees        Employee[]
+  attendance       AttendanceRecord[]
+  deliveryOrders   DeliveryOrder[]
+  etaDocuments     EtaDocument[]
 }
 
 model User {
@@ -57,6 +61,7 @@ model User {
   transfers     Transfer[]
   expenses      Expense[]
   purchases     Purchase[]
+  employee      Employee?
 }
 
 model Session {
@@ -115,6 +120,7 @@ model Product {
   saleLines        SaleLine[]
   transferLines    TransferLine[]
   productionBatches ProductionBatch[]
+  deliveryLines    DeliveryLine[]
 }
 
 model Ingredient {
@@ -333,6 +339,7 @@ model Sale {
   lines SaleLine[]
   payments SalePayment[]
   returns SaleReturn[]
+  etaDocument EtaDocument?
 
   @@index([branchId, createdAt])
 }
@@ -555,4 +562,194 @@ model SyncDeadLetter {
   resolutionNote String?
   @@index([status, firstSeenAt])
   @@index([userId, status])
+}
+
+/* ================= نمو: مرتبات وحضور / توصيل وأونلاين / ولاء / ETA =================
+ * الموظف مش لازم يكون مستخدم نظام (سائق، عامل نظافة، مساعد شيف) —
+ * userId ربط اختياري لو له حساب دخول. الفلوس قرش، والحالات نصوص
+ * بتتتحقق في الدومين زي باقي المخطط. */
+model Employee {
+  id              String   @id @default(cuid())
+  code            String   @unique
+  name            String
+  role            String   // وظيفة: كاشير | شيف | سائق توصيل | مدير تشغيل ...
+  branchId        String?
+  branch          Branch?  @relation(fields: [branchId], references: [id])
+  userId          String?  @unique
+  user            User?    @relation(fields: [userId], references: [id])
+  phone           String?
+  monthlyPiasters Int      // مرتب شهري أساسي
+  restWeekday     Int      @default(5) // يوم الراحة الأسبوعي 0=الأحد .. 6=السبت
+  hiredAt         DateTime @default(now())
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+
+  attendance      AttendanceRecord[]
+  advances        PayrollAdvance[]
+  payments        PayrollPayment[]
+
+  @@index([branchId, active])
+}
+
+// سجل يوم واحد لكل موظف: حاضر/غائب/متأخر/إجازة مدفوعة + تأخير وإضافي بالدقائق.
+model AttendanceRecord {
+  id              String   @id @default(cuid())
+  employeeId      String
+  employee        Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  branchId        String?
+  branch          Branch?  @relation(fields: [branchId], references: [id])
+  date            String   // YYYY-MM-DD بتوقيت القاهرة
+  status          String   // PRESENT | ABSENT | LATE | LEAVE
+  lateMinutes     Int      @default(0)
+  overtimeMinutes Int      @default(0)
+  note            String?
+  markedById      String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([employeeId, date])
+  @@index([date, branchId])
+}
+
+// سلفة على مرتب فترة (YYYY-MM): بتتخصم من الصافي، مش مصروف لوحدها.
+model PayrollAdvance {
+  id             String   @id @default(cuid())
+  employeeId     String
+  employee       Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  periodKey      String   // YYYY-MM
+  amountPiasters Int
+  note           String?
+  createdById    String?
+  createdAt      DateTime @default(now())
+
+  @@index([employeeId, periodKey])
+}
+
+// دفعة مرتب فعلية (جزئية أو كاملة) — paidPiasters في الـsnapshot مجموعها.
+model PayrollPayment {
+  id             String   @id @default(cuid())
+  employeeId     String
+  employee       Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  periodKey      String   // YYYY-MM
+  amountPiasters Int
+  advanceClearPiasters Int @default(0) // جزء السلفة اللي اتقفل مع الدفعة دي
+  method         String   @default("CASH") // CASH | BANK
+  note           String?
+  createdById    String?
+  createdAt      DateTime @default(now())
+
+  @@index([employeeId, periodKey])
+}
+
+// عميل CRM/ولاء: النقاط رصيد حي، وكل حركة في دفتر LoyaltyTransaction.
+model Customer {
+  id             String    @id @default(cuid())
+  name           String
+  phone          String    @unique
+  address        String?
+  points         Int       @default(0)
+  visits         Int       @default(0)
+  spentPiasters  Int       @default(0)
+  lastVisitAt    DateTime?
+  active         Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  deliveryOrders DeliveryOrder[]
+  loyaltyTxns    LoyaltyTransaction[]
+}
+
+model LoyaltyTransaction {
+  id             String   @id @default(cuid())
+  customerId     String
+  customer       Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  kind           String   // EARN | REDEEM | ADJUST
+  points         Int      // موقّعة: + كسب، − استبدال
+  valuePiasters  Int      @default(0) // قيمة النقاط بالقرش وقت الحركة
+  refType        String?
+  refId          String?
+  note           String?
+  createdById    String?
+  createdAt      DateTime @default(now())
+
+  @@index([customerId, createdAt])
+}
+
+// طلب توصيل/أونلاين: المخزون بيتحرك FEFO عند الخروج للتوصيل،
+// والإيراد والنقاط بيتحققوا عند التسليم بس — الطلب المفتوح مش بيع.
+model DeliveryOrder {
+  id                  String    @id @default(cuid())
+  code                String    @unique
+  customerId          String?
+  customer            Customer? @relation(fields: [customerId], references: [id])
+  customerName        String
+  phone               String
+  address             String
+  branchId            String
+  branch              Branch    @relation(fields: [branchId], references: [id])
+  channel             String    @default("PHONE") // PHONE | ONLINE | WHATSAPP
+  status              String    @default("NEW") // NEW | PREPARING | OUT_FOR_DELIVERY | DELIVERED | CANCELLED
+  subtotalPiasters    Int       @default(0)
+  deliveryFeePiasters Int       @default(0)
+  totalPiasters       Int
+  costPiasters        Int       @default(0)
+  paymentMethod       String    @default("CASH") // CASH | CARD | WALLET
+  paidPiasters        Int       @default(0)
+  idempotencyKey      String?   @unique
+  note                String?
+  createdById         String?
+  dispatchedAt        DateTime?
+  deliveredAt         DateTime?
+  cancelledAt         DateTime?
+  cancelReason        String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  lines               DeliveryLine[]
+  etaDocument         EtaDocument?
+
+  @@index([branchId, status, createdAt])
+  @@index([createdAt])
+}
+
+model DeliveryLine {
+  id                String        @id @default(cuid())
+  orderId           String
+  order             DeliveryOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId         String
+  product           Product       @relation(fields: [productId], references: [id])
+  qtyMilli          Int
+  unitPricePiasters Int
+  lineTotalPiasters Int
+  lineCostPiasters  Int           @default(0)
+}
+
+// مستند ETA في الطابور: payload وحhash جاهزين، وحالة صادقة —
+// SUBMITTED ما بتتكتبش إلا بإرسال فعلي ناجح للمصلحة (مش موجود لحد
+// ما بيانات الاعتماد وشهادة التوقيع تتربط وتتختبر).
+model EtaDocument {
+  id              String         @id @default(cuid())
+  code            String         @unique
+  kind            String         @default("RECEIPT") // RECEIPT | INVOICE | CREDIT_NOTE
+  saleId          String?        @unique
+  sale            Sale?          @relation(fields: [saleId], references: [id])
+  deliveryOrderId String?        @unique
+  deliveryOrder   DeliveryOrder? @relation(fields: [deliveryOrderId], references: [id])
+  branchId        String?
+  branch          Branch?        @relation(fields: [branchId], references: [id])
+  internalId      String         @unique
+  status          String         @default("QUEUED") // QUEUED | READY | FAILED | SUBMITTED
+  totalPiasters   Int
+  payloadJson     String
+  payloadHash     String
+  attempts        Int            @default(0)
+  lastError       String?
+  nextRetryAt     DateTime?
+  etaUuid         String?
+  submittedAt     DateTime?
+  createdById     String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([status, createdAt])
 }

@@ -98,7 +98,7 @@ export default function Cakes({ data, branchId, notify }: {
               <button key={f} onClick={() => setFilter(f)}
                 className={`h-[52px] px-6 rounded-full text-[18px] ${filter === f ? "bg-accent text-onaccent font-bold shadow-[0_2px_8px_rgb(62_18_32/.25)]" : "bg-panel2 text-grey font-medium hover:text-ink"}`}>
                 {FILTER_LABEL[f]}
-                {f !== "الكل" && <span className={filter === f ? "text-onaccent/75" : "text-faint"}> {ar(scoped.filter((c) => f === "LATE" ? isLate(c) : c.status === f).length)}</span>}
+                {!["الكل","DELIVERED","CANCELLED"].includes(f) && <span className={filter === f ? "text-onaccent/75" : "text-faint"}> {ar(scoped.filter((c) => f === "LATE" ? isLate(c) : c.status === f).length)}</span>}
               </button>
             ))}
           </div>

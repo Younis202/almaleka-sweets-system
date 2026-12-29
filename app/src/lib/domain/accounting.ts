@@ -2,7 +2,7 @@
  *  ولا ادعاء تكامل مع المصلحة قبل بيانات تسجيل واختبار فعلي. */
 export interface JournalLine{account:string;debitPiasters:number;creditPiasters:number}
 export interface JournalEntry{source:string;summary:string;lines:JournalLine[]}
-export const ACC={cash:"١٠١٠ نقدية",card:"١٠٢٠ بنك/محفظة",sales:"٤٠١٠ مبيعات",cogs:"٥٠١٠ تكلفة مبيعات",inventory:"١١٠٠ مخزون",deposit:"٢١٠٠ عربون تورت (التزام)",waste:"٥٠٢٠ هالك",expense:"٥١٠٠ مصروفات",payable:"٢٠١٠ موردون",raw:"١١١٠ خامات",vat:"٢٢٠٠ ضريبة قيمة مضافة",discount:"٤٠٢٠ خصم مبيعات",returns:"٤٠٣٠ مرتجعات مبيعات"} as const;
+export const ACC={cash:"١٠١٠ نقدية",card:"١٠٢٠ بنك/محفظة",sales:"٤٠١٠ مبيعات",cogs:"٥٠١٠ تكلفة مبيعات",inventory:"١١٠٠ مخزون",deposit:"٢١٠٠ عربون تورت (التزام)",waste:"٥٠٢٠ هالك",expense:"٥١٠٠ مصروفات",payable:"٢٠١٠ موردون",raw:"١١١٠ خامات",vat:"٢٢٠٠ ضريبة قيمة مضافة",discount:"٤٠٢٠ خصم مبيعات",returns:"٤٠٣٠ مرتجعات مبيعات",payroll:"٥٢٠٠ مرتبات وأجور",advances:"١٢٠٠ سلف موظفين",deliveryIncome:"٤٠٤٠ إيراد توصيل",deliveryTransit:"١١٢٠ بضاعة خارجة للتوصيل",loyaltyLiability:"٢١١٠ التزام نقاط ولاء",loyaltyExpense:"٥٣٠٠ تكلفة نقاط ولاء",customerCredit:"٢١٢٠ أرصدة عملاء (قسائم)"} as const;
 const L=(account:string,debit=0,credit=0):JournalLine=>({account,debitPiasters:debit,creditPiasters:credit});
 export function saleJournal(total:number,cost:number,method:string):JournalEntry{
  return {source:"sale",summary:"بيع",lines:[L(method==="CASH"?ACC.cash:ACC.card,total),L(ACC.sales,0,total),L(ACC.cogs,cost),L(ACC.inventory,0,cost)]};
@@ -71,4 +71,36 @@ export function cakeCancelJournal(deposit:number,refund:number):JournalEntry{
 }
 export function supplierPaymentJournal(amount:number,method:string):JournalEntry{
  return {source:"supplier-payment",summary:"دفع مستحق مورد",lines:[L(ACC.payable,amount),L(method==="CASH"?ACC.cash:ACC.card,0,amount)]};
+}
+
+/* ---- قيود النمو: مرتبات / توصيل / ولاء ---- */
+/** سلفة موظف: أصل على الموظف، مش مصروف — بتتقفل مع دفع المرتب. */
+export function payrollAdvanceJournal(amount:number):JournalEntry{
+ return {source:"payroll-advance",summary:"سلفة موظف على المرتب",lines:[L(ACC.advances,amount),L(ACC.cash,0,amount)]};
+}
+/** دفع مرتب: المصروف = المدفوع + جزء السلفة المتقفل، والباقي كاش/بنك. */
+export function payrollPaymentJournal(amount:number,advanceClear:number,method:string):JournalEntry{
+ const lines=[L(ACC.payroll,amount+advanceClear)];
+ if(advanceClear>0)lines.push(L(ACC.advances,0,advanceClear));
+ lines.push(L(method==="BANK"?ACC.card:ACC.cash,0,amount));
+ return {source:"payroll-pay",summary:"دفع مرتبات",lines};
+}
+/** خروج طلب التوصيل: البضاعة لسه ملك المحل لحد التسليم. */
+export function deliveryDispatchJournal(cost:number):JournalEntry{
+ return {source:"delivery-dispatch",summary:"طلب توصيل خرج من الفرع",lines:[L(ACC.deliveryTransit,cost),L(ACC.inventory,0,cost)]};
+}
+/** تسليم طلب التوصيل: إيراد بيع + رسوم توصيل، والتكلفة من بضاعة الطريق. */
+export function deliveryDeliveredJournal(subtotal:number,fee:number,cost:number,method:string):JournalEntry{
+ const lines=[L(method==="CASH"?ACC.cash:ACC.card,subtotal+fee),L(ACC.sales,0,subtotal)];
+ if(fee>0)lines.push(L(ACC.deliveryIncome,0,fee));
+ if(cost>0)lines.push(L(ACC.cogs,cost),L(ACC.deliveryTransit,0,cost));
+ return {source:"delivery-delivered",summary:"تسليم طلب توصيل وقبض قيمته",lines};
+}
+/** كسب نقاط: التزام على المحل بقيمة النقاط. */
+export function loyaltyEarnJournal(value:number):JournalEntry{
+ return {source:"loyalty-earn",summary:"نقاط ولاء اتكسبت — التزام",lines:[L(ACC.loyaltyExpense,value),L(ACC.loyaltyLiability,0,value)]};
+}
+/** استبدال نقاط بقسيمة/رصيد عميل: الالتزام بيتحول لرصيد مستحق للعميل. */
+export function loyaltyRedeemJournal(value:number):JournalEntry{
+ return {source:"loyalty-redeem",summary:"استبدال نقاط ولاء برصيد عميل",lines:[L(ACC.loyaltyLiability,value),L(ACC.customerCredit,0,value)]};
 }
