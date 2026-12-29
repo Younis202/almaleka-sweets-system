@@ -17,10 +17,12 @@
 مجمّعة من قاعدة البيانات) · الإعدادات والمستخدمون · تسجيل دخول برقم سري.
 
 ## المعمارية باختصار
-- تطوير/عرض: Prisma 7 + better-sqlite3 (ملف SQLite واحد).
-- إنتاج: Postgres مركزي + مزامنة POS أوفلاين — المخطط جاهز للنقل
-  (فلوس قرش صحيح، كميات `qtyMilli`، enums نصوص). التفاصيل والحدود الصريحة
-  في `../research/06-full-system.md`.
+- تطوير/عرض/بايلوت: Prisma 7 + better-sqlite3 (ملف SQLite واحد).
+- إنتاج مركزي: Postgres فعلي (`DATABASE_URL=postgresql://…` → adapter-pg،
+  migrations في `prisma/migrations-postgres`، مخطط توأم يتحقق منه
+  `npm run db:schema-twin`) + مزامنة POS أوفلاين مع dead-letter ومراجعة بشرية.
+  أول مالك: `npm run db:bootstrap` مرة واحدة؛ بذرة العرض ممنوعة في الإنتاج.
+  النشر: `../deploy/README.md`.
 - كل عملية في transaction: خصم FEFO + دفتر حركة مخزون + حدث تدقيق مربوط
   بسلسلة hash. صلاحيات OWNER/ADMIN/FACTORY/CASHIER على كل أكشن.
 

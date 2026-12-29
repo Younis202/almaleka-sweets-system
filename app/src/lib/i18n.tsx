@@ -1,0 +1,398 @@
+"use client";
+/** الملكة i18n — العربية أساس (RTL)، والإنجليزية LTR كاملة.
+ *  القاموس بيغطي كل عبارات الواجهة والبيانات المعروفة؛ المزود بيقلب
+ *  lang/dir، الأرقام والوحدات من format.ts، وبيعرض loader وقت التبديل. */
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { Crown, Languages } from "lucide-react";
+import { setFormatLocale, type Locale } from "./format";
+import { dict0 } from "./i18n-dict-0";
+import { dict1 } from "./i18n-dict-1";
+import { dict2 } from "./i18n-dict-2";
+import { dict3 } from "./i18n-dict-3";
+
+export type { Locale };
+
+const CORE: Record<string, string> = {
+  "لـ": "to", "لسه مفيش بيع النهاردة، وامبارح بيعنا": "No sales yet today; yesterday we sold",
+  "كلمني عن النهاردة": "Give me today's briefing",
+  "إيه اللي مستني قراري؟": "What needs my decision?",
+  "عندك": "You have", "قرار مستني": "decisions waiting",
+  "مفيش حاجة مستنية قرارك. الدنيا نضيفة.": "Nothing is waiting for your decision. All clear.",
+  "مفيش قرارات مستنية.": "No decisions waiting.",
+  "مستني قرارك": "Waiting for your decision", "أولهم:": "first:",
+  "أعلى": "higher", "أقل": "lower", "من امبارح بـ": "than yesterday by",
+  "مصروفات الفترة": "Period expenses", "آخرها:": "Latest:",
+  "أضعف فرع في الفترة": "Weakest branch this period",
+  "علينا للموردين": "We owe suppliers", "أكبرهم:": "Largest:",
+  "مفيش مستحقات موردين مفتوحة. حساباتهم خالصة.": "No open supplier balances. Their accounts are settled.",
+  "بيعنا امبارح": "Yesterday we sold", "والنهاردة لحد دلوقتي": "and today so far",
+  "باع النهاردة": "sold today", "وفي الفترة": "and this period",
+  "الرقم السري لاعتماد التحويل": "PIN to approve the transfer",
+  "أكّد الاعتماد": "Confirm approval",
+  "الاعتماد بيحرّك البضاعة وبيتسجل باسمك.": "Approval moves the goods and is recorded under your name.",
+  "مستني اعتمادك": "waiting for your approval",
+  "وصل بفرق": "arrived with a difference",
+  "اسألني عن: كلمني عن النهاردة، إيه اللي مستني قراري، بيعنا كام، خطة بكرة، الهالك، أحسن أو أضعف فرع، المصروفات، الموردين، التورت، أو الدرج.":
+    "Ask me about: today's briefing, what needs your decision, sales, tomorrow's plan, waste, best or weakest branch, expenses, suppliers, cakes, or the drawer.",
+  "مش فاهم الأمر. جرّب: كلمني عن النهاردة، أو إيه اللي مستني قراري، أو بيعنا كام والهامش كام، أو اعتمد التحويل اللي مستني.":
+    "I did not understand. Try: today's briefing, what needs my decision, sales and margin, or approve the pending transfer.",
+  "لسه مفيش مستخدمين — أول مالك بيتعمل مرة واحدة من الخادم بأمر الإعداد، وبعدها الدخول من هنا.":
+    "No users yet — the first owner is created once from the server with the setup command, then sign in here.",
+  "فواتير أوفلاين مستنية مراجعة": "Offline invoices awaiting review",
+  "حاول تاني": "Retry", "استبعدها": "Discard", "محاولات": "attempts",
+  "في": "There are", "فاتورة راحت مراجعة المدير": "invoices sent to manager review",
+  "الملكة — اختار تدخل إزاي": "Almaleka — choose how to enter",
+  "تقدم مبيعات الفترة من الهدف": "Period sales progress toward target",
+  "من الهدف": "of target",
+  "رسم مبيعات آخر ٢٥ يوم — الأعلى": "Sales chart, last 25 days — peak",
+  "أدراج اليوم": "Today's drawers",
+  "الأدراج دلوقتي": "Drawers now",
+  " في ": " in ", " لـ": " to ", " من ": " from ",
+  "التاريخ": "Date",
+  "طلبات تورت مفتوحة": "Open cake orders",
+  "جديد": "new",
+  "بيتحضّر": "in prep",
+  "جاهز": "ready",
+  "متأخر": "late",
+  "مساء الخير": "Good evening",
+  "هامش الفترة": "Period margin",
+  "جولة": "Tour",
+  "الأول:": "leads:",
+  "ما سمعتكش كويس — جرّب تاني أو اكتب سؤالك": "I didn't hear you well — try again or type your question",
+  "صلاحيته بتخلص الليلة": "expires tonight",
+  "طلب تورتة متأخر عن ميعاده": "cake orders past their pickup time",
+  "رسالة عاجلة مستنية": "urgent message waiting",
+  "ولسه": "Plus",
+  "رسالة في المراسلات": "more messages in Messages",
+  "آخر ٢٥ يوم إنتاج": "Last 25 days of production",
+  "حلواني الملكة": "Almaleka Sweets",
+  "الملكة": "Almaleka",
+  "الملكة — نظام الحلويات": "Almaleka — Sweets System",
+  "ج": "EGP",
+  "كجم": "kg", "علبة": "box", "قطعة": "piece", "لتر": "L", "عدد": "pcs",
+  "يناير": "January", "فبراير": "February", "مارس": "March", "أبريل": "April",
+  "مايو": "May", "يونيو": "June", "يوليو": "July", "أغسطس": "August",
+  "سبتمبر": "September", "أكتوبر": "October", "نوفمبر": "November", "ديسمبر": "December",
+  "السبت": "Saturday", "الأحد": "Sunday", "الاثنين": "Monday", "الثلاثاء": "Tuesday",
+  "الأربعاء": "Wednesday", "الخميس": "Thursday", "الجمعة": "Friday",
+  "صباحًا": "AM", "مساءً": "PM",
+  "كريم ع": "Karim A.", "محمود س": "Mahmoud S.", "أحمد ر": "Ahmed R.",
+  "تح": "TR", "بات": "stale", "افتتاحي": "opening", "مم": "mm", "لل": "per",
+  "مصروف تشغيل": "Operating expense", "بيانات العرض": "demo data",
+  "الفستق": "pistachio", "الفسدق": "pistachio", "راجعوا": "Review", "كنافة": "kunafa", "قبل الزحمة": "before the rush", "باقي": "Remaining",
+  "محتاجين علب هدايا زيادة لموسم المولد": "We need extra gift boxes for Mawlid season",
+  "الشغل كله جوه السيستم من النهاردة": "All work stays inside the system from today",
+  "الطلب بيزيد": "Demand is rising",
+  "عاوزين اعتماد شراء قبل آخر الأسبوع": "we need purchase approval before the weekend",
+  "مفيش جروبات واتساب للشغل": "No WhatsApp groups for work",
+  "أي طلب أو تنبيه يتبعت من هنا عشان يبقى ليه مسؤول وسجل": "Every request or alert goes through here so it has an owner and a record",
+  "راجعوا كنافة فستق قبل الزحمة": "Review the pistachio kunafa before the rush",
+  "المخزون بيقل": "Stock is running low",
+  "أكدوا الاستلام من التحويل وبلغوني هنا": "confirm receipt from the transfer and tell me here",
+  "أكّد برقمك السري عشان العملية تتسجل باسمك": "Confirm with your PIN so the action is recorded in your name",
+  "أكّد ونفّذ": "Confirm and do it", "إلغاء": "Cancel", "الرقم غلط": "Wrong PIN",
+  "اعتماد التحويل وتحريك البضاعة": "Approve transfer and move goods",
+  "تقديم طلب التورتة خطوة": "Advance the cake order one step",
+  "تسجيل": "Record",
+  "مفيش تشغيلة": "No batch", "مقترحة": "suggested",
+  "خطة بكرة": "Tomorrow's plan", "خطأ التوقّع الفعلي": "actual forecast error",
+  "بنقلّل التوقّع": "we under-forecast by", "بنزوّد التوقّع": "we over-forecast by",
+  "المدى المتوقع": "Expected range", "المدى": "range", "خطر النفاد": "stockout risk",
+  "الإنتاج مقصوص بسقف الصلاحية": "production capped by shelf life",
+  "مدى الثقة": "confidence range", "ننتج إيه بكرة؟": "What should we produce tomorrow?",
+  "خطة بكرة؟": "Tomorrow's plan?", "تشغيلة مقترحة": "suggested batches",
+  "متوقع بكرة": "Expected tomorrow", "مخزون": "stock", "يكفي": "covers",
+  "يوم": "days", "الطلب طالع": "demand rising", "الطلب نازل": "demand falling",
+  "طالع": "rising", "نازل": "falling", "ناقص": "short",
+  "هالك متعلَّم من": "Learned waste from", "تشغيلة": "batch",
+  "الوصفة كانت": "recipe assumed", "الهالك لسه بيتعلّم": "Waste still learning",
+  "بنحسب بمتوقع الوصفة": "using recipe estimate",
+  "حوّل بدل ما تنتج": "Transfer instead of producing", "افتح التحويلات": "Open transfers",
+  "مخزون هيبات قبل ما يتباع": "Stock that will stale before it sells",
+  "راجع المخزون": "Review stock", "خامات قربت تخلص": "Ingredients running low",
+  "اشتري خامات": "Buy ingredients", "اطلب": "order",
+  "مبيعات بكرة المتوقعة": "Expected sales tomorrow",
+  "مبيعات فرعك المتوقعة بكرة": "Your branch's expected sales tomorrow",
+  "من بيع آخر": "From the last", "يوم كامل": "complete days", "يوم بيع": "selling days",
+  "ومخزون دلوقتي": "and current stock", "خطأ توقّع آخر": "forecast error, last",
+  "أيام": "days", "لسه بنجمّع بيانات — التوقّع بيشتغل بعد": "Still gathering data — forecasting starts after",
+  "أيام بيع كاملة (عندنا": "complete selling days (we have",
+  "مفيش خطة متلفقة — أول ما تكمل أيام بيع كافية هتظهر هنا التشغيلات المقترحة والاحتياج لكل فرع.":
+    "No made-up plan — once enough selling days accumulate, suggested batches and branch needs appear here.",
+  "المقترح لبكرة": "Suggested for tomorrow",
+  "الأكثر مبيعًا آخر ١٤ يوم": "Best sellers, last 14 days",
+  "إلغاء الطلب": "Cancel order", "هيترد للزبون (ج)": "Refund to customer (EGP)",
+  "سبب الإلغاء (إلزامي)": "Cancellation reason (required)",
+  "أكّد الإلغاء والرد": "Confirm cancel & refund", "اترد": "refunded",
+  "اللي هيترد بيطلع من الدرج وبيتسجل قيد وتدقيق. الباقي المحتجَز بيبقى إيراد.":
+    "The refund leaves the drawer with a journal and audit entry. Any retained part becomes revenue.",
+  "الزبون غيّر رأيه…": "Customer changed their mind…",
+  "الكتالوج والموردون": "Catalog & suppliers",
+  "إنشاء ودفع من هنا — كل عملية بتتسجل في التدقيق والمحاسبة":
+    "Create and pay here — every action is audited and journalled",
+  "صنف جديد": "New item", "وصفة جديدة": "New recipe", "فرع جديد": "New branch",
+  "مورد جديد": "New supplier", "دفع مورد": "Pay supplier",
+  "اسم الصنف": "Item name", "القسم": "Category", "بيتباع إزاي": "Sold by",
+  "بالكيلو": "By kg", "بالقطعة": "By piece", "بالعلبة": "By box",
+  "السعر (ج)": "Price (EGP)", "صلاحية (أيام)": "Shelf life (days)",
+  "حد أدنى للمخزون": "Minimum stock", "اعمل الصنف": "Create item",
+  "مثال: أم علي": "e.g. Om Ali", "الصنف": "Item", "التشغيلة": "Batch",
+  "ناتج التشغيلة": "Batch yield", "عمالة (ج)": "Labour (EGP)",
+  "تغليف (ج)": "Packaging (EGP)", "مصروفات (ج)": "Overhead (EGP)",
+  "هالك متوقع (٪)": "Expected waste (%)", "المكونات لكل تشغيلة": "Ingredients per batch",
+  "الكمية بوحدة الخامة (كجم/لتر/عدد)": "Quantity in the ingredient's unit (kg/L/pcs)",
+  "شيل": "Remove", "مكون": "ingredient", "اعمل الوصفة": "Create recipe",
+  "كل الأصناف عندها وصفات — اعمل صنف جديد الأول وبعدين وصفته.":
+    "Every item already has a recipe — create a new item first, then its recipe.",
+  "اسم الفرع": "Branch name", "هدف اليوم (ج)": "Daily target (EGP)",
+  "اعمل الفرع": "Create branch", "اسم المورد": "Supplier name",
+  "اعمل المورد": "Create supplier", "مشتريات": "Purchases", "اتدفع": "paid",
+  "مستحق": "Due", "المبلغ (ج)": "Amount (EGP)", "طريقة الدفع": "Payment method",
+  "نقدي": "Cash", "بنك / محفظة": "Bank / wallet", "ملحوظة": "Note",
+  "دفعة من حساب…": "Payment on account…", "سجّل الدفع": "Record payment",
+  "مفيش موردين لسه — اعمل مورد من تبويب «مورد جديد».":
+    "No suppliers yet — create one from the New supplier tab.",
+  "المستحق لـ": "Currently due to", "دلوقتي": "now",
+  "الدفع أكبر من المستحق بيترفض.": "Paying more than due is rejected.",
+  "بيعمل…": "Creating…", "بيدفع…": "Paying…",
+  "شوف الخطة": "See the plan", "أيام بس": "days only",
+  "اطلب قبل ما يقف الإنتاج": "Order before production stops",
+  "من بيع ٢٨ يوم والمخزون": "From 28 days of sales and current stock",
+  "خطأ التوقّع آخر أسبوع": "Forecast error last week",
+  "صلاحيته": "shelf life",
+  "تحت في «مستني قرارك»": "more below in Waiting for your decision",
+  "في البسيط": "in Simple",
+  "خطأ آخر أسبوع": "last week's error",
+  "المخزون يكفي بكرة": "Stock covers tomorrow",
+  "وردية لسه ما اتقفلتش": "shifts still not closed",
+  "المتوقع في الأدراج": "Expected in the drawers",
+  "بنفس حساب القفل": "by the same closing calculation",
+  "كل الورديات مقفولة": "All shifts are closed",
+  "مفيش درج مفتوح": "No drawer is open",
+  "تحويل مستني اعتمادك": "transfers waiting for your approval",
+  "وصل بفرق ومستني تقفله": "arrived with a difference, waiting for you to close it",
+  "مفيش تحويلات مستنية ولا في الطريق": "No transfers waiting or in transit",
+  "في الطريق": "in transit",
+  "مفيش تورت متأخرة عن ميعادها": "No cakes are past their pickup time",
+  "متأخر عن ميعاده": "past its pickup time",
+  "كل فرع": "By branch",
+  "والحد المسموح": "and the allowed limit is",
+  "اعزلها وما تتباعش — سجّلها هالك": "Isolate it, do not sell — record it as waste",
+  "المنتهي يتعزل، واللي قرب يتباع أو يتحوّل": "Expired stock is isolated; near-expiry sells or transfers",
+  "لسه مفيش بيع النهاردة — امبارح كان": "No sales yet today — yesterday was",
+  "المتوقع بنفس حساب القفل": "Expected, same as closing",
+  "إعلان للكل": "Announcement to everyone",
+  "اتبعتت الرسالة جوه السيستم": "Message sent inside the system",
+  "مين ما قفلش ورديته؟": "Who has not closed their shift?",
+  "التحويلات المستنية إيه؟": "What transfers are waiting?",
+  "الهالك كام في كل فرع؟": "How much waste in each branch?",
+  // إجابات صوت المصنع — عبارات كاملة، مش ترجمة كلمة كلمة
+  "مفيش تشغيلات إنتاج مقترحة بكرة، بس في تحويلات بدل إنتاج": "No production batches suggested for tomorrow, but there are transfers instead of production",
+  "مفيش تشغيلات مقترحة": "No batches suggested",
+  "وبكرة ناقص": "Tomorrow is short",
+  "مفيش وصفة إنتاج ليها — تجهيز من المخزون": "no production recipe — prepare from stock",
+  "تحت الحد دلوقتي": "Below the minimum right now",
+  "والحد": "minimum",
+  "صلاحيتها بتخلص النهاردة": "Expires today",
+  "وأقرب خامة تنتهي": "Nearest ingredient to expire is",
+  "بعد": "in",
+  "خامات قربت تخلص من المخزن": "Ingredients running low in stock",
+  "وأقرب تشغيلة منه تنتهي بعد": "and its nearest batch expires in",
+  "وفيه تشغيلة منه انتهت — اعزلها": "and one of its batches has expired — isolate it",
+  "اطلب من بدري": "Order early",
+  "طابور التحضير": "Prep queue",
+  "تسليمها": "due",
+  "بعدها": "after that",
+  "النهاردة في المصنع": "Today in the factory",
+  "تشغيلة اتسجلت": "batches recorded",
+  "وهالك الفترة": "period waste",
+  "تورت للتحضير": "Cakes to prepare",
+  "أقربها": "nearest is",
+  "الساعة": "at",
+  "صنف تحت الحد في الفروع": "items below the minimum in the branches",
+  "تحويلات مستنية اعتماد المدير": "Transfers waiting for manager approval",
+  "وفي الطريق": "and in transit",
+  "تحويل في الطريق": "transfers in transit",
+  "أول حاجة محتاجة تصرفك": "First thing needing your action",
+  "حاجة مستنية تصرفك": "things waiting for your action",
+  "تورتة تسليمها النهاردة لسه للتحضير": "cakes due today still to prepare",
+  "أولهم": "first",
+  "ومستني المدير يقفله": "waiting for the manager to close it",
+  "تحوّل لأنهي فرع؟ اختار:": "Transfer to which branch? Pick:",
+  "من المصنع": "from the factory",
+  "هيستنى اعتماد المدير قبل ما يتحرك": "will wait for manager approval before it moves",
+  "مفيش حاجة مستنية تصرفك في المصنع. الدنيا ماشية.": "Nothing is waiting for your action in the factory. All running.",
+  "مفيش حاجة مستعجلة": "Nothing urgent",
+  "مفيش صنف تحت الحد في الفروع": "No item below the minimum in the branches",
+  "الفروع مش ناقصها حاجة دلوقتي — كله فوق الحد ويكفي توقّع بكرة.": "The branches need nothing right now — everything is above the minimum and covers tomorrow's forecast.",
+  "فرعك مش ناقصه حاجة دلوقتي — كله فوق الحد ويكفي بكرة.": "Your branch needs nothing right now — everything is above the minimum and covers tomorrow.",
+  "المخزون فوق الحد الأدنى في كل فرع.": "Stock is above the minimum in every branch.",
+  "أصناف الفروع فوق الحد، بس": "Branch items are above the minimum, but",
+  "في المصنع يكفي": "in the factory covers",
+  "يوم بس": "days only",
+  "حد الهالك": "Waste limit",
+  "مفيش صنف تحت الحد في الفرع ده دلوقتي": "No item below the minimum in this branch right now",
+  "أصناف تحت الحد في الفروع": "Items below the minimum in branches",
+  "حوّل لفرع": "Transfer to a branch",
+  "راجع الخامات": "Check ingredients",
+  "خامة قربت تخلص من المخزن — اطلب من بدري": "Ingredient running low in stock — order early",
+};
+const DICT: Record<string, string> = { ...dict0, ...dict1, ...dict2, ...dict3, ...CORE };
+const KEYS = Object.keys(DICT).sort((a, b) => b.length - a.length);
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const PHRASE_RE = new RegExp(KEYS.map(esc).join("|"), "g");
+const AR_DIGITS = "٠١٢٣٤٥٦٧٨٩";
+
+export function translateText(s: string): string {
+  if (!/[\u0600-\u06FF]/.test(s)) return s;
+  let out = s.replace(PHRASE_RE, (m) => DICT[m] ?? m);
+  out = out
+    .replace(/[٠-٩]/g, (d) => String(AR_DIGITS.indexOf(d)))
+    .replace(/٫/g, ".").replace(/٬/g, ",").replace(/٪/g, "%")
+    .replace(/(?<![\u0600-\u06FF])ج(?![\u0600-\u06FF])/g, "EGP")
+    .replace(/(\d) ص(?![\u0600-\u06FF])/g, "$1 AM").replace(/(\d) م(?![\u0600-\u06FF])/g, "$1 PM")
+    .replace(/،/g, ",").replace(/؟/g, "?").replace(/؛/g, ";");
+  return out;
+}
+
+type Ctx = { locale: Locale; setLocale: (l: Locale) => void; toggle: () => void };
+const I18nCtx = createContext<Ctx>({ locale: "ar", setLocale: () => {}, toggle: () => {} });
+export const useI18n = () => useContext(I18nCtx);
+
+const ATTRS = ["placeholder", "title", "aria-label"];
+const origText = new WeakMap<Text, { orig: string; last: string }>();
+const origAttr = new WeakMap<Element, Map<string, { orig: string; last: string }>>();
+
+function applyLocale(locale: Locale) {
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => {
+      const p = (n as Text).parentElement;
+      if (!p || p.closest("[data-no-i18n]") || /^(SCRIPT|STYLE|TEXTAREA)$/.test(p.tagName))
+        return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+  const nodes: Text[] = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+  for (const node of nodes) {
+    const rec = origText.get(node);
+    if (locale === "en") {
+      const src = rec && node.data === rec.last ? rec.orig : node.data;
+      if (!/[\u0600-\u06FF]/.test(src)) continue;
+      const tr = translateText(src);
+      origText.set(node, { orig: src, last: tr });
+      if (node.data !== tr) node.data = tr;
+    } else if (rec && node.data === rec.last) {
+      node.data = rec.orig;
+    }
+  }
+  document.querySelectorAll<HTMLElement>("[placeholder],[title],[aria-label]").forEach((el) => {
+    if (el.closest("[data-no-i18n]")) return;
+    let map = origAttr.get(el);
+    if (!map) { map = new Map(); origAttr.set(el, map); }
+    for (const a of ATTRS) {
+      const cur = el.getAttribute(a);
+      if (cur == null) continue;
+      const rec = map.get(a);
+      if (locale === "en") {
+        const src = rec && cur === rec.last ? rec.orig : cur;
+        if (!/[\u0600-\u06FF]/.test(src)) continue;
+        const tr = translateText(src);
+        map.set(a, { orig: src, last: tr });
+        if (cur !== tr) el.setAttribute(a, tr);
+      } else if (rec && cur === rec.last) {
+        el.setAttribute(a, rec.orig);
+      }
+    }
+  });
+}
+
+export function I18nProvider({ children }: { children: React.ReactNode }) {
+  const [locale, setLocaleState] = useState<Locale>("ar");
+  const [switching, setSwitching] = useState<Locale | null>(null);
+  const localeRef = useRef<Locale>("ar");
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const commit = useCallback((l: Locale) => {
+    localeRef.current = l;
+    setFormatLocale(l);
+    document.documentElement.lang = l;
+    document.documentElement.dir = l === "en" ? "ltr" : "rtl";
+    document.title = l === "en" ? "Almaleka — Sweets System" : "الملكة — نظام الحلويات";
+    try {
+      localStorage.setItem("almaleka-locale", l);
+      document.cookie = `almaleka-locale=${l};path=/;max-age=31536000;samesite=lax`;
+    } catch {}
+    setLocaleState(l);
+    requestAnimationFrame(() => applyLocale(l));
+  }, []);
+
+  useEffect(() => {
+    let saved: string | null = null;
+    try { saved = localStorage.getItem("almaleka-locale"); } catch {}
+    if (saved === "en") commit("en");
+    const obs = new MutationObserver(() => {
+      if (localeRef.current === "en") requestAnimationFrame(() => applyLocale("en"));
+    });
+    obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+    return () => obs.disconnect();
+  }, [commit]);
+
+  const setLocale = useCallback((l: Locale) => {
+    if (l === localeRef.current) return;
+    setSwitching(l);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      commit(l);
+      timer.current = setTimeout(() => setSwitching(null), 420);
+    }, 480);
+  }, [commit]);
+
+  const toggle = useCallback(
+    () => setLocale(localeRef.current === "ar" ? "en" : "ar"), [setLocale]);
+
+  return (
+    <I18nCtx.Provider value={{ locale, setLocale, toggle }}>
+      {children}
+      {switching && (
+        <div data-no-i18n role="status" aria-live="polite" dir={switching === "en" ? "ltr" : "rtl"}
+          className="fixed inset-0 z-[90] grid place-items-center bg-[#F7F2ED] text-[#21181b]">
+          <div className="flex flex-col items-center gap-7">
+            <span className="w-[104px] h-[104px] rounded-[30px] bg-[#641F31] text-white grid place-items-center shadow-[0_4px_0_rgb(62_18_32)] animate-pulse">
+              <Crown size={52} />
+            </span>
+            <span className="text-[34px] font-bold leading-none">
+              {switching === "en" ? "Almaleka" : "الملكة"}
+            </span>
+            <span className="text-[19px] font-semibold text-[#8A6E66] -mt-3">
+              {switching === "en" ? "Switching to English…" : "بنبدّل للعربي…"}
+            </span>
+            <span className="block w-[240px] h-[10px] rounded-full bg-[#F3EAE4] overflow-hidden" aria-hidden>
+              <span className="block h-full w-1/2 rounded-full bg-[#641F31] lang-loader-bar" />
+            </span>
+          </div>
+        </div>
+      )}
+    </I18nCtx.Provider>
+  );
+}
+
+export function LanguageToggle({ className = "", rail = false }: { className?: string; rail?: boolean }) {
+  const { locale, toggle } = useI18n();
+  const label = locale === "ar" ? "English" : "العربية";
+  if (rail) return (
+    <button data-no-i18n onClick={toggle} title={label} aria-label={label}
+      className={`w-[64px] h-[64px] rounded-[20px] grid place-items-center bg-panel2 text-grey hover:text-ink shrink-0 ${className}`}>
+      <span className="flex flex-col items-center gap-0.5">
+        <Languages size={24} />
+        <span className="text-[16px] font-bold leading-none">{locale === "ar" ? "EN" : "ع"}</span>
+      </span>
+    </button>
+  );
+  return (
+    <button data-no-i18n onClick={toggle} title={label} aria-label={label}
+      className={`inline-flex items-center gap-2.5 h-[54px] px-6 rounded-full bg-panel text-ink text-[18px] font-bold shadow-[0_2px_10px_rgb(60_30_35/.12)] hover:text-accent ${className}`}>
+      <Languages size={21} /> {locale === "ar" ? "EN" : "عربي"}
+    </button>
+  );
+}

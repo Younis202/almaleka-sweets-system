@@ -172,3 +172,41 @@ export function ActionBtn({ children, onClick, disabled }: { children: React.Rea
 export function EmptyRow({ colSpan, text }: { colSpan: number; text: string }) {
   return <tr><td colSpan={colSpan} className="px-8 py-12 text-grey text-[17px]">{text}</td></tr>;
 }
+
+/** بوابة رقم سري لعملية حساسة — نفس تأكيد الصوت، للمس كمان.
+ *  العملية ما بتتنفذش من غير توكن step-up من الخادم. */
+import { useEffect, useRef, useState } from "react";
+import { verifyPinAction } from "@/app/actions";
+export function PinGate({ title, action, onToken, onClose }: {
+  title: string; action: string; onToken: (token: string) => void; onClose: () => void;
+}) {
+  const [pin, setPin] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => { ref.current?.focus(); }, []);
+  const submit = async () => {
+    if (busy || pin.length < 4) return; setBusy(true); setErr("");
+    const r = await verifyPinAction(pin, action);
+    setBusy(false);
+    if (r.ok && r.token) onToken(r.token); else { setErr(!r.ok ? r.error : "الرقم غلط"); setPin(""); ref.current?.focus(); }
+  };
+  return (
+    <div className="fixed inset-0 z-[90] bg-black/45 grid place-items-center px-4" role="dialog" aria-modal="true" aria-label={title}
+      onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
+      <div className="w-full max-w-[440px] rounded-[28px] bg-panel px-8 py-8 shadow-[0_18px_50px_rgb(40_15_25/.35)]">
+        <h3 className="text-[24px] font-bold leading-snug">{title}</h3>
+        <p className="mt-2.5 text-[17px] leading-relaxed text-[#8A6E66]">أكّد برقمك السري عشان العملية تتسجل باسمك</p>
+        <input ref={ref} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 8))}
+          onKeyDown={(e) => { if (e.key === "Enter") void submit(); }}
+          type="password" inputMode="numeric" autoComplete="off" aria-label="الرقم السري" placeholder="••••"
+          className="mt-6 h-[72px] w-full px-6 rounded-[18px] bg-panel2 outline-none text-[28px] font-bold text-center tracking-[.4em] placeholder:text-faint focus:ring-[3px] focus:ring-accentlight/50" />
+        {err && <p role="alert" className="mt-3 text-[17px] font-semibold text-danger">{err}</p>}
+        <div className="mt-6 flex gap-3">
+          <button disabled={busy || pin.length < 4} onClick={() => void submit()}
+            className="flex-1 h-[60px] rounded-[16px] bg-accent text-onaccent text-[19px] font-bold shadow-[0_3px_0_rgb(62_18_32)] disabled:opacity-45">أكّد ونفّذ</button>
+          <button disabled={busy} onClick={onClose}
+            className="h-[60px] px-7 rounded-[16px] bg-panel2 text-[18px] font-bold">إلغاء</button>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -68,7 +68,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
   };
 
   return (
-    <div className="flex-1 min-h-0 grid grid-cols-3">
+    <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-3">
       <Panel className="min-h-0">
         <PanelTitle title="ميزان المراجعة" sub="قيود متوازنة لوحدها من أحداث حقيقية" />
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 flex flex-col gap-4">
@@ -147,6 +147,8 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
           </button>
           <button
             onClick={async () => {
+              if (!taxId && !branchCode && !activityCode && !cert) { notify("اكتب رقم التسجيل الضريبي الأول — مفيش حاجة تتحفظ", true); return; }
+              if (taxId && !/^\d{9}$/.test(taxId)) { notify("رقم التسجيل الضريبي ٩ أرقام", true); return; }
               for (const [k, v] of [["eta.taxId", taxId], ["eta.branchCode", branchCode], ["eta.activityCode", activityCode], ["eta.cert", cert ? "1" : "0"]] as const) {
                 const r = await settingAction(k, v);
                 if (!r.ok) { notify(r.error, true); return; }

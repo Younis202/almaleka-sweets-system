@@ -14,7 +14,7 @@ export type Permission =
   | "transfer.receive" | "cake.create" | "cake.advance" | "cake.collect"
   | "shift.open" | "shift.close" | "inventory.adjust" | "inventory.waste"
   | "settings.manage" | "users.manage" | "reports.view" | "expense.create"
-  | "purchase.create" | "product.manage" | "sale.discount" | "sale.return" | "invoice.hold";
+  | "purchase.create" | "product.manage" | "sale.discount" | "sale.return" | "invoice.hold" | "cake.cancel" | "supplier.pay";
 
 const MATRIX: Record<Role, Permission[] | "*"> = {
   OWNER: "*",
@@ -22,16 +22,22 @@ const MATRIX: Record<Role, Permission[] | "*"> = {
     "sale.create", "production.create", "transfer.create", "transfer.approve",
     "transfer.receive", "cake.create", "cake.advance", "cake.collect",
     "shift.open", "shift.close", "inventory.adjust", "inventory.waste",
-    "settings.manage", "reports.view", "expense.create", "purchase.create", "product.manage", "sale.discount", "sale.return", "invoice.hold",
+    "settings.manage", "users.manage", "reports.view", "expense.create", "purchase.create", "product.manage", "sale.discount", "sale.return", "invoice.hold", "cake.cancel", "supplier.pay",
   ],
-  FACTORY: ["production.create", "transfer.create", "transfer.receive", "inventory.waste", "cake.advance"],
-  CASHIER: ["sale.create", "cake.create", "cake.collect", "shift.open", "shift.close", "transfer.receive", "sale.discount", "sale.return", "invoice.hold"],
+  FACTORY: ["production.create", "transfer.create", "transfer.receive", "inventory.waste", "inventory.adjust", "cake.advance", "purchase.create", "expense.create"],
+  CASHIER: ["sale.create", "cake.create", "cake.advance", "cake.collect", "cake.cancel", "shift.open", "shift.close", "transfer.create", "transfer.receive", "inventory.waste", "expense.create", "sale.discount", "sale.return", "invoice.hold"],
 };
 
 export function can(role: string, perm: Permission): boolean {
   const m = MATRIX[role as Role];
   if (!m) return false;
   return m === "*" || m.includes(perm);
+}
+/** المدير يدير الموظفين اللي تحته بس (كاشير/مصنع) — المالك والمديرين من المالك بس. */
+export function canManageUser(actorRole: string, targetRole: string): boolean {
+  if (actorRole === "OWNER") return true;
+  if (actorRole === "ADMIN") return targetRole === "CASHIER" || targetRole === "FACTORY";
+  return false;
 }
 export function assertCan(role: string, perm: Permission): void {
   if (!can(role, perm)) throw new Error("العملية دي مش من صلاحياتك");
@@ -172,7 +178,7 @@ export interface QueuedSale {
   discountBps?: number; discountApproved?: boolean;
   payments?: { method: string; amountPiasters: number }[];
   lines: { productId: string; qtyMilli: number; unitPricePiasters?: number }[];
-  deviceKeyId?: string; prevHash?: string; queueHash?: string; signature?: string;
+  deviceKeyId?: string; prevHash?: string; queueHash?: string; signature?: string; queuedBy?: string;
 }
 /** دمج الطابور: نفس المفتاح ما يتكررش، والأقدم يتبعت الأول. */
 export function enqueueSale(queue: QueuedSale[], sale: QueuedSale): QueuedSale[] {

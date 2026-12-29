@@ -1,11 +1,28 @@
-# نشر خادم واحد بصدق: SQLite على volume ثابت + نسخ مشفر.
-# تعدد الفروع مركزيًا على Postgres غير موصّل بعد (المخطط قابل للنقل،
-# لكن adapter الحالي SQLite) — لا تدّعِ غير ذلك قبل توصيله واختباره.
+# نشر مركزي: Postgres واحد للفروع والمصنع + التطبيق. الكاشير أوفلاين يزامن.
+# الأسرار من .env جنب الملف ده (POSTGRES_PASSWORD قوية، مش في git).
 services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: almaleka
+      POSTGRES_USER: almaleka
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD مطلوبة}
+    volumes: [almaleka-pg:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U almaleka -d almaleka"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
   app:
     build: ../app
-    environment: { DATABASE_URL: "file:/data/almaleka.db", NODE_ENV: production }
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://almaleka:${POSTGRES_PASSWORD}@db:5432/almaleka
     ports: ["127.0.0.1:3000:3000"]
-    volumes: [almaleka-data:/data]
-    command: ["sh", "-c", "npx prisma db push && npm run start"]
-volumes: { almaleka-data: {} }
+    # migrations قبل التشغيل؛ أول مالك مرة واحدة يدويًا (README) مش تلقائيًا.
+    command: ["sh", "-c", "npx prisma migrate deploy --config prisma.config.postgres.ts && npm run start"]
+    restart: unless-stopped
+volumes: { almaleka-pg: {} }

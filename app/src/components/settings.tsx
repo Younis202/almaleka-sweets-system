@@ -2,15 +2,18 @@
 /** الإعدادات والمستخدمون — مخطط ١٥: ٣ ألواح: مستخدمون وصلاحيات صفوف
  *  كبيرة (المالك مارون)، أسعار وأهداف بحفظ واحد، وخصوصية وتدقيق. */
 import { useState } from "react";
+import { useI18n } from "@/lib/i18n";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, pct, unitLabel } from "@/lib/format";
 import { Panel } from "./shared";
 import {
   branchTargetAction, productPriceAction, settingAction,
   userCreateAction, userResetPinAction, userToggleAction, anonymizeOldPhonesAction,
+  deadLetterRetryAction, deadLetterDiscardAction,
 } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
-import { ROLE_LABEL, ROLES, type Role } from "@/lib/domain/core";
+import Catalog from "./catalog";
+import { ROLE_LABEL, ROLES, canManageUser, type Role } from "@/lib/domain/core";
 
 const bigInput = "w-full h-[64px] bg-panel2 rounded-[18px] px-6 text-[20px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint";
 const edgeInput = "w-[150px] h-[60px] bg-panel rounded-[16px] px-4 text-center text-[22px] font-bold outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint shrink-0";
@@ -32,6 +35,7 @@ function PanelTitle({ title, sub }: { title: string; sub: string }) {
 }
 
 export default function Settings({ data, notify }: { data: Snapshot; notify: Notify }) {
+  const { locale } = useI18n();
   const [userForm, setUserForm] = useState(false);
   const [name, setName] = useState("");
   const [role, setRole] = useState("CASHIER");
@@ -44,6 +48,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
   const [resetPin, setResetPin] = useState("");
   const { pending, run } = useAction(notify);
 
+  const isOwner = data.user.role === "OWNER";
   const users = [...data.users].sort((a, b) =>
     Number(b.role === "OWNER") - Number(a.role === "OWNER") ||
     Number(b.active) - Number(a.active));
@@ -72,10 +77,11 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
   }, () => { setPriceEdits({}); setTargetEdits({}); });
 
   return (
-    <div className="flex-1 min-h-0 grid grid-cols-3">
+    <div className="flex-1 min-h-0 overflow-y-auto scroll-thin pe-1">
+    <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 xl:min-h-[calc(100vh-220px)]">
       <Panel className="min-h-0">
         <PanelTitle title="المستخدمون والصلاحيات"
-          sub={`${ar(data.users.filter((u) => u.active).length)} نشط — كل دور بحدوده باين`} />
+          sub={`${ar(data.users.filter((u) => u.active).length)} نشط — ${isOwner ? "كل دور بحدوده باين" : "إنت تدير الكاشير والمصنع، والمالك والمديرين من المالك"}`} />
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 flex flex-col gap-4">
           {users.map((u) => {
             const hero = u.id === ownerId;
@@ -93,10 +99,14 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
                       {u.mustChangePin ? " · رقم مؤقت" : ""}
                     </div>
                   </div>
+                  {canManageUser(data.user.role, u.role) ? (
                   <button disabled={pending} onClick={() => { setEditId(editing ? null : u.id); setResetPin(""); }}
                     className={`h-[56px] px-7 rounded-[16px] text-[18px] font-bold whitespace-nowrap shrink-0 disabled:opacity-45 ${hero ? "bg-panel text-accent shadow-[0_2px_8px_rgb(62_18_32/.25)]" : "bg-panel text-accent hover:bg-pinksoft"}`}>
                     {editing ? "اقفل" : "عدّل"}
                   </button>
+                  ) : (
+                  <span className="h-[56px] px-6 rounded-[16px] bg-panel/60 text-grey text-[17px] font-bold inline-flex items-center shrink-0">من المالك</span>
+                  )}
                 </div>
                 {editing && (
                   <div className="mt-5 flex flex-col gap-4">
@@ -145,7 +155,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
               <div className="grid grid-cols-2">
                 <BigField label="الدور">
                   <select value={role} onChange={(e) => setRole(e.target.value)} className={`${bigInput} cursor-pointer`}>
-                    {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+                    {ROLES.filter((r) => canManageUser(data.user.role, r)).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
                   </select>
                 </BigField>
                 <BigField label="الفرع">
@@ -189,7 +199,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
             <div key={p.id} className="flex items-center gap-5 rounded-[22px] bg-panel2 px-7 py-6 shrink-0">
               <div className="flex-1 min-w-0">
                 <div className="text-[23px] font-bold leading-snug">{p.name}</div>
-                <div className="text-[17px] text-grey mt-2">لل{unitLabel(p.sellBy)} · الحالي {egp(p.pricePiasters)} ج</div>
+                <div className="text-[17px] text-grey mt-2">لكل {unitLabel(p.sellBy)} · الحالي {egp(p.pricePiasters)} ج</div>
               </div>
               <input value={priceEdits[p.id] ?? ""} placeholder={ar(p.pricePiasters / 100)}
                 onChange={(e) => setPriceEdits({ ...priceEdits, [p.id]: e.target.value })}
@@ -256,12 +266,30 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
             </div>
           </div>
 
+          {data.deadLetters.length > 0 && (<>
+          <h3 className="text-[22px] font-bold leading-snug pt-3">فواتير أوفلاين مستنية مراجعة</h3>
+          {data.deadLetters.map((d) => (
+            <div key={d.id} className="rounded-[18px] bg-panel2 px-6 py-5 shrink-0">
+              <div className="text-[19px] font-semibold leading-snug">{d.error}</div>
+              <div className="text-[17px] text-grey mt-2 leading-relaxed">
+                {d.userName}{d.branchName ? ` · ${d.branchName}` : ""} · {egp(d.totalPiasters)} · محاولات {ar(d.attempts)}
+              </div>
+              <div className="flex gap-3 mt-4">
+                <button disabled={pending} onClick={() => run(() => deadLetterRetryAction(d.id))}
+                  className="h-[52px] px-6 rounded-[14px] bg-accent text-onaccent text-[17px] font-bold disabled:opacity-45">حاول تاني</button>
+                <button disabled={pending} onClick={() => run(() => deadLetterDiscardAction(d.id))}
+                  className="h-[52px] px-6 rounded-[14px] bg-panel text-accent text-[17px] font-bold disabled:opacity-45">استبعدها</button>
+              </div>
+            </div>
+          ))}
+          </>)}
+
           <h3 className="text-[22px] font-bold leading-snug pt-3">آخر أحداث التدقيق</h3>
           {data.audit.slice(0, 10).map((a) => (
             <div key={a.seq} className="flex items-center gap-5 rounded-[18px] bg-panel2 px-6 py-5 shrink-0">
               <div className="flex-1 min-w-0">
                 <div className="text-[19px] font-semibold leading-snug">{a.summary}</div>
-                <div className="text-[17px] text-grey mt-2">{new Date(a.createdAt).toLocaleDateString("ar-EG")}</div>
+                <div className="text-[17px] text-grey mt-2">{new Date(a.createdAt).toLocaleDateString(locale === "en" ? "en-GB" : "ar-EG")}</div>
               </div>
               <div className="text-[19px] font-bold text-grey whitespace-nowrap shrink-0">#{ar(a.seq)}</div>
             </div>
@@ -274,6 +302,8 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
           </p>
         </div>
       </Panel>
+    </div>
+    <div className="mt-5 pb-2"><Catalog data={data} notify={notify} /></div>
     </div>
   );
 }

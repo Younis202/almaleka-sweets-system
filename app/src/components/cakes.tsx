@@ -5,8 +5,8 @@
 import { useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum } from "@/lib/format";
-import { Panel } from "./shared";
-import { cakeAdvanceAction, cakeCollectAction, cakeCreateAction } from "@/app/actions";
+import { Panel, PinGate } from "./shared";
+import { cakeAdvanceAction, cakeCancelAction, cakeCollectAction, cakeCreateAction } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
 import { cakeMoney } from "@/lib/domain/core";
 
@@ -17,9 +17,9 @@ const STATUS: Record<string, { label: string; action?: string }> = {
   DELIVERED: { label: "اتسلّم" },
   CANCELLED: { label: "اتلغى" },
 };
-const FILTERS = ["الكل", "NEW", "PREP", "READY", "LATE", "DELIVERED"] as const;
+const FILTERS = ["الكل", "NEW", "PREP", "READY", "LATE", "DELIVERED", "CANCELLED"] as const;
 const FILTER_LABEL: Record<string, string> = {
-  "الكل": "الكل", NEW: "جديد", PREP: "بيتحضّر", READY: "جاهز", LATE: "متأخر", DELIVERED: "اتسلّم",
+  "الكل": "الكل", NEW: "جديد", PREP: "بيتحضّر", READY: "جاهز", LATE: "متأخر", DELIVERED: "اتسلّم", CANCELLED: "اتلغى",
 };
 
 const pickupLabel = (iso: string) => {
@@ -46,15 +46,22 @@ export default function Cakes({ data, branchId, notify }: {
   data: Snapshot; branchId: string; notify: Notify;
 }) {
   const shops = data.branches.filter((b) => b.kind === "SHOP");
+  const isFactory = data.user.role === "FACTORY"; // تحضير بس: لا إنشاء ولا قبض ولا فلوس زبون
+  const isCashier = data.user.role === "CASHIER";
+  const myBranch = data.branches.find((b) => b.id === data.user.branchId);
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>("الكل");
   const [form, setForm] = useState({
     customerName: "", customerPhone: "", description: "", inscription: "",
-    branchId: branchId === "all" ? shops[0]?.id ?? "" : branchId,
+    branchId: isCashier && data.user.branchId ? data.user.branchId : branchId === "all" ? shops[0]?.id ?? "" : branchId,
     pickupAt: "", total: "", deposit: "",
   });
   const { pending, run } = useAction(notify);
+  const [cancelId, setCancelId] = useState<string | null>(null);
+  const [advanceId, setAdvanceId] = useState<string | null>(null);
+  const [refund, setRefund] = useState("");
+  const [cancelReason, setCancelReason] = useState("");
 
-  const scoped = branchId === "all" ? data.cakes : data.cakes.filter((c) => c.branchId === branchId);
+  const scoped = isCashier ? data.cakes : branchId === "all" ? data.cakes : data.cakes.filter((c) => c.branchId === branchId);
   const isOpen = (c: (typeof scoped)[number]) => c.status !== "DELIVERED" && c.status !== "CANCELLED";
   const shown = scoped
     .filter((c) => filter === "الكل" ? true : filter === "LATE" ? isLate(c) : c.status === filter)
@@ -67,7 +74,7 @@ export default function Cakes({ data, branchId, notify }: {
   const deposits = open.reduce((a, c) => a + cakeMoney(c).depositLiabilityPiasters, 0);
   const balance = open.reduce((a, c) => a + cakeMoney(c).balancePiasters, 0);
   const late = scoped.filter(isLate).length;
-  const branchName = branchId === "all" ? "كل الفروع" : data.branches.find((b) => b.id === branchId)?.name ?? "";
+  const branchName = isCashier ? (myBranch?.name ?? "") : branchId === "all" ? "كل الفروع" : data.branches.find((b) => b.id === branchId)?.name ?? "";
 
   const submit = () => run(
     () => cakeCreateAction({
@@ -81,7 +88,7 @@ export default function Cakes({ data, branchId, notify }: {
   );
 
   return (
-    <div className="flex-1 min-h-0 grid grid-cols-[1.55fr_1fr]">
+    <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-5">
       <Panel className="min-h-0">
         <div className="px-8 pt-7 pb-5 shrink-0">
           <h2 className="text-[28px] font-bold leading-snug">الطلبات حسب الحالة</h2>
@@ -104,27 +111,59 @@ export default function Cakes({ data, branchId, notify }: {
             const hero = o.id === heroId;
             const { balancePiasters } = cakeMoney(o);
             return (
-              <div key={o.id}
-                className={`flex items-center gap-5 rounded-[22px] px-7 py-6 shrink-0 ${hero ? "bg-accent text-onaccent shadow-[0_4px_16px_rgb(62_18_32/.28)]" : "bg-panel2"}`}>
+              <div key={o.id} className="shrink-0">
+              <div
+                className={`flex items-center gap-5 rounded-[22px] px-7 py-6 ${hero ? "bg-accent text-onaccent shadow-[0_4px_16px_rgb(62_18_32/.28)]" : "bg-panel2"}`}>
                 <div className="flex-1 min-w-0">
                   <div className="text-[23px] font-bold leading-snug">{o.customerName} · {o.description}</div>
                   <div className={`text-[17px] mt-2 leading-relaxed ${hero ? "text-onaccent/80" : lateRow ? "text-danger font-semibold" : "text-grey"}`}>
                     {lateRow ? "متأخر" : st.label} · التسليم {pickupLabel(o.pickupAt)} · {o.branchName}
-                    {balancePiasters > 0 ? ` · باقي ${egp(balancePiasters)} ج` : " · خالص"}
+                    {isFactory ? "" : balancePiasters > 0 ? ` · باقي ${egp(balancePiasters)} ج` : " · خالص"}
                   </div>
                   <div className={`text-[17px] mt-2 leading-relaxed ${hero ? "text-onaccent/70" : "text-grey"}`}>
-                    {o.inscription ? `«${o.inscription}» · ` : ""}{ar(o.code)} · {ar(o.customerPhone)} · إجمالي {egp(o.totalPiasters)} ج · عربون {egp(o.depositPiasters)} ج
+                    {o.inscription ? `«${o.inscription}» · ` : ""}{ar(o.code)}
+                    {isFactory ? "" : ` · ${ar(o.customerPhone)} · إجمالي ${egp(o.totalPiasters)} ج · عربون ${egp(o.depositPiasters)} ج`}
+                    {o.status === "CANCELLED" && !isFactory ? ` · اترد ${egp(o.refundPiasters)} ج${o.cancelReason ? ` · ${o.cancelReason}` : ""}` : ""}
                   </div>
                 </div>
-                {st.action ? (
+                {st.action && !(isFactory && o.status === "READY") ? (
+                  <span className="flex flex-col gap-2.5 shrink-0">
                   <button disabled={pending}
-                    onClick={() => run(() => o.status === "READY" ? cakeCollectAction(o.id) : cakeAdvanceAction(o.id))}
+                    onClick={() => o.status === "READY" ? run(() => cakeCollectAction(o.id)) : setAdvanceId(o.id)}
                     className={`h-[60px] px-7 rounded-[18px] text-[19px] font-bold whitespace-nowrap shrink-0 disabled:opacity-45 ${hero ? "bg-panel text-accent shadow-[0_2px_8px_rgb(62_18_32/.25)]" : "bg-panel text-accent hover:bg-pinksoft"}`}>
                     {st.action}
                   </button>
+                  {!isFactory && (
+                  <button disabled={pending}
+                    onClick={() => { setCancelId(cancelId === o.id ? null : o.id); setRefund(String(o.depositPiasters / 100)); setCancelReason(""); }}
+                    className={`min-h-[48px] px-6 rounded-[14px] text-[17px] font-bold ${hero ? "bg-white/15 text-onaccent hover:bg-white/25" : "bg-panel text-danger hover:bg-pinksoft"}`}>
+                    إلغاء الطلب</button>)}
+                  </span>
                 ) : (
-                  <div className="text-[20px] font-bold whitespace-nowrap shrink-0 text-grey">{st.label}</div>
+                  <div className={`text-[20px] font-bold shrink-0 text-end max-w-[180px] ${hero ? "text-onaccent/85" : "text-grey"}`}>
+                    {isFactory && o.status === "READY" ? "جاهز — التسليم من الفرع" : st.label}
+                  </div>
                 )}
+              </div>
+              {cancelId === o.id && !isFactory && (
+                <div className="mt-3 rounded-[22px] bg-pinksoft px-7 py-6">
+                  <div className="text-[20px] font-bold">إلغاء {ar(o.code)} — العربون {egp(o.depositPiasters)} ج</div>
+                  <p className="mt-2 text-[17px] text-grey leading-relaxed">اللي هيترد بيطلع من الدرج وبيتسجل قيد وتدقيق. الباقي المحتجَز بيبقى إيراد.</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-[220px_1fr_auto] gap-4 mt-4 items-end">
+                    <BigField label="هيترد للزبون (ج)">
+                      <input value={refund} onChange={(e) => setRefund(e.target.value)} inputMode="numeric" className={`${bigInput} !bg-panel text-[24px] font-bold`} />
+                    </BigField>
+                    <BigField label="سبب الإلغاء (إلزامي)">
+                      <input value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="الزبون غيّر رأيه…" className={`${bigInput} !bg-panel`} />
+                    </BigField>
+                    <button disabled={pending || !cancelReason.trim()}
+                      onClick={() => run(() => cakeCancelAction(o.id, { refundPiasters: Math.round(parseNum(refund) * 100), reason: cancelReason }),
+                        () => { setCancelId(null); setCancelReason(""); })}
+                      className="h-[64px] px-8 rounded-[18px] bg-accent text-onaccent text-[19px] font-bold shadow-[0_3px_0_rgb(62_18_32)] disabled:opacity-45 whitespace-nowrap">
+                      أكّد الإلغاء والرد</button>
+                  </div>
+                </div>
+              )}
               </div>
             );
           })}
@@ -135,12 +174,16 @@ export default function Cakes({ data, branchId, notify }: {
           )}
         </div>
 
-        <div className="shrink-0 grid grid-cols-3 px-8 py-6">
-          {[
+        <div className="shrink-0 grid grid-cols-1 sm:grid-cols-3 gap-4 px-8 py-6">
+          {(isFactory ? [
+            { label: "طلبات مفتوحة", value: ar(open.length), sub: late ? `منهم ${ar(late)} متأخر` : "مفيش متأخر" },
+            { label: "لسه للتحضير", value: ar(open.filter((o) => o.status === "NEW" || o.status === "PREP").length), sub: "جديد وبيتحضّر" },
+            { label: "جاهز للاستلام", value: ar(open.filter((o) => o.status === "READY").length), sub: "التسليم من الفرع" },
+          ] : [
             { label: "طلبات مفتوحة", value: ar(open.length), sub: late ? `منهم ${ar(late)} متأخر` : "مفيش متأخر" },
             { label: "عربون معانا (التزام)", value: `${egp(deposits)} ج`, sub: "مش مبيعات لسه" },
             { label: "باقي عند التسليم", value: `${egp(balance)} ج`, sub: "بيتقبض مع التسليم" },
-          ].map((t) => (
+          ]).map((t) => (
             <div key={t.label} className="bg-panel2 rounded-[22px] px-7 py-6 min-w-0">
               <div className="text-[17px] text-grey">{t.label}</div>
               <div className="text-[38px] font-bold leading-tight mt-3 whitespace-nowrap">{t.value}</div>
@@ -150,6 +193,36 @@ export default function Cakes({ data, branchId, notify }: {
         </div>
       </Panel>
 
+      {isFactory ? (
+      <Panel className="min-h-0">
+        <div className="px-8 pt-7 pb-5 shrink-0">
+          <h2 className="text-[28px] font-bold leading-snug">طابور التحضير</h2>
+          <div className="text-[17px] text-grey mt-2">الأقرب للتسليم الأول — التسليم وقبض الباقي من الفرع</div>
+        </div>
+        <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 pb-7 flex flex-col gap-4">
+          {open.filter((o) => o.status === "NEW" || o.status === "PREP")
+            .sort((a, b) => new Date(a.pickupAt).getTime() - new Date(b.pickupAt).getTime())
+            .map((o, i) => (
+            <div key={o.id} className={`rounded-[22px] px-7 py-6 shrink-0 ${i === 0 ? "bg-accent text-onaccent shadow-[0_4px_16px_rgb(62_18_32/.28)]" : "bg-panel2"}`}>
+              <div className="text-[22px] font-bold leading-snug">{o.description}</div>
+              <div className={`text-[17px] mt-2 leading-relaxed ${i === 0 ? "text-onaccent/80" : "text-grey"}`}>
+                {o.status === "NEW" ? "جديد لسه ما بدأش" : "بيتحضّر"} · التسليم {pickupLabel(o.pickupAt)} · {o.branchName}
+              </div>
+              {o.inscription && (
+                <div className={`text-[17px] mt-2 leading-relaxed ${i === 0 ? "text-onaccent/70" : "text-grey"}`}>
+                  الكتابة بالحرف: «{o.inscription}»
+                </div>
+              )}
+            </div>
+          ))}
+          {open.filter((o) => o.status === "NEW" || o.status === "PREP").length === 0 && (
+            <div className="rounded-[22px] bg-panel2 px-7 py-8 text-[18px] text-grey">
+              الطابور فاضي — مفيش تورت مستنية تحضير دلوقتي.
+            </div>
+          )}
+        </div>
+      </Panel>
+      ) : (
       <Panel className="min-h-0">
         <div className="px-8 pt-7 pb-5 shrink-0">
           <h2 className="text-[28px] font-bold leading-snug">طلب تورتة جديد</h2>
@@ -168,17 +241,17 @@ export default function Cakes({ data, branchId, notify }: {
           <BigField label="الكتابة عليها بالحرف">
             <input value={form.inscription} onChange={(e) => setForm({ ...form, inscription: e.target.value })} className={bigInput} placeholder="كل سنة وانت طيب" />
           </BigField>
-          <div className="grid grid-cols-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <BigField label="فرع الاستلام">
-              <select value={form.branchId} onChange={(e) => setForm({ ...form, branchId: e.target.value })} className={`${bigInput} cursor-pointer`}>
-                {shops.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              <select value={form.branchId} onChange={(e) => setForm({ ...form, branchId: e.target.value })} disabled={isCashier} className={`${bigInput} cursor-pointer`}>
+                {(isCashier && myBranch ? [myBranch] : shops).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </select>
             </BigField>
             <BigField label="ميعاد الاستلام">
               <input type="datetime-local" value={form.pickupAt} onChange={(e) => setForm({ ...form, pickupAt: e.target.value })} className={bigInput} />
             </BigField>
           </div>
-          <div className="grid grid-cols-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <BigField label="الإجمالي (ج)">
               <input value={form.total} onChange={(e) => setForm({ ...form, total: e.target.value })} inputMode="numeric" className={`${bigInput} text-[26px] font-bold`} placeholder="٠" />
             </BigField>
@@ -192,6 +265,10 @@ export default function Cakes({ data, branchId, notify }: {
           </button>
         </div>
       </Panel>
+      )}
+  {advanceId && <PinGate title="تقديم طلب التورتة خطوة" action="cake-advance"
+      onClose={() => setAdvanceId(null)}
+      onToken={(tok) => { const id = advanceId; setAdvanceId(null); run(() => cakeAdvanceAction(id, tok)); }} />}
     </div>
   );
 }

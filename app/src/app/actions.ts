@@ -9,7 +9,7 @@ import {
 } from "@/lib/infra/auth";
 import * as svc from "@/lib/infra/services";
 import { writeAudit } from "@/lib/infra/audit";
-import { assertCan, ROLES } from "@/lib/domain/core";
+import { assertCan, canManageUser, ROLES } from "@/lib/domain/core";
 
 export type ActionResult = { ok: true; message?: string; token?: string } | { ok: false; error: string };
 const fail = (e: unknown): ActionResult => ({ ok: false, error: e instanceof Error ? e.message : "حصل خطأ" });
@@ -95,7 +95,7 @@ export async function verifyPinAction(pin: string, action = "voice"): Promise<Ac
   if (!user) return { ok: false, error: "لازم تسجل دخول الأول" };
   if (pinGateBlocked(user)) return { ok: false, error: "غيّر الرقم المؤقت الأول" };
   // قائمة بيضاء: الرقم الشخصي ما يصنعش موافقة خصم مدير أبدًا.
-  if (!["voice", "production", "transfer-approve", "cake-advance"].includes(action))
+  if (!["voice", "production", "transfer-approve", "cake-advance", "transfer-receive", "waste-record", "cake-deliver"].includes(action))
     return { ok: false, error: "عملية تأكيد مش معروفة" };
   const key = `pin:${user.id}`;
   if (await loginRateLimited(key)) return { ok: false, error: "محاولات كتير غلط — استنى ١٠ دقايق" };
@@ -112,18 +112,22 @@ async function requireStepUp(userId: string, action: string, token?: string) {
 }
 /* ---------------- العمليات ---------------- */
 export async function productionAction(input: { recipeId: string; branchId: string; batchCount: number; actualQtyMilli: number; wasteReason?: string; stepUpToken?: string }) {
-  return run(async (a) => { if (input.stepUpToken !== undefined) await requireStepUp(a.id, "production", input.stepUpToken);
+  return run(async (a) => { await requireStepUp(a.id, "production", input.stepUpToken);
     const b = await svc.createProductionBatch(db, a, input); return `اتسجلت ${b.code}`; });
 }
 export async function transferCreateAction(input: { fromBranchId: string; toBranchId: string; note?: string; lines: { productId: string; qtyMilli: number }[] }) {
   return run(async (a) => { const t = await svc.createTransfer(db, a, input); return `اتعمل ${t.code} ومستني اعتماد`; });
 }
 export async function transferApproveAction(id: string, stepUpToken?: string) {
-  return run(async (a) => { if (stepUpToken !== undefined) await requireStepUp(a.id, "transfer-approve", stepUpToken);
+  return run(async (a) => { await requireStepUp(a.id, "transfer-approve", stepUpToken);
     await svc.approveTransfer(db, a, id); return "اتعتمد واتحرّك"; });
 }
-export async function transferReceiveAction(id: string, received?: { lineId: string; receivedQtyMilli: number }[]) {
-  return run(async (a) => { const t = await svc.receiveTransfer(db, a, id, received); return t.status === "RECEIVED_DIFF" ? "اتستلم بفرق" : "اتستلم مطابق"; });
+export async function transferResolveDiffAction(id: string) {
+  return run(async (a) => { await svc.resolveTransferDiff(db, a, id); return "الفرق اتقبل والتحويل اتقفل"; });
+}
+export async function transferReceiveAction(id: string, received?: { lineId: string; receivedQtyMilli: number }[], stepUpToken?: string) {
+  return run(async (a) => { if (stepUpToken !== undefined) await requireStepUp(a.id, "transfer-receive", stepUpToken);
+    const t = await svc.receiveTransfer(db, a, id, received); return t.status === "RECEIVED_DIFF" ? "اتستلم بفرق" : "اتستلم مطابق"; });
 }
 export async function cakeCreateAction(input: {
   customerName: string; customerPhone: string; description: string; inscription?: string;
@@ -135,11 +139,12 @@ export async function cakeCreateAction(input: {
   });
 }
 export async function cakeAdvanceAction(id: string, stepUpToken?: string) {
-  return run(async (a) => { if (stepUpToken !== undefined) await requireStepUp(a.id, "cake-advance", stepUpToken);
+  return run(async (a) => { await requireStepUp(a.id, "cake-advance", stepUpToken);
     await svc.advanceCakeOrder(db, a, id); return "اتقدّم الطلب"; });
 }
-export async function cakeCollectAction(id: string) {
-  return run(async (a) => { await svc.collectCakeBalance(db, a, id); return "اتسلّم واتقبض الباقي"; });
+export async function cakeCollectAction(id: string, stepUpToken?: string) {
+  return run(async (a) => { if (stepUpToken !== undefined) await requireStepUp(a.id, "cake-deliver", stepUpToken);
+    await svc.collectCakeBalance(db, a, id); return "اتسلّم واتقبض الباقي"; });
 }
 export async function shiftOpenAction(input: { branchId: string; openingCashPiasters: number }) {
   return run(async (a) => { await svc.openShift(db, a, input); return "الوردية اتفتحت"; });
@@ -150,8 +155,9 @@ export async function shiftCloseAction(input: { shiftId: string; countedCashPias
     return `اتقفلت — الفرق ${((s.variancePiasters ?? 0) / 100).toFixed(0)} جنيه`;
   });
 }
-export async function wasteAction(input: { branchId: string; productId: string; qtyMilli: number; reason: string }) {
-  return run(async (a) => { await svc.wasteInventory(db, a, input); return "اتسجل الهالك"; });
+export async function wasteAction(input: { branchId: string; productId: string; qtyMilli: number; reason: string; stepUpToken?: string }) {
+  return run(async (a) => { if (input.stepUpToken !== undefined) await requireStepUp(a.id, "waste-record", input.stepUpToken);
+    await svc.wasteInventory(db, a, input); return "اتسجل الهالك"; });
 }
 export async function adjustAction(input: { branchId: string; productId: string; deltaQtyMilli: number; reason: string }) {
   return run(async (a) => { await svc.adjustInventory(db, a, input); return "اتعملت التسوية"; });
@@ -172,10 +178,12 @@ export async function settingAction(key: string, value: string) {
     if (typeof value !== "string" || value.length > 64) throw new Error("قيمة الإعداد طويلة");
     if (key === "eta.cert" && !["0", "1"].includes(value)) throw new Error("قيمة الشهادة غلط");
     if (key === "wasteLimitBps" && !/^\d{1,5}$/.test(value)) throw new Error("حد الهالك غلط");
+    if (key === "eta.taxId" && value && !/^\d{9}$/.test(value)) throw new Error("رقم التسجيل الضريبي ٩ أرقام");
+    if ((key === "eta.branchCode" || key === "eta.activityCode") && value && !/^\d{1,10}$/.test(value)) throw new Error("الكود أرقام بس");
     await db.$transaction(async (tx) => {
       await tx.setting.upsert({ where: { key }, create: { key, value }, update: { value } });
       // ما نكتبش قيمة الإعداد في التدقيق (بيانات ضريبية) — المفتاح بس
-      await writeAudit(tx as never, { actorId: a.id, action: "settings.update", entity: "Setting", entityId: key, summary: `اتحدّث إعداد ${key}` });
+      await writeAudit(tx as never, { actorId: a.id, action: "settings.update", entity: "Setting", entityId: key, summary: `اتحدّث ${{ wasteLimitBps: "حد الهالك", "eta.taxId": "رقم التسجيل الضريبي", "eta.branchCode": "كود فرع الفاتورة الإلكترونية", "eta.activityCode": "كود نشاط الفاتورة الإلكترونية", "eta.cert": "حالة الشهادة الرقمية" }[key] ?? "إعداد"}` });
     });
     return "اتحفظ الإعداد";
   });
@@ -184,7 +192,7 @@ export async function userCreateAction(input: { name: string; role: string; bran
   return run(async (a) => {
     assertCan(a.role, "users.manage");
     if (!(ROLES as string[]).includes(input.role)) throw new Error("الدور مش معروف");
-    if (input.role === "OWNER" && a.role !== "OWNER") throw new Error("إنشاء مالك من صلاحية المالك بس");
+    if (!canManageUser(a.role, input.role)) throw new Error("المدير يعمل كاشير ومصنع بس — المالك والمديرين من المالك");
     if (!input.name?.trim() || input.name.length > 80) throw new Error("الاسم مش سليم");
     if ((input.role === "CASHIER" || input.role === "FACTORY") && !input.branchId) throw new Error("الكاشير والمصنع لازم يتربطوا بفرع");
     if (weakPin(input.pin, input.role)) throw new Error(input.role === "OWNER" || input.role === "ADMIN" ? "رقم المالك والمدير ٦ أرقام على الأقل" : "الرقم المؤقت ضعيف — اختار رقم مش متسلسل ولا مكرر");
@@ -207,7 +215,7 @@ export async function userToggleAction(id: string, active: boolean) {
     if (id === a.id && !active) throw new Error("ما تقدرش توقف نفسك");
     const target = await db.user.findUnique({ where: { id } });
     if (!target) throw new Error("المستخدم مش موجود");
-    if (target.role === "OWNER" && a.role !== "OWNER") throw new Error("المالك ما يتوقفش غير من مالك");
+    if (!canManageUser(a.role, target.role)) throw new Error("المدير يوقف الكاشير والمصنع بس");
     if (!active && target.role === "OWNER" && (await db.user.count({ where: { role: "OWNER", active: true } })) <= 1) throw new Error("ده آخر مالك نشط");
     await db.$transaction(async (tx) => {
       const u = await tx.user.update({ where: { id }, data: { active } });
@@ -223,7 +231,7 @@ export async function userResetPinAction(id: string, pin: string) {
     const target = await db.user.findUnique({ where: { id } });
     if (target && weakPin(pin, target.role)) throw new Error(target.role === "OWNER" || target.role === "ADMIN" ? "رقم المالك والمدير ٦ أرقام على الأقل" : "الرقم المؤقت ضعيف");
     if (!target) throw new Error("المستخدم مش موجود");
-    if (target.role === "OWNER" && a.role !== "OWNER") throw new Error("رقم المالك ما يتصفرش غير من مالك");
+    if (!canManageUser(a.role, target.role)) throw new Error("المدير يصفّر رقم الكاشير والمصنع بس");
     const others = await db.user.findMany({ where: { id: { not: id } }, select: { pinHash: true } });
     if (others.some((o) => verifyPin(pin, o.pinHash))) throw new Error("الرقم ده مستخدم — اختار غيره");
     await db.$transaction(async (tx) => {
@@ -240,7 +248,7 @@ export async function productPriceAction(id: string, pricePiasters: number) {
     if (!Number.isInteger(pricePiasters) || pricePiasters <= 0) throw new Error("السعر لازم يكون أكبر من صفر");
     await db.$transaction(async (tx) => {
       const p = await tx.product.update({ where: { id }, data: { pricePiasters } });
-      await writeAudit(tx as never, { actorId: a.id, action: "product.price", entity: "Product", entityId: id, summary: `سعر ${p.name} بقى ${pricePiasters} قرش` });
+      await writeAudit(tx as never, { actorId: a.id, action: "product.price", entity: "Product", entityId: id, summary: `سعر ${p.name} بقى ${pricePiasters / 100} ج` });
     });
     return "اتحدّث السعر";
   });
@@ -251,7 +259,7 @@ export async function branchTargetAction(id: string, targetPiasters: number) {
     if (!Number.isInteger(targetPiasters) || targetPiasters < 0) throw new Error("الهدف مش سليم");
     await db.$transaction(async (tx) => {
       const b = await tx.branch.update({ where: { id }, data: { dailyTargetPiasters: targetPiasters } });
-      await writeAudit(tx as never, { actorId: a.id, action: "branch.target", entity: "Branch", entityId: id, summary: `هدف ${b.name} اليومي بقى ${targetPiasters} قرش` });
+      await writeAudit(tx as never, { actorId: a.id, action: "branch.target", entity: "Branch", entityId: id, summary: `هدف ${b.name} اليومي بقى ${targetPiasters / 100} ج` });
     });
     return "اتحدّث الهدف";
   });
@@ -293,6 +301,7 @@ export async function verifyManagerPinAction(pin: string): Promise<ActionResult>
   const key = `mgrpin:${user.id}`;
   if (await loginRateLimited(key)) return { ok: false, error: "محاولات كتير غلط — استنى ١٠ دقايق" };
   const managers = await db.user.findMany({ where: { active: true, mustChangePin: false, role: { in: ["OWNER", "ADMIN"] } } });
+  if (!managers.length) return { ok: false, error: "المدير لسه ما بدّلش رقمه المؤقت — ما ينفعش يعتمد خصم لحد ما يبدّله" };
   const ok = typeof pin === "string" && pin.length <= 8 && managers.some((m) => verifyPin(pin, m.pinHash));
   if (!ok) { await recordLoginFailure(key); return { ok: false, error: "رقم المدير غلط" }; }
   await clearLoginFailures(key);
@@ -325,7 +334,11 @@ export async function messageCreateAction(input: { kind: string; priority: strin
     const body = String(input.body ?? "").trim().slice(0, 1000);
     if (title.length < 3 || body.length < 3) throw new Error("اكتب عنوان ورسالة واضحين");
     const branchId = input.branchId || null;
-    if (branchId && a.role !== "OWNER" && a.role !== "ADMIN" && branchId !== a.branchId) throw new Error("تقدر تبعت لفرعك بس");
+    // الكاشير يبعت لفرعه وللمصنع (نقص/جودة/تورتة)، والمصنع يبعت للفروع — فرع تاني لأ.
+    if (branchId && a.role !== "OWNER" && a.role !== "ADMIN" && a.role !== "FACTORY" && branchId !== a.branchId) {
+      const target = await db.branch.findUnique({ where: { id: branchId } });
+      if (target?.kind !== "FACTORY") throw new Error("تقدر تبعت لفرعك أو للمصنع بس");
+    }
     const priority = input.priority === "URGENT" ? "URGENT" : "NORMAL";
     if (priority === "URGENT" && !branchId && !input.assigneeId) throw new Error("العاجل لازم يروح لفرع أو شخص بعينه — مش للكل");
     if (input.assigneeId && !(await db.user.findFirst({ where: { id: input.assigneeId, active: true } }))) throw new Error("المسؤول مش موجود");
@@ -360,4 +373,32 @@ export async function messageDoneAction(id: string) {
     });
     return "اتقفلت";
   });
+}
+
+/* ---------------- إلغاء تورتة / موردين / كتالوج ---------------- */
+export async function cakeCancelAction(id: string, input: { refundPiasters: number; reason: string }) {
+  return run(async (a) => { await svc.cancelCakeOrder(db, a, id, input); return "اتلغى الطلب واتسجل الرد"; });
+}
+export async function supplierPayAction(input: { supplierId: string; amountPiasters: number; method: string; note?: string }) {
+  return run(async (a) => { await svc.paySupplier(db, a, input); return "اتسجل دفع المورد"; });
+}
+export async function productCreateAction(input: { name: string; category: string; sellBy: string; pricePiasters: number; shelfLifeDays: number; minStockQtyMilli: number }) {
+  return run(async (a) => { const p = await svc.createProduct(db, a, input); return `اتعمل صنف ${p.name}`; });
+}
+export async function supplierCreateAction(input: { name: string; phone?: string }) {
+  return run(async (a) => { const s = await svc.createSupplier(db, a, input); return `اتعمل مورد ${s.name}`; });
+}
+export async function branchCreateAction(input: { name: string; dailyTargetPiasters: number }) {
+  return run(async (a) => { const b = await svc.createBranch(db, a, input); return `اتعمل فرع ${b.name}`; });
+}
+export async function recipeCreateAction(input: { productId: string; batchLabel: string; yieldQtyMilli: number; labourPiasters: number; packagingPiasters: number; overheadPiasters: number; expectedWasteBps: number; lines: { ingredientId: string; qtyMilli: number }[] }) {
+  return run(async (a) => { await svc.createRecipe(db, a, input); return "اتعملت الوصفة"; });
+}
+
+/* ---------------- فواتير أوفلاين مرفوضة (dead-letter) ---------------- */
+export async function deadLetterRetryAction(id: string) {
+  return run(async (a) => { const r = await svc.retryDeadLetter(db, a, id); return `اتسجلت الفاتورة ${r.sale.code}`; });
+}
+export async function deadLetterDiscardAction(id: string) {
+  return run(async (a) => { await svc.discardDeadLetter(db, a, id); return "اتستبعدت بعد المراجعة"; });
 }

@@ -5,8 +5,10 @@ import { useRouter } from "next/navigation";
 import { Crown } from "lucide-react";
 import { loginAction } from "@/app/actions";
 import { ar } from "@/lib/format";
+import { LanguageToggle, useI18n } from "@/lib/i18n";
 
-export default function LoginForm({ demo }: { demo: boolean }) {
+export default function LoginForm({ demo, needsBootstrap }: { demo: boolean; needsBootstrap?: boolean }) {
+  useI18n();
   const router = useRouter();
   const [code, setCode] = useState("");
   const [pin, setPin] = useState("");
@@ -32,17 +34,18 @@ export default function LoginForm({ demo }: { demo: boolean }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
-  const keyCls = "h-[96px] bg-panel rounded-[22px] text-[34px] font-bold shadow-[0_2px_10px_rgb(60_30_35/.07)] hover:bg-pinksoft disabled:opacity-40";
+  const keyCls = "h-[clamp(64px,9vh,96px)] bg-panel rounded-[22px] text-[34px] font-bold shadow-[0_2px_10px_rgb(60_30_35/.07)] hover:bg-pinksoft disabled:opacity-40";
   return (
-    <div className="h-screen overflow-hidden grid grid-cols-2 bg-porcelain text-ink">
+    <div className="relative h-screen overflow-hidden grid grid-cols-1 lg:grid-cols-2 bg-porcelain overflow-y-auto lg:overflow-hidden text-ink">
+      <LanguageToggle className="absolute bottom-6 end-6 z-20" />
       {/* النصف المارون */}
-      <section className="bg-brand text-white px-16 py-12 flex flex-col">
+      <section className="bg-brand text-white px-6 sm:px-10 2xl:px-16 py-8 2xl:py-12 flex flex-col">
         <div className="flex items-center justify-between">
           <span className="inline-flex items-center gap-3 text-[21px] font-semibold"><Crown size={28}/> حلواني الملكة</span>
           {demo && <span className="text-[19px] text-white/85">بيانات تجريبية للعرض</span>}
         </div>
         <div className="my-auto">
-          <p className="text-[84px] font-bold leading-[1.25]">المصنع والفروع<br/>والكاشير<br/>في سيستم واحد</p>
+          <p className="text-[clamp(42px,4.6vw,84px)] font-bold leading-[1.25]">المصنع والفروع<br/>والكاشير<br/>في سيستم واحد</p>
           <p className="mt-9 text-[24px] text-white/85 leading-relaxed">
             كل حركة بتأثر في الكل، ومفيش تعديل ولا مسح — التصحيح بيتسجل.</p>
         </div>
@@ -51,8 +54,8 @@ export default function LoginForm({ demo }: { demo: boolean }) {
       </section>
 
       {/* النصف الأبيض: كود + رقم + كيباد */}
-      <section className="px-16 py-12 flex flex-col overflow-y-auto scroll-thin">
-        <h1 className="text-[48px] font-bold leading-tight">تسجيل الدخول</h1>
+      <section className="px-6 sm:px-10 2xl:px-16 py-8 2xl:py-12 flex flex-col overflow-y-auto scroll-thin">
+        <h1 className="text-[clamp(34px,2.8vw,48px)] font-bold leading-tight">تسجيل الدخول</h1>
         <label className="block mt-10">
           <span className="block text-[19px] font-semibold text-grey mb-3">كود الموظف</span>
           <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="username"
@@ -75,12 +78,14 @@ export default function LoginForm({ demo }: { demo: boolean }) {
             <button key={d} onClick={() => press(d)} disabled={pending} className={keyCls}>{ar(d)}</button>
           ))}
           <button onClick={() => setPin((p) => p.slice(0, -1))} disabled={pending}
-            className="h-[96px] bg-panel rounded-[22px] text-[28px] font-bold shadow-[0_2px_10px_rgb(60_30_35/.07)] hover:bg-pinksoft disabled:opacity-40">مسح</button>
+            className="h-[clamp(64px,9vh,96px)] bg-panel rounded-[22px] text-[28px] font-bold shadow-[0_2px_10px_rgb(60_30_35/.07)] hover:bg-pinksoft disabled:opacity-40">مسح</button>
           <button onClick={() => press("0")} disabled={pending} className={keyCls}>{ar(0)}</button>
           <button onClick={submit} disabled={pending || !code.trim() || pin.length < 4}
-            className="h-[96px] bg-accent text-onaccent rounded-[22px] shadow-[0_3px_0_rgb(62_18_32)] text-[30px] font-bold hover:bg-accentlight disabled:opacity-40">دخول</button>
+            className="h-[clamp(64px,9vh,96px)] bg-accent text-onaccent rounded-[22px] shadow-[0_3px_0_rgb(62_18_32)] text-[30px] font-bold hover:bg-accentlight disabled:opacity-40">دخول</button>
         </div>
-        <p className="mt-auto pt-8 text-[17px] text-grey leading-relaxed">
+        {needsBootstrap && <p role="status" className="mt-8 rounded-[18px] bg-panel2 px-6 py-5 text-[18px] leading-relaxed">
+          لسه مفيش مستخدمين — أول مالك بيتعمل مرة واحدة من الخادم بأمر الإعداد، وبعدها الدخول من هنا.</p>}
+        <p className="mt-auto pt-8 pb-16 text-[17px] text-grey leading-relaxed">
           الكود بيتحفظ على جهاز المحل بس، والغلط رسالته واحدة. الرقم المؤقت بيتغير أول دخول.</p>
       </section>
     </div>

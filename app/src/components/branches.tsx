@@ -4,8 +4,8 @@
 import { useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, pct, qtyLabel } from "@/lib/format";
-import { Panel } from "./shared";
-import { transferApproveAction, transferCreateAction, transferReceiveAction } from "@/app/actions";
+import { Panel, PinGate } from "./shared";
+import { transferApproveAction, transferCreateAction, transferReceiveAction, transferResolveDiffAction } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
 
 const STATUS: Record<string, { label: string; action?: string }> = {
@@ -21,15 +21,23 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
   const shops = data.branches.filter((b) => b.kind === "SHOP");
   const factory = data.branches.find((b) => b.kind === "FACTORY");
   const [formOpen, setFormOpen] = useState(false);
+  const [approveId, setApproveId] = useState<string | null>(null);
   const [from, setFrom] = useState(factory?.id ?? "");
-  const [to, setTo] = useState(shops[0]?.id ?? "");
+  const [to, setTo] = useState(data.user.role === "CASHIER" && data.user.branchId ? data.user.branchId : shops[0]?.id ?? "");
   const [productId, setProductId] = useState(data.products[0]?.id ?? "");
   const [qty, setQty] = useState("");
   const { pending, run } = useAction(notify);
 
+  const isFactory = data.user.role === "FACTORY";
+  const isCashier = data.user.role === "CASHIER";
+  const myBranch = data.branches.find((b) => b.id === data.user.branchId);
+  const privileged = data.user.role === "OWNER" || data.user.role === "ADMIN";
   const waiting = data.transfers.filter((t) => t.status === "IN_TRANSIT" || t.status === "PENDING").length;
   const transfers = [...data.transfers].sort((a, b) => (ORDER[a.status] ?? 9) - (ORDER[b.status] ?? 9));
-  const firstActionable = transfers.find((t) => STATUS[t.status]?.action)?.id;
+  const canAct = (t: (typeof transfers)[number]) =>
+    (t.status === "PENDING" && privileged) ||
+    (t.status === "IN_TRANSIT" && (privileged || t.toBranchId === data.user.branchId));
+  const firstActionable = transfers.find(canAct)?.id;
 
   const stockMap = new Map<string, (typeof data.inventory)[number] & { ratio: number }>();
   for (const i of data.inventory.filter((x) => !x.isIngredient)) {
@@ -42,13 +50,17 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
     .map((i) => ({ ...i, ratio: i.minStockQtyMilli ? i.qtyMilli / i.minStockQtyMilli : 9 }))
     .sort((a, b) => a.ratio - b.ratio)
     .slice(0, 12);
-  const belowMin = data.products.reduce((a, p) =>
-    a + shops.filter((b) => (p.stockByBranch[b.id] ?? 0) < p.minStockQtyMilli).length, 0);
+  const belowMin = isCashier && data.user.branchId
+    ? data.products.filter((p) => (p.stockByBranch[data.user.branchId!] ?? 0) < p.minStockQtyMilli).length
+    : data.products.reduce((a, p) =>
+      a + shops.filter((b) => (p.stockByBranch[b.id] ?? 0) < p.minStockQtyMilli).length, 0);
   const product = data.products.find((p) => p.id === productId);
 
   const requestTransfer = (branchId: string, pid: string | null) => {
     if (factory) setFrom(factory.id);
-    setTo(branchId);
+    // الكاشير يطلب لفرعه بس؛ ومخزون المصنع بيتحوّل لفرع، مش لنفسه
+    setTo(isCashier && data.user.branchId ? data.user.branchId
+      : branchId === factory?.id ? (shops[0]?.id ?? branchId) : branchId);
     if (pid) setProductId(pid);
     setFormOpen(true);
   };
@@ -59,12 +71,84 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
   return (
     <div className="flex-1 min-h-0 flex flex-col gap-5">
       {/* ===== بطاقة لكل فرع ===== */}
-      <div className="shrink-0 grid grid-cols-3 gap-5">
-        {shops.map((b) => {
+      <div className="shrink-0 grid grid-cols-1 sm:grid-cols-3 gap-5">
+        {isCashier && myBranch ? (<>
+          {(() => { const d = data.branchDay.find((x) => x.branchId === myBranch.id);
+            const sales = d?.salesPiasters ?? 0;
+            const pctOfTarget = myBranch.targetPiasters ? (sales / myBranch.targetPiasters) * 100 : 0;
+            const shift = data.shifts.find((x) => x.branchId === myBranch.id && x.status === "OPEN" && x.userId === data.user.id);
+            const arriving = data.transfers.filter((t) => t.toBranchId === myBranch.id && t.status === "IN_TRANSIT").length;
+            const openCakes = data.cakes.filter((c) => c.status !== "DELIVERED" && c.status !== "CANCELLED").length;
+            return (<>
+            <Panel className="px-8 py-7">
+              <h2 className="text-[28px] font-bold leading-snug">{myBranch.name} — فرعك</h2>
+              <div className="mt-4 text-[56px] font-bold leading-none">{egp(sales)} <span className="text-[22px] text-grey">ج</span></div>
+              <p className="mt-3 text-grey text-[17px] leading-relaxed">
+                مبيعات اليوم · {ar(d?.invoices ?? 0)} فاتورة · هالك {pct(d?.wastePct ?? 0, 1)}
+              </p>
+              <div className="flex items-baseline justify-between gap-4 mt-6">
+                <span className="text-[18px] font-semibold">من الهدف</span>
+                <b className="text-[18px]">{pct(pctOfTarget)}</b>
+              </div>
+              <span className="mt-3 block h-[14px] rounded-full bg-panel2 overflow-hidden">
+                <i className="block h-full rounded-full bg-accent" style={{ width: `${Math.min(100, Math.max(0, pctOfTarget))}%` }} />
+              </span>
+              <p className="mt-2.5 text-grey text-[16px] leading-relaxed">هدف اليوم {egp(myBranch.targetPiasters)} ج</p>
+            </Panel>
+            <Panel className="px-8 py-7">
+              <h2 className="text-[28px] font-bold leading-snug">في الطريق لفرعك</h2>
+              <div className="mt-4 flex items-baseline gap-4"><span className="text-[56px] font-bold leading-none">{arriving ? ar(arriving) : "صفر"}</span><span className="text-[22px] text-grey font-semibold">تحويل</span></div>
+              <p className="mt-3 text-grey text-[17px] leading-relaxed">
+                {arriving ? "اتعتمد واتحرّك — أكّد الاستلام لما يوصل" : "مفيش تحويلات في الطريق دلوقتي"}
+              </p>
+              <p className="mt-6 text-grey text-[17px] leading-relaxed">طلبك بيروح للمدير يعتمده، وبعدين البضاعة بتتحرك من المصنع.</p>
+            </Panel>
+            <Panel className="px-8 py-7">
+              <h2 className="text-[28px] font-bold leading-snug">محتاج متابعة في فرعك</h2>
+              <div className="mt-4 flex items-baseline gap-4"><span className="text-[56px] font-bold leading-none">{belowMin ? ar(belowMin) : "صفر"}</span><span className="text-[22px] text-grey font-semibold">صنف تحت الحد</span></div>
+              <p className="mt-3 text-grey text-[17px] leading-relaxed">
+                {ar(openCakes)} طلب تورتة مفتوح · {shift ? "ورديتك مفتوحة" : "مفيش وردية مفتوحة باسمك"}
+              </p>
+              <p className="mt-6 text-grey text-[17px] leading-relaxed">اللي تحت الحد اطلب له تحويل من المصنع قبل ما يخلص.</p>
+            </Panel>
+            </>); })()}
+        </>) : shops.map((b) => {
           const d = data.branchDay.find((x) => x.branchId === b.id);
           const sales = d?.salesPiasters ?? 0;
           const p = b.targetPiasters ? (sales / b.targetPiasters) * 100 : 0;
           const shift = data.shifts.find((s) => s.branchId === b.id && s.status === "OPEN");
+          if (isFactory) {
+            const below = data.products.filter((prod) => (prod.stockByBranch[b.id] ?? 0) < prod.minStockQtyMilli).length;
+            const openCakes = data.cakes.filter((c) => c.branchId === b.id && c.status !== "DELIVERED" && c.status !== "CANCELLED").length;
+            const arriving = data.transfers.filter((t) => t.toBranchId === b.id && t.status === "IN_TRANSIT").length;
+            return (
+            <Panel key={b.id} className="px-8 py-7">
+              <h2 className="text-[28px] font-bold leading-snug">{b.name}</h2>
+              <div className="mt-4 flex items-baseline gap-4"><span className="text-[56px] font-bold leading-none">{ar(below)}</span><span className="text-[22px] text-grey font-semibold">صنف تحت الحد</span></div>
+              <p className="mt-3 text-grey text-[17px] leading-relaxed">
+                هالك الفرع {pct(d?.wastePct ?? 0, 1)} · {ar(openCakes)} طلب تورتة مفتوح
+              </p>
+              <div className="flex items-baseline justify-between gap-4 mt-6">
+                <span className="text-[18px] font-semibold">حد الهالك</span>
+                <b className="text-[18px]">{pct(data.wasteLimitBps / 100)}</b>
+              </div>
+              <span className="mt-3 block h-[14px] rounded-full bg-panel2 overflow-hidden">
+                <i className={`block h-full rounded-full ${(d?.wastePct ?? 0) > data.wasteLimitBps / 100 ? "bg-danger" : "bg-accent"}`}
+                  style={{ width: `${Math.min(100, Math.max(0, ((d?.wastePct ?? 0) / Math.max(0.1, data.wasteLimitBps / 100)) * 100))}%` }} />
+              </span>
+              <p className="mt-2.5 text-grey text-[16px] leading-relaxed">{below ? "اللي تحت الحد محتاج تحويل من المصنع" : "مفيش صنف تحت الحد في الفرع ده دلوقتي"}</p>
+              <div className="mt-5 flex items-center justify-between gap-5 bg-panel2 rounded-[22px] px-7 py-5">
+                <div className="min-w-0">
+                  <div className="text-[21px] font-bold">في الطريق للفرع</div>
+                  <p className="mt-2 text-grey text-[16px] leading-relaxed">
+                    {arriving ? "تحويلات معتمدة لسه ما اتستلمتش" : "مفيش تحويلات في الطريق"}
+                  </p>
+                </div>
+                <b className="text-[30px] font-bold leading-none text-grey shrink-0 whitespace-nowrap">{ar(arriving)}</b>
+              </div>
+            </Panel>
+            );
+          }
           return (
             <Panel key={b.id} className="px-8 py-7">
               <h2 className="text-[28px] font-bold leading-snug">{b.name}</h2>
@@ -94,7 +178,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
         })}
       </div>
 
-      <div className="flex-1 min-h-0 grid grid-cols-2 gap-5">
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* ===== تحويلات مستنية: صفوف قرار ===== */}
         <Panel>
           <div className="flex items-center justify-between gap-4 px-8 pt-7 pb-4 shrink-0">
@@ -106,30 +190,30 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
             </div>
             <button onClick={() => setFormOpen((v) => !v)}
               className="h-[52px] px-6 shrink-0 rounded-[16px] bg-pinksoft text-accent text-[17px] font-bold hover:bg-accent hover:text-onaccent">
-              تحويل جديد
+              {isCashier ? "اطلب تحويل" : "تحويل جديد"}
             </button>
           </div>
 
           {formOpen && (
             <div className="shrink-0 mx-8 mb-5 bg-panel2 rounded-[24px] px-7 py-6">
-              <div className="text-[20px] font-bold pb-5">تحويل جديد</div>
+              <div className="text-[20px] font-bold pb-5">{isCashier ? "اطلب تحويل لفرعك" : "تحويل جديد"}</div>
               <div className="grid grid-cols-2 gap-4">
                 <label className="block min-w-0">
                   <span className={fieldLabel}>من</span>
-                  <select value={from} onChange={(e) => setFrom(e.target.value)} className={inputCls}>
-                    {data.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                  <select value={from} onChange={(e) => setFrom(e.target.value)} disabled={isFactory || isCashier} className={inputCls}>
+                    {((isFactory || isCashier) && factory ? [factory] : data.branches).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                   </select>
                 </label>
                 <label className="block min-w-0">
                   <span className={fieldLabel}>إلى</span>
-                  <select value={to} onChange={(e) => setTo(e.target.value)} className={inputCls}>
-                    {data.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                  <select value={to} onChange={(e) => setTo(e.target.value)} disabled={isCashier} className={inputCls}>
+                    {(isCashier && myBranch ? [myBranch] : isFactory ? shops : data.branches).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                   </select>
                 </label>
                 <label className="block min-w-0">
                   <span className={fieldLabel}>الصنف</span>
                   <select value={productId} onChange={(e) => setProductId(e.target.value)} className={inputCls}>
-                    {data.products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    {data.products.map((p) => <option key={p.id} value={p.id}>{p.name} — باقي عند المصدر {qtyLabel(p.stockByBranch[from] ?? 0, p.sellBy)}</option>)}
                   </select>
                 </label>
                 <label className="block min-w-0">
@@ -147,7 +231,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                     () => { setFormOpen(false); setQty(""); },
                   )}
                   className="flex-1 h-[60px] bg-accent text-onaccent text-[19px] font-bold rounded-[16px] shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight disabled:opacity-45 disabled:shadow-none">
-                  {pending ? "بيعمل…" : "إنشاء التحويل"}
+                  {pending ? "بيعمل…" : isCashier ? "ابعت الطلب للمدير" : "إنشاء التحويل"}
                 </button>
                 <button onClick={() => setFormOpen(false)}
                   className="h-[60px] px-7 rounded-[16px] bg-panel text-[17px] font-bold text-grey hover:text-ink">إلغاء</button>
@@ -163,7 +247,9 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
               </div>
             )}
             {transfers.map((t) => {
-              const st = STATUS[t.status] ?? STATUS.PENDING;
+              const base = STATUS[t.status] ?? STATUS.PENDING;
+              const st = t.status === "PENDING" && !privileged
+                ? { label: "مستني اعتماد المدير" } : base;
               const diffs = t.lines.filter((l) => l.receivedQtyMilli !== null && l.receivedQtyMilli !== l.qtyMilli);
               const primary = t.id === firstActionable;
               return (
@@ -183,18 +269,21 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                       {t.note ? ` · ${t.note}` : ""}
                     </p>
                   </div>
-                  {st.action ? (
+                  {st.action && canAct(t) ? (
                     <button disabled={pending}
-                      onClick={() => run(() => t.status === "PENDING" ? transferApproveAction(t.id) : transferReceiveAction(t.id))}
+                      onClick={() => t.status === "PENDING" ? setApproveId(t.id) : run(() => transferReceiveAction(t.id))}
                       className={`h-[56px] px-7 shrink-0 rounded-[16px] text-[18px] font-bold disabled:opacity-45 ${primary
                         ? "bg-accent text-onaccent shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight"
                         : "bg-pinksoft text-accent hover:bg-accent hover:text-onaccent"}`}>
                       {st.action}
                     </button>
-                  ) : t.status === "RECEIVED_DIFF" ? (
-                    <span className="h-[56px] px-6 shrink-0 rounded-[16px] bg-panel inline-flex items-center text-[17px] font-bold text-danger">راجع الفرق</span>
+                  ) : t.status === "RECEIVED_DIFF" && ["OWNER","ADMIN"].includes(data.user.role) ? (
+                    <button disabled={pending} onClick={() => run(() => transferResolveDiffAction(t.id))}
+                      className="h-[56px] px-7 shrink-0 rounded-[16px] text-[18px] font-bold disabled:opacity-45 bg-accent text-onaccent shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight">
+                      اقبل الفرق واقفل
+                    </button>
                   ) : (
-                    <span className="h-[56px] px-6 shrink-0 rounded-[16px] bg-panel inline-flex items-center text-[17px] font-bold text-grey">{st.label}</span>
+                    <span className="min-h-[56px] px-5 py-2 shrink-0 max-w-[46%] rounded-[16px] bg-panel inline-flex items-center justify-center text-center leading-tight text-[17px] font-bold text-grey">{st.label}</span>
                   )}
                 </div>
               );
@@ -241,7 +330,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                     className={`h-[56px] px-7 shrink-0 rounded-[16px] text-[18px] font-bold ${i === 0
                       ? "bg-accent text-onaccent shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight"
                       : "bg-pinksoft text-accent hover:bg-accent hover:text-onaccent"}`}>
-                    اطلب تحويل
+                    {s.branchId === factory?.id ? "حوّل لفرع" : "اطلب تحويل"}
                   </button>
                 </div>
               );
@@ -249,6 +338,9 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
           </div>
         </Panel>
       </div>
+  {approveId && <PinGate title="اعتماد التحويل وتحريك البضاعة" action="transfer-approve"
+      onClose={() => setApproveId(null)}
+      onToken={(tok) => { const id = approveId; setApproveId(null); run(() => transferApproveAction(id, tok)); }} />}
     </div>
   );
 }

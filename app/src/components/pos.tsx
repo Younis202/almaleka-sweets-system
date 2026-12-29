@@ -4,12 +4,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Minus, Trash2, Check, WifiOff, RefreshCw, Printer, PauseCircle } from "lucide-react";
 import type { Snapshot } from "@/lib/types";
-import { ar, egp, money, parseNum, qtyLabel, unitLabel } from "@/lib/format";
+import { ar, egp, parseNum, qtyLabel, unitLabel } from "@/lib/format";
 import { Panel } from "./shared";
 import { dequeueSales, enqueueSale, type QueuedSale } from "@/lib/domain/core";
 import type { Notify } from "./use-action";
 import { registerDeviceKeyAction, verifyManagerPinAction, saleReturnAction, holdInvoiceAction, recallInvoiceAction, cancelHeldAction } from "@/app/actions";
 import { escposReceipt } from "@/lib/domain/devices";
+import type { PosVoiceAction } from "./voice";
 
 /* مفتاح جهاز ECDSA: الخاص غير قابل للاستخراج وبيعيش في IndexedDB،
    العام بيتسجل على الخادم. كل فاتورة أوفلاين موقعة ومربوطة باللي قبلها. */
@@ -23,24 +24,25 @@ const idbGet = async (k: string) => { const db = await idb(); return new Promise
 const idbSet = async (k: string, v: unknown) => { const db = await idb();
   db.transaction("kv", "readwrite").objectStore("kv").put(v, k); };
 const b64 = (buf: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(buf)));
-async function deviceKey(): Promise<{ id: string; priv: CryptoKey }> {
-  let pair = await idbGet("keypair") as CryptoKeyPair | undefined;
-  let id = await idbGet("keyId") as string | undefined;
+// مفتاح وسلسلة لكل مستخدم لوحده — جهاز واحد بيتناوب عليه كاشيرين ما يخلطش طوابيرهم.
+async function deviceKey(userId: string): Promise<{ id: string; priv: CryptoKey }> {
+  let pair = await idbGet(`keypair:${userId}`) as CryptoKeyPair | undefined;
+  let id = await idbGet(`keyId:${userId}`) as string | undefined;
   if (!pair) {
     pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
-    await idbSet("keypair", pair);
+    await idbSet(`keypair:${userId}`, pair);
   }
   if (!id) {
     const jwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
     const r = await registerDeviceKeyAction(JSON.stringify(jwk));
     if (!r.ok || !r.token) throw new Error("تسجيل مفتاح الجهاز فشل");
-    id = r.token; await idbSet("keyId", id);
+    id = r.token; await idbSet(`keyId:${userId}`, id);
   }
   return { id, priv: pair.privateKey };
 }
-export async function signQueuedSale(sale: QueuedSale): Promise<QueuedSale> {
-  const { id, priv } = await deviceKey();
-  const prevHash = (await idbGet("lastHash") as string | undefined) ?? "GENESIS";
+export async function signQueuedSale(sale: QueuedSale, userId: string): Promise<QueuedSale> {
+  const { id, priv } = await deviceKey(userId);
+  const prevHash = (await idbGet(`lastHash:${userId}`) as string | undefined) ?? "GENESIS";
   const withPrev = { ...sale, deviceKeyId: id, prevHash };
   const lines = [...withPrev.lines].sort((a, b) => a.productId.localeCompare(b.productId))
     .map((l) => `${l.productId}:${l.qtyMilli}:${l.unitPricePiasters ?? ""}`).join(",");
@@ -52,7 +54,7 @@ export async function signQueuedSale(sale: QueuedSale): Promise<QueuedSale> {
   const signature = b64(sig);
   const hashBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical + "|" + signature));
   const queueHash = [...new Uint8Array(hashBuf)].map((b) => b.toString(16).padStart(2, "0")).join("");
-  await idbSet("lastHash", queueHash);
+  await idbSet(`lastHash:${userId}`, queueHash);
   return { ...withPrev, signature, queueHash };
 }
 
@@ -64,9 +66,10 @@ const saveQueue = (q: QueuedSale[]) => localStorage.setItem(QUEUE_KEY, JSON.stri
 const stepOf = (sellBy: string) => (sellBy === "WEIGHT" ? 250 : 1000);
 const startOf = (sellBy: string) => (sellBy === "WEIGHT" ? 500 : 1000);
 
-export default function Pos({ data, branchId, notify, refresh, voiceAdd }: {
+export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAction }: {
   data: Snapshot; branchId: string; notify: Notify; refresh: () => void;
   voiceAdd?: { productId: string; qtyMilli: number; nonce: number } | null;
+  voiceAction?: { action: PosVoiceAction; nonce: number } | null;
 }) {
   const branch = data.branches.find((b) => b.id === branchId)!;
   const cats = ["الكل", ...Array.from(new Set(data.products.map((p) => p.category)))];
@@ -89,8 +92,11 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd }: {
   const [retReason, setRetReason] = useState("الزبون غيّر رأيه");
   const [retMethod, setRetMethod] = useState("CASH");
   const [online, setOnline] = useState(true);
+  const cartRef = useRef<Record<string, number>>({});
+  useEffect(() => { cartRef.current = cart; }, [cart]);
 
-  const syncQueue = useCallback(async (q: QueuedSale[]) => {
+  const syncQueue = useCallback(async (all: QueuedSale[]) => {
+    const q = all.filter((x) => !x.queuedBy || x.queuedBy === data.user.id);
     if (!q.length) return;
     try {
       const res = await fetch("/api/sync", {
@@ -99,17 +105,20 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd }: {
       });
       const body = await res.json();
       if (!body.ok) return;
-      const doneKeys = body.results.filter((r: { ok: boolean }) => r.ok).map((r: { idempotencyKey: string }) => r.idempotencyKey);
+      // اللي اتزامن واللي راح مراجعة المدير (dead-letter) بيطلعوا من الطابور —
+      // المسمومة ما تلفش في الجهاز ولا تقفل اللي بعدها.
+      const doneKeys = body.results.filter((r: { ok: boolean; deadLetter?: boolean }) => r.ok || r.deadLetter).map((r: { idempotencyKey: string }) => r.idempotencyKey);
       const failed = body.results.filter((r: { ok: boolean }) => !r.ok);
-      const left = dequeueSales(q, doneKeys);
-      saveQueue(left); setQueue(left);
+      const left = dequeueSales(all, doneKeys);
+      saveQueue(left); setQueue(left.filter((x) => !x.queuedBy || x.queuedBy === data.user.id));
       if (doneKeys.length) { notify(`اتزامنت ${ar(doneKeys.length)} فاتورة أوفلاين`); refresh(); }
-      if (failed.length) notify(`في ${ar(failed.length)} فاتورة ما اتزامنتش: ${failed[0].error}`, true);
+      if (failed.length) notify(`في ${ar(failed.length)} فاتورة راحت مراجعة المدير: ${failed[0].error}`, true);
     } catch { /* لسه أوفلاين — الطابور مستني */ }
-  }, [notify, refresh]);
+  }, [notify, refresh, data.user.id]);
 
   useEffect(() => {
-    const q = loadQueue(); setQueue(q); void deviceKey().catch(() => undefined);
+    const q = loadQueue(); setQueue(q.filter((x) => !x.queuedBy || x.queuedBy === data.user.id));
+    void deviceKey(data.user.id).catch(() => undefined);
     setOnline(navigator.onLine);
     if (navigator.onLine) void syncQueue(q);
     const on = () => { setOnline(true); void syncQueue(loadQueue()); };
@@ -118,9 +127,13 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd }: {
     return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
   }, [syncQueue]);
 
-  /* «الكل» = الأكثر مبيعًا: ٩ بلاطات في ٣ صفوف كاملة، وباقي الأصناف من تبويبات الأقسام */
+  /* «الكل» = الأكثر مبيعًا فعليًا آخر ١٤ يوم (من بحوث العمليات)،
+     ٩ بلاطات في ٣ صفوف. لو مفيش بيع كفاية بيبقى ترتيب الكتالوج وبيتسمى «الأصناف». */
+  const bestRank = new Map(data.ops.bestSellers.map((b, i) => [b.productId, i]));
   const shown = data.products.filter((p) => cat === "الكل" || p.category === cat);
-  const visible = cat === "الكل" ? shown.slice(0, 9) : shown;
+  const visible = cat === "الكل"
+    ? [...shown].sort((a, b) => (bestRank.get(a.id) ?? 99) - (bestRank.get(b.id) ?? 99)).slice(0, 9)
+    : shown;
   const lines = useMemo(
     () => Object.entries(cart)
       .map(([id, qtyMilli]) => ({ p: data.products.find((x) => x.id === id)!, qtyMilli }))
@@ -142,7 +155,14 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd }: {
   const shift = data.shifts.find((s) => s.branchId === branchId && s.status === "OPEN");
 
   useEffect(() => {
-    if (voiceAdd) setCart((c) => ({ ...c, [voiceAdd.productId]: (c[voiceAdd.productId] ?? 0) + voiceAdd.qtyMilli }));
+    if (!voiceAdd) return;
+    setDone(null); setMode("sale");
+    setCart((c) => {
+      const want = (c[voiceAdd.productId] ?? 0) + voiceAdd.qtyMilli;
+      const capped = Math.min(stockOf(voiceAdd.productId), want);
+      if (capped < want) notify("ده كل الباقي في الفرع — اتضافت الكمية الباقية بس", true);
+      return { ...c, [voiceAdd.productId]: capped };
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [voiceAdd?.nonce]);
   useEffect(() => {
@@ -151,30 +171,42 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd }: {
       const now = Date.now(); if (now - last > 80) buf = ""; last = now;
       if (e.key === "Enter" && buf.length >= 4) {
         const p = data.products.find((x) => x.code === buf);
-        if (p) { setCart((c) => ({ ...c, [p.id]: (c[p.id] ?? 0) + startOf(p.sellBy) })); notify(`اتضاف ${p.name} بالباركود`); }
+        if (p) {
+          const want = (cartRef.current[p.id] ?? 0) + startOf(p.sellBy);
+          if (want > (p.stockByBranch[branchId] ?? 0)) notify("ده كل الباقي في الفرع — اطلب تحويل", true);
+          else { setCart((c) => ({ ...c, [p.id]: want })); notify(`اتضاف ${p.name} بالباركود`); }
+        }
         buf = "";
       } else if (e.key.length === 1) buf += e.key;
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [data.products, notify]);
+  const stockOf = (id: string) => data.products.find((x) => x.id === id)?.stockByBranch[branchId] ?? 0;
   const add = (id: string, sellBy: string) => {
     setDone(null);
-    setCart((c) => ({ ...c, [id]: (c[id] ?? 0) + (c[id] ? stepOf(sellBy) : startOf(sellBy)) }));
+    const want = (cart[id] ?? 0) + (cart[id] ? stepOf(sellBy) : startOf(sellBy));
+    if (want > stockOf(id)) { notify("ده كل الباقي في الفرع — اطلب تحويل", true); return; }
+    setCart((c) => ({ ...c, [id]: want }));
   };
-  const bump = (id: string, sellBy: string, dir: 1 | -1) =>
+  const bump = (id: string, sellBy: string, dir: 1 | -1) => {
+    const q = (cart[id] ?? 0) + dir * stepOf(sellBy);
+    if (dir > 0 && q > stockOf(id)) { notify("ده كل الباقي في الفرع — اطلب تحويل", true); return; }
     setCart((c) => {
-      const q = (c[id] ?? 0) + dir * stepOf(sellBy);
       const n = { ...c }; if (q <= 0) delete n[id]; else n[id] = q; return n;
     });
+  };
 
   const complete = async () => {
     if (!lines.length || busy) return;
     let discountToken: string | undefined;
     if (needsManager) {
-      const v = await verifyManagerPinAction(managerPin);
-      if (!v.ok) { notify(v.error, true); return; }
-      discountToken = v.token;
+      if (!navigator.onLine) { notify("خصم المدير محتاج نت عشان يتوثق — قلّل الخصم لحدّك أو استنى النت", true); return; }
+      try {
+        const v = await verifyManagerPinAction(managerPin);
+        if (!v.ok) { notify(v.error, true); return; }
+        discountToken = v.token;
+      } catch { notify("خصم المدير محتاج نت عشان يتوثق — قلّل الخصم لحدّك أو استنى النت", true); return; }
     }
     const payments = split ? splitPayments : [{ method: pay, amountPiasters: totalPiasters }];
     const cashApplied = payments.find((x) => x.method === "CASH")?.amountPiasters ?? 0;
@@ -182,7 +214,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd }: {
       idempotencyKey: crypto.randomUUID(), branchId,
       paymentMethod: split ? "SPLIT" : pay,
       paidPiasters: cashApplied ? Math.max(paidPiasters, cashApplied) : 0,
-      clientCreatedAt: new Date().toISOString(), discountBps, payments, discountToken,
+      clientCreatedAt: new Date().toISOString(), discountBps, payments, discountToken, queuedBy: data.user.id,
       lines: lines.map((l) => ({ productId: l.p.id, qtyMilli: l.qtyMilli, unitPricePiasters: l.p.pricePiasters })),
     };
     const receiptData = { code: "", lines: lines.map((l) => ({ name: l.p.name, qty: qtyLabel(l.qtyMilli, l.p.sellBy), amount: Math.round((l.qtyMilli / 1000) * l.p.pricePiasters) })),
@@ -198,30 +230,31 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd }: {
       if (!body.ok) { notify(body.error ?? "البيع ما اتسجلش", true); return; }
       setDone({ total: totalPiasters, offline: false, code: body.code });
       setReceipt({ ...receiptData, code: body.code });
-      setCart({}); setPaid(""); setDiscountPct(0); setManagerPin(""); setSplitAmts({ CASH: "", CARD: "", WALLET: "" }); refresh();
+      setCart({}); setPaid(""); setDiscountPct(0); setManagerPin(""); setSplit(false); setPay("CASH"); setSplitAmts({ CASH: "", CARD: "", WALLET: "" }); refresh();
     } catch {
       // الشبكة وقعت: الفاتورة بتتحفظ محليًا وبتتبعت أول ما النت يرجع
-      const signed = await signQueuedSale(sale).catch(() => sale);
+      const signed = await signQueuedSale(sale, data.user.id).catch(() => sale);
       const q = enqueueSale(loadQueue(), signed);
-      saveQueue(q); setQueue(q);
+      saveQueue(q); setQueue(q.filter((x) => !x.queuedBy || x.queuedBy === data.user.id));
       setDone({ total: totalPiasters, offline: true });
       setReceipt({ ...receiptData, code: "أوفلاين" });
-      setCart({}); setPaid(""); setDiscountPct(0);
+      setCart({}); setPaid(""); setDiscountPct(0); setSplit(false); setPay("CASH");
     } finally { setBusy(false); }
   };
 
   const methodLabel = (m: string) => m === "CASH" ? "كاش" : m === "CARD" ? "فيزا" : "محفظة";
   const printReceipt = (r: NonNullable<typeof receipt>) => {
-    const rows = r.lines.map((l) => `<tr><td>${l.name}<br><small>${l.qty}</small></td><td>${egp(l.amount)} ج</td></tr>`).join("");
+    const esc = (x: string) => x.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+    const rows = r.lines.map((l) => `<tr><td>${esc(l.name)}<br><small>${esc(l.qty)}</small></td><td>${egp(l.amount)} ج</td></tr>`).join("");
     const pays = r.payments.map((x) => `<tr><td>${methodLabel(x.method)}</td><td>${egp(x.amount)} ج</td></tr>`).join("");
     const w = window.open("", "_blank", "width=360,height=640");
     if (!w) { notify("المتصفح منع نافذة الطباعة", true); return; }
-    w.document.write(`<html dir="rtl" lang="ar"><head><title>إيصال ${r.code}</title><style>
+    w.document.write(`<html dir="rtl" lang="ar"><head><title>إيصال ${esc(r.code)}</title><style>
       @page{size:80mm auto;margin:4mm} body{font-family:"IBM Plex Sans Arabic",sans-serif;width:72mm;margin:0 auto;color:#2b141d}
       h1{font-size:22px;text-align:center;margin:4px 0;color:#7c2d43} .c{text-align:center;color:#7a5c68;font-size:13px}
       table{width:100%;border-collapse:collapse;font-size:15px} td{padding:5px 0;border-bottom:2px solid #ead9de} td:last-child{text-align:left;font-weight:700}
       .tot{font-size:20px;font-weight:800} small{color:#7a5c68}</style></head><body>
-      <h1>حلواني الملكة</h1><p class="c">${branch.name} · ${ar(r.code)}<br>${new Date().toLocaleString("ar-EG")}</p>
+      <h1>حلواني الملكة</h1><p class="c">${esc(branch.name)} · ${ar(r.code)}<br>${new Date().toLocaleString("ar-EG")}</p>
       <table>${rows}
       <tr><td>المجموع</td><td>${egp(r.subtotal)} ج</td></tr>
       ${r.discount ? `<tr><td>خصم</td><td>−${egp(r.discount)} ج</td></tr>` : ""}
@@ -242,7 +275,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd }: {
     const h = data.heldInvoices.find((x) => x.id === id); if (!h) return;
     const r = await recallInvoiceAction(id);
     if (!r.ok) { notify(r.error, true); return; }
-    setCart(h.cart); setDiscountPct(h.discountBps / 100); setMode("sale"); notify(r.message ?? "رجعت"); refresh();
+    setCart(h.cart); setDiscountPct(h.discountBps / 100); setSplit(false); setPay("CASH"); setPaid(""); setMode("sale"); notify(r.message ?? "رجعت"); refresh();
   };
   const retSale = data.recentSales.find((x) => x.id === retSaleId);
   const submitReturn = async () => {
@@ -257,35 +290,70 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd }: {
     notify(r.message ?? "اتسجل المرتجع"); returnKey.current = ""; setRetQty({}); setRetSaleId(""); setMode("sale"); refresh();
   };
 
-  const tileRows = Math.max(1, Math.ceil(visible.length / 3));
   const heldHere = data.heldInvoices.filter((h) => h.branchId === branchId);
+  useEffect(() => {
+    if (!voiceAction) return;
+    const a = voiceAction.action;
+    if (a.type === "hold") {
+      if (!Object.keys(cartRef.current).length) { notify("الفاتورة فاضية — مفيش حاجة تتعلّق", true); return; }
+      void hold();
+    } else if (a.type === "recall" && a.heldId) void recall(a.heldId);
+    else if (a.type === "remove" && a.productId) {
+      if (!cartRef.current[a.productId]) { notify("الصنف ده مش في الفاتورة الحالية", true); return; }
+      setCart((c) => { const n = { ...c }; delete n[a.productId!]; return n; });
+      notify("اتشال من الفاتورة");
+    } else if (a.type === "discount" && a.pct != null) {
+      if (!Object.keys(cartRef.current).length) { notify("الفاتورة فاضية — ضيف صنف الأول وبعدين الخصم", true); return; }
+      setDiscountPct(Math.min(50, Math.max(0, a.pct)));
+      notify(`اتحط خصم ${ar(a.pct)}٪ على الفاتورة`);
+    } else if (a.type === "undo-add" && a.items?.length) {
+      setCart((c) => {
+        const n = { ...c };
+        for (const x of a.items!) { const q = (n[x.productId] ?? 0) - x.qtyMilli; if (q <= 0) delete n[x.productId]; else n[x.productId] = q; }
+        return n;
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [voiceAction?.nonce]);
+  // المرتجع بيتحسب بعد الخصم زي السيرفر بالظبط — اللي باين هو اللي هيترد.
   const retTotal = retSale
-    ? retSale.lines.reduce((a, l) => a + Math.round(((retQty[l.id] ?? 0) / 1000) * l.unitPricePiasters), 0)
+    ? retSale.lines.reduce((a, l) => {
+        const q = retQty[l.id] ?? 0;
+        if (!q || !l.qtyMilli) return a;
+        const gross = l.lineTotalPiasters * q / l.qtyMilli;
+        const net = retSale.subtotalPiasters > 0
+          ? gross * (retSale.subtotalPiasters - retSale.discountPiasters) / retSale.subtotalPiasters : gross;
+        return a + Math.round(net);
+      }, 0)
     : 0;
 
   return (
-    <div className="flex-1 min-h-0 grid grid-cols-[1fr_520px] gap-5">
+    <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(400px,460px)] 2xl:grid-cols-[minmax(0,1fr)_520px] gap-5">
       {/* ===== الأصناف: تبويبات + حالة الوردية، و«الأكثر مبيعًا» ٣ صفوف كاملة ===== */}
       <Panel className="!bg-transparent !shadow-none">
-        <div className="flex items-center gap-4 px-1 pt-1 pb-4 shrink-0 flex-wrap">
+        <div className="flex items-center justify-between gap-x-4 gap-y-3 px-1 pt-1 pb-4 shrink-0 flex-wrap">
           <div className="flex gap-2 flex-wrap">
             {cats.map((c) => (
               <button key={c} onClick={() => setCat(c)}
-                className={`h-[52px] px-7 rounded-full text-[18px] ${cat === c ? "bg-accent text-onaccent font-bold shadow-[0_3px_0_rgb(62_18_32)]" : "bg-panel2 font-semibold hover:text-accent"}`}>{c}</button>
+                className={`min-h-[52px] px-5 xl:px-7 rounded-full text-[17px] xl:text-[18px] ${cat === c ? "bg-accent text-onaccent font-bold shadow-[0_3px_0_rgb(62_18_32)]" : "bg-panel2 font-semibold hover:text-accent"}`}>{c}</button>
             ))}
           </div>
-          <span className="ms-auto flex items-center gap-3 flex-wrap">
-            <span className="rounded-full px-6 h-[52px] inline-flex items-center bg-[#dce8d8] text-[#2f5d3a] font-semibold text-[18px]">{shift ? `الوردية مفتوحة · الدرج ${egp((day?.cashPiasters ?? 0) + (shift?.openingCashPiasters ?? 0))} ج` : "مفيش وردية مفتوحة"}</span>
-            <span className="rounded-full px-6 h-[52px] inline-flex items-center bg-panel2 font-semibold text-[18px]">فواتير اليوم {ar(day?.invoices ?? 0)}</span>
-            <span className="rounded-full px-6 h-[52px] inline-flex items-center bg-panel2 font-semibold text-[18px]">مبيعات اليوم {egp(day?.salesPiasters ?? 0)} ج</span>
+          <span className="flex items-center gap-3 flex-wrap">
+            <span className="rounded-full px-4 xl:px-6 min-h-[52px] py-2 inline-flex items-center bg-[#dce8d8] text-[#2f5d3a] font-semibold text-[18px]">{shift ? (data.user.role === "CASHIER" ? "الوردية مفتوحة" : `الوردية مفتوحة · الدرج ${egp((day?.cashPiasters ?? 0) + (shift?.openingCashPiasters ?? 0))} ج`) : "مفيش وردية مفتوحة"}</span>
+            {data.user.role === "CASHIER" ? <>
+              <button onClick={() => setMode("held")} className="rounded-full px-4 xl:px-6 min-h-[52px] py-2 inline-flex items-center bg-panel2 font-semibold text-[18px]">معلقة {ar(heldHere.length)}</button>
+              {queue.length > 0 && <span className="rounded-full px-4 xl:px-6 min-h-[52px] py-2 inline-flex items-center bg-[#f3e3c2] text-[#5c4310] font-semibold text-[18px]">{ar(queue.length)} مستنية مزامنة</span>}
+            </> : <>
+              <span className="rounded-full px-4 xl:px-6 min-h-[52px] py-2 inline-flex items-center bg-panel2 font-semibold text-[18px]">فواتير اليوم {ar(day?.invoices ?? 0)}</span>
+              <span className="rounded-full px-4 xl:px-6 min-h-[52px] py-2 inline-flex items-center bg-panel2 font-semibold text-[18px]">مبيعات اليوم {egp(day?.salesPiasters ?? 0)} ج</span>
+            </>}
           </span>
         </div>
-        <h2 className="px-1 pb-4 text-[26px] font-bold shrink-0">{cat === "الكل" ? "الأكثر مبيعًا" : cat}</h2>
+        <h2 className="px-1 pb-4 text-[26px] font-bold shrink-0">{cat === "الكل" ? (data.ops.bestSellers.length ? "الأكثر مبيعًا آخر ١٤ يوم" : "الأصناف") : cat}</h2>
         {visible.length === 0 ? (
           <p className="text-grey text-[18px] px-6 pt-8">مفيش أصناف في القسم ده.</p>
         ) : (
-          <div className="flex-1 min-h-0 grid grid-cols-3 gap-5 px-1 pb-1"
-            style={{ gridTemplateRows: `repeat(${tileRows}, minmax(0, 1fr))` }}>
+          <div className="flex-1 min-h-0 overflow-y-auto scroll-thin grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 auto-rows-[clamp(208px,29vh,240px)] content-start gap-4 xl:gap-5 px-1 pb-1">
             {visible.map((p, i) => {
               const stock = p.stockByBranch[branchId] ?? 0;
               const low = stock < p.minStockQtyMilli;
@@ -293,18 +361,18 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd }: {
               return (
                 <button key={p.id} onClick={() => add(p.id, p.sellBy)} disabled={out}
                   className={`relative text-start h-full min-h-0 flex flex-col rounded-[26px] bg-panel overflow-hidden shadow-[0_2px_12px_rgb(60_30_35/.08)] active:translate-y-px ${cart[p.id] ? "ring-[3px] ring-accent" : ""} disabled:opacity-45`}>
-                  <span className="relative block shrink-0 h-[42%] min-h-[76px] max-h-[150px] overflow-hidden" style={{ background: ["#c98a4b", "#e3c07a", "#b5763f", "#8a9a5b", "#dd9a52", "#9a6a55", "#641f31", "#d9b98c", "#6b4a3f"][i % 9] }}>
+                  <span className="relative block shrink-0 h-[86px] xl:h-[92px] overflow-hidden" style={{ background: ["#c98a4b", "#e3c07a", "#b5763f", "#8a9a5b", "#dd9a52", "#9a6a55", "#641f31", "#d9b98c", "#6b4a3f"][i % 9] }}>
                     <i aria-hidden className="absolute -start-8 -top-10 w-32 h-32 rounded-full bg-white/20" />
-                    <span className="absolute bottom-4 start-5 rounded-[12px] bg-[#21181b] text-white px-4 py-2 text-[18px] font-bold">{egp(p.pricePiasters)} ج / {unitLabel(p.sellBy)}</span>
+                    <span className="absolute bottom-4 start-5 rounded-[12px] bg-[#21181b] text-white px-3 xl:px-4 py-2 text-[16px] xl:text-[18px] font-bold whitespace-nowrap">{egp(p.pricePiasters)} ج / {unitLabel(p.sellBy)}</span>
                   </span>
-                  <span className="flex items-center justify-between gap-4 px-6 py-4 w-full flex-1 min-h-0">
+                  <span className="flex items-center justify-between gap-3 px-4 xl:px-6 py-4 w-full flex-1 min-h-0">
                     <span className="min-w-0">
-                      <span className="block text-[23px] font-bold leading-snug">{p.name}</span>
+                      <span className="block text-[clamp(18px,1.25vw,23px)] font-bold leading-snug [overflow-wrap:anywhere]">{p.name}</span>
                       <span className={`block mt-2.5 text-[17px] leading-relaxed ${low ? "text-danger font-semibold" : "text-grey"}`}>
                         {out ? "خلص من الفرع" : `باقي ${qtyLabel(stock, p.sellBy)}${low ? " — قرب يخلص" : ""}`}
                       </span>
                     </span>
-                    <span className="shrink-0 w-[54px] h-[54px] rounded-full bg-accent text-onaccent grid place-items-center shadow-[0_3px_0_rgb(62_18_32)]"><Plus size={26} strokeWidth={2.4} /></span>
+                    <span className="shrink-0 w-12 h-12 xl:w-[54px] xl:h-[54px] rounded-full bg-accent text-onaccent grid place-items-center shadow-[0_3px_0_rgb(62_18_32)]"><Plus size={26} strokeWidth={2.4} /></span>
                   </span>
                 </button>
               );
@@ -315,12 +383,12 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd }: {
 
       {/* ===== الفاتورة: لوح غامق، سطور كبيرة، إجمالي أبيض ضخم ===== */}
       <Panel className="invoice-dark !bg-[#21181b] text-white">
-        <div className="flex gap-1.5 mx-8 mt-7 p-1.5 rounded-[18px] bg-white/10 shrink-0">
-          {([["sale", "فاتورة"], ["held", `معلقة (${ar(heldHere.length)})`], ["return", "مرتجع"]] as const).map(([m, label]) => (
+        <div className="flex gap-1.5 mx-4 sm:mx-6 2xl:mx-8 mt-5 p-1.5 rounded-[18px] bg-white/10 shrink-0">
+          {([["sale", "فاتورة"], ["held", heldHere.length ? `معلقة (${ar(heldHere.length)})` : "معلقة"], ["return", "مرتجع"]] as const).map(([m, label]) => (
             <button key={m} onClick={() => setMode(m)} className={`flex-1 h-[52px] px-5 rounded-[14px] text-[18px] ${mode === m ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>{label}</button>
           ))}
         </div>
-        <div className="flex items-center justify-between gap-4 px-8 pt-6 pb-2 shrink-0">
+        <div className="flex items-center justify-between gap-4 px-4 sm:px-6 2xl:px-8 pt-4 pb-1 shrink-0">
           <h2 className="text-[28px] font-bold">{mode === "held" ? "فواتير معلقة" : mode === "return" ? "مرتجع" : "فاتورة جديدة"}</h2>
           <span className="flex items-center gap-3">
             {!online && <span className="inline-flex items-center gap-2 text-danger font-semibold text-[17px]"><WifiOff size={18} /> أوفلاين</span>}
@@ -334,7 +402,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd }: {
         </div>
 
         {mode === "held" ? (
-          <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 pt-4 pb-8 space-y-4">
+          <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-4 sm:px-6 2xl:px-8 pt-4 pb-8 space-y-4">
             <p className="text-[19px] font-semibold text-white/90 pb-1">كمّلها بضغطة — المعلقة بتتحفظ حتى لو قفلت الشاشة.</p>
             {heldHere.length === 0 && (
               <div className="bg-white/10 rounded-[24px] px-7 py-7">
@@ -358,7 +426,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd }: {
             <p className="pt-2 text-grey text-[17px] leading-relaxed">إلغاء المعلقة من نفس مكانها، وبيتسجل في التدقيق.</p>
           </div>
         ) : mode === "return" ? (
-          <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 pt-4 pb-8">
+          <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-4 sm:px-6 2xl:px-8 pt-4 pb-8">
             {!retSale ? (<>
               <p className="text-[19px] font-semibold text-white/90 pb-4">اختار الفاتورة اللي هيرجع منها:</p>
               <div className="space-y-4">
@@ -399,7 +467,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd }: {
                       </div>
                       <div className="flex items-center gap-1 shrink-0 rounded-full bg-white p-1">
                         <button aria-label="قلل المرتجع" disabled={q <= 0} onClick={() => setRetQty((v) => ({ ...v, [l.id]: Math.max(0, q - stepOf(l.sellBy)) }))} className="w-11 h-11 rounded-full bg-accent text-white grid place-items-center disabled:opacity-40"><Minus size={18} /></button>
-                        <span className="min-w-[64px] px-1 text-center text-[17px] font-bold text-[#21181b]">{ar(q / 1000)}</span>
+                        <span className="min-w-[48px] px-1 text-center text-[17px] font-bold text-[#21181b]">{ar(q / 1000)}</span>
                         <button aria-label="زوّد المرتجع" disabled={q >= left} onClick={() => setRetQty((v) => ({ ...v, [l.id]: Math.min(left, q + stepOf(l.sellBy)) }))} className="w-11 h-11 rounded-full bg-accent text-white grid place-items-center disabled:opacity-40"><Plus size={18} /></button>
                       </div>
                     </div>
@@ -427,7 +495,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd }: {
             </>)}
           </div>
         ) : done !== null ? (
-          <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 pt-4 pb-8">
+          <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-4 sm:px-6 2xl:px-8 pt-4 pb-8">
             <div className={`rounded-[24px] px-7 py-6 ${done.offline ? "bg-[#f3e3c2] text-[#5c4310]" : "bg-[#dce8d8] text-[#23402c]"}`}>
               <div className="text-[24px] font-bold flex items-center gap-3">
                 {done.offline ? <WifiOff size={26} /> : <Check size={28} />}
@@ -458,7 +526,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd }: {
                   <div>
                     <div className="text-[20px] font-bold">الإجمالي</div>
                     <p className="mt-2 text-grey text-[17px] leading-relaxed">
-                      المجموع {egp(receipt.subtotal)} ج{receipt.discount ? ` · خصم −${egp(receipt.discount)} ج` : " · خصم مفيش"}
+                      المجموع {egp(receipt.subtotal)} ج{receipt.discount ? ` · خصم −${egp(receipt.discount)} ج` : ""}
                       {" · "}{receipt.payments.map((x) => `${methodLabel(x.method)} ${egp(x.amount)}`).join(" · ")}
                       {receipt.paid ? ` · المستلم ${egp(receipt.paid)} ج · الباقي ${egp(receipt.change)} ج` : ""}
                     </p>
@@ -479,44 +547,82 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd }: {
           </div>
         ) : (
           <>
-            <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 pt-4">
+            <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-4 sm:px-6 2xl:px-8 pt-4">
               {lines.length === 0 && (
-                <div className="bg-white/10 rounded-[24px] px-7 py-7">
-                  <div className="text-[22px] font-bold">لسه مفيش أصناف</div>
-                  <p className="mt-2.5 text-grey text-[17px] leading-relaxed">دوس على صنف من الأكثر مبيعًا، أو امسح باركود، أو قول «اتكلم».</p>
+                <div className="space-y-4 pb-2">
+                  <div className="bg-white/10 rounded-[24px] px-7 py-7">
+                    <div className="text-[22px] font-bold">ابدأ البيع</div>
+                    <p className="mt-2.5 text-grey text-[17px] leading-relaxed">دوس على صنف، أو امسح باركود، أو قول «اتكلم».</p>
+                  </div>
+                  {data.user.role !== "CASHIER" && <div className="grid grid-cols-2 gap-4">
+                    <div className="bg-white/10 rounded-[24px] px-6 py-6">
+                      <div className="text-[34px] font-bold leading-none">{ar(day?.invoices ?? 0)}</div>
+                      <p className="mt-2.5 text-grey text-[16px]">فاتورة النهارده</p>
+                    </div>
+                    <div className="bg-white/10 rounded-[24px] px-6 py-6">
+                      <div className="text-[34px] font-bold leading-none">{egp(day?.salesPiasters ?? 0)} <span className="text-[18px] text-grey">ج</span></div>
+                      <p className="mt-2.5 text-grey text-[16px]">مبيعات النهارده</p>
+                    </div>
+                  </div>}
+                  <div className="bg-white/10 rounded-[24px] px-6 py-5">
+                    <div className="text-[19px] font-bold pb-2">{data.ops.bestSellers.length ? "الأكثر مبيعًا آخر ١٤ يوم" : "الأصناف"}</div>
+                    {[...data.products].filter((x) => (x.stockByBranch[branchId] ?? 0) > 0).sort((a, b) => (bestRank.get(a.id) ?? 99) - (bestRank.get(b.id) ?? 99)).slice(0, 4).map((x) => (
+                      <button key={x.id} onClick={() => add(x.id, x.sellBy)}
+                        className="w-full flex items-center justify-between gap-3 py-3 text-start rounded-[14px] hover:bg-white/10 px-2 -mx-2">
+                        <span className="min-w-0">
+                          <span className="block text-[18px] font-bold leading-snug">{x.name}</span>
+                          <span className="block mt-1 text-grey text-[16px]">{egp(x.pricePiasters)} ج/{unitLabel(x.sellBy)}</span>
+                        </span>
+                        <span className="shrink-0 w-11 h-11 rounded-full bg-accent text-onaccent grid place-items-center"><Plus size={20} strokeWidth={2.4} /></span>
+                      </button>
+                    ))}
+                  </div>
+                  {heldHere.length > 0 && (
+                    <button onClick={() => setMode("held")} className="w-full bg-white/10 hover:bg-white/15 rounded-[24px] px-7 py-6 flex items-center justify-between gap-4 text-start">
+                      <span className="text-[20px] font-bold">فواتير معلقة مستنية</span>
+                      <b className="text-[28px] leading-none">{ar(heldHere.length)}</b>
+                    </button>
+                  )}
                 </div>
               )}
               <div className="space-y-3.5 pb-2">
                 {lines.map(({ p, qtyMilli }) => (
-                  <div key={p.id} className="flex items-center gap-4 px-6 py-5 bg-white/10 rounded-[22px]">
-                    <div className="flex-1 min-w-0">
-                      <div className="text-[20px] font-bold leading-snug whitespace-nowrap">{p.name}</div>
-                      <p className="mt-2 text-grey text-[16px] leading-relaxed">
+                  <div key={p.id} className="px-4 sm:px-5 py-3 bg-white/10 rounded-[22px]">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 text-[19px] font-bold leading-snug [overflow-wrap:anywhere]">{p.name}</div>
+                      <b className="text-[21px] shrink-0 whitespace-nowrap leading-snug">{egp(Math.round((qtyMilli / 1000) * p.pricePiasters))} <span className="text-[16px] text-grey">ج</span></b>
+                    </div>
+                    <div className="mt-1.5 flex items-center justify-between gap-3">
+                      <p className="text-grey text-[16px] leading-relaxed min-w-0">
                         {p.sellBy === "WEIGHT" ? `${ar(qtyMilli / 1000)} كجم` : qtyLabel(qtyMilli, p.sellBy)} · {egp(p.pricePiasters)} ج/{unitLabel(p.sellBy)}
                       </p>
+                      <div className="flex items-center gap-1 shrink-0 rounded-full bg-white p-1">
+                        <button aria-label="قلل" onClick={() => bump(p.id, p.sellBy, -1)} className="w-11 h-11 rounded-full bg-accent text-white grid place-items-center"><Minus size={18} /></button>
+                        <span className="min-w-[40px] px-0.5 text-center text-[17px] font-bold text-[#21181b]">{ar(qtyMilli / 1000)}</span>
+                        <button aria-label="زوّد" onClick={() => bump(p.id, p.sellBy, 1)} className="w-11 h-11 rounded-full bg-accent text-white grid place-items-center"><Plus size={18} /></button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1 shrink-0 rounded-full bg-white p-1">
-                      <button aria-label="قلل" onClick={() => bump(p.id, p.sellBy, -1)} className="w-11 h-11 rounded-full bg-accent text-white grid place-items-center"><Minus size={18} /></button>
-                      <span className="min-w-[40px] px-0.5 text-center text-[17px] font-bold text-[#21181b]">{ar(qtyMilli / 1000)}</span>
-                      <button aria-label="زوّد" onClick={() => bump(p.id, p.sellBy, 1)} className="w-11 h-11 rounded-full bg-accent text-white grid place-items-center"><Plus size={18} /></button>
-                    </div>
-                    <b className="text-end text-[23px] shrink-0 whitespace-nowrap w-[64px]">{egp(Math.round((qtyMilli / 1000) * p.pricePiasters))} <span className="text-[16px] text-grey">ج</span></b>
                   </div>
                 ))}
               </div>
             </div>
 
-            <div className="shrink-0 px-8 pb-7 pt-3 space-y-3">
+            {lines.length > 0 && (
+            <div className="shrink-0 px-4 sm:px-6 2xl:px-8 pb-6 pt-2 space-y-2.5">
               {/* الخصم شريط واحد + علّق على الطرف */}
-              <div className="flex gap-3 items-stretch">
-                <div className="flex-1 flex items-center gap-1.5 p-1.5 rounded-[18px] bg-white/10">
-                  <span className="px-3 text-[17px] font-bold shrink-0">خصم</span>
+              <div className="flex flex-wrap gap-3 items-stretch">
+                <div className="flex-1 min-w-[260px] sm:min-w-[310px] flex flex-wrap items-center gap-1.5 p-1.5 rounded-[18px] bg-white/10" aria-label="خصم">
+                  <span className="px-2 text-[19px] font-bold shrink-0">٪</span>
                   {[0, 5, 10, 15].map((v) => (
                     <button key={v} onClick={() => setDiscountPct(v)}
-                      className={`flex-1 h-[52px] rounded-[14px] text-[17px] ${discountPct === v ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>
-                      {v === 0 ? "مفيش" : `${ar(v)}٪`}
+                      className={`flex-1 min-w-[46px] h-11 px-1 whitespace-nowrap rounded-[14px] text-[17px] ${discountPct === v ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>
+                      {`${ar(v)}٪`}
                     </button>
                   ))}
+                  <input value={[0, 5, 10, 15].includes(discountPct) ? "" : String(discountPct)}
+                    onChange={(e) => setDiscountPct(Math.min(50, Math.max(0, parseNum(e.target.value) || 0)))}
+                    inputMode="decimal" placeholder="٪…" aria-label="خصم بنسبة تانية"
+                    className="w-[60px] shrink-0 h-11 rounded-[14px] bg-white/10 outline-none text-center text-[17px] font-bold placeholder:text-white/40" />
                 </div>
                 <button onClick={() => void hold()} disabled={!lines.length}
                   className="px-6 rounded-[18px] bg-white/10 font-bold text-[17px] inline-flex items-center gap-2 disabled:opacity-45 hover:bg-white/15">
@@ -550,16 +656,16 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd }: {
                   <p className={`text-[17px] font-semibold leading-relaxed ${splitSum === totalPiasters ? "text-white/90" : "text-danger"}`}>
                     الدفعات {egp(splitSum)} من {egp(totalPiasters)} ج{splitSum !== totalPiasters ? " — لازم يساووا الإجمالي" : " ✓ · الباقي بيتحسب من الكاش بس"}
                   </p>
-                  <div className="grid grid-cols-[1fr_168px] gap-3 items-stretch">
-                    <label className="flex items-center gap-3 bg-white/10 rounded-[18px] px-6 h-[60px] min-w-0">
+                  <div className="grid grid-cols-1 min-[430px]:grid-cols-[minmax(0,1fr)_170px] gap-3 items-stretch">
+                    <label className="flex items-center gap-3 bg-white/10 rounded-[18px] px-4 sm:px-6 h-[60px] min-w-0">
                       <span className="text-[17px] text-grey font-semibold shrink-0">المستلم كاش</span>
                       <input value={paid} onChange={(e) => setPaid(e.target.value)} inputMode="numeric" placeholder="٠"
-                        className="bg-transparent outline-none text-[24px] font-bold w-full placeholder:text-white/35" />
+                        className="bg-transparent outline-none text-[24px] font-bold flex-1 min-w-[70px] placeholder:text-white/35" />
                       <span className="text-grey shrink-0">ج</span>
                     </label>
                     <div className="bg-white/10 rounded-[18px] px-5 h-[60px] flex items-center justify-between gap-2">
-                      <span className="block text-grey text-[16px]">الباقي</span>
-                      <b className="block mt-1 text-[28px] font-bold leading-none text-white">
+                      <span className="block text-grey text-[16px] whitespace-nowrap">الباقي</span>
+                      <b className={`block mt-1 text-[28px] font-bold leading-none ${paid !== "" && paidPiasters < (splitPayments.find((x) => x.method === "CASH")?.amountPiasters ?? 0) ? "text-danger" : "text-white"}`}>
                         {egp(Math.max(0, paidPiasters - (splitPayments.find((x) => x.method === "CASH")?.amountPiasters ?? 0)))} <span className="text-[17px] text-grey">ج</span>
                       </b>
                     </div>
@@ -567,23 +673,15 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd }: {
                 </div>
               ) : pay === "CASH" ? (
                 <>
-                  <div className="grid grid-cols-5 gap-2.5">
-                    {[100, 200, 500, 1000].map((v) => (
-                      <button key={v} onClick={() => setPaid(String(v))}
-                        className="h-[48px] bg-white/10 rounded-[14px] text-[17px] font-semibold hover:bg-white/15">{money(v)} ج</button>
-                    ))}
-                    <button onClick={() => setPaid(String(Math.ceil(totalPiasters / 100)))}
-                      className="h-[48px] bg-white/10 rounded-[14px] text-[17px] font-semibold hover:bg-white/15">بالظبط</button>
-                  </div>
-                  <div className="grid grid-cols-[1fr_168px] gap-3 items-stretch">
-                    <label className="flex items-center gap-3 bg-white/10 rounded-[18px] px-6 h-[60px] min-w-0">
+                  <div className="grid grid-cols-1 min-[430px]:grid-cols-[minmax(0,1fr)_170px] gap-3 items-stretch">
+                    <label className="flex items-center gap-3 bg-white/10 rounded-[18px] px-4 sm:px-6 h-[60px] min-w-0">
                       <span className="text-[17px] text-grey font-semibold shrink-0">المستلم كاش</span>
                       <input value={paid} onChange={(e) => setPaid(e.target.value)} inputMode="numeric" placeholder="٠"
-                        className="bg-transparent outline-none text-[24px] font-bold w-full placeholder:text-white/35" />
+                        className="bg-transparent outline-none text-[24px] font-bold flex-1 min-w-[70px] placeholder:text-white/35" />
                       <span className="text-grey shrink-0">ج</span>
                     </label>
                     <div className="bg-white/10 rounded-[18px] px-5 h-[60px] flex items-center justify-between gap-2">
-                      <span className="block text-grey text-[16px]">الباقي</span>
+                      <span className="block text-grey text-[16px] whitespace-nowrap">الباقي</span>
                       <b className={`block mt-1 text-[28px] font-bold leading-none ${paid !== "" && paidPiasters < totalPiasters ? "text-danger" : "text-white"}`}>
                         {egp(Math.max(0, paidPiasters - totalPiasters))} <span className="text-[17px] text-grey">ج</span>
                       </b>
@@ -593,31 +691,32 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd }: {
               ) : null}
 
               {/* سطر هادي + إجمالي أبيض ضخم */}
-              <div className="flex items-end justify-between gap-4 pt-2">
+              <div className="flex items-end justify-between gap-4 pt-1">
                 <div className="min-w-0">
                   <div className="text-[20px] font-bold">الإجمالي</div>
                   <p className="mt-2 text-grey text-[17px] leading-relaxed">
-                    المجموع {egp(subtotalPiasters)} ج · خصم {discountPiasters ? `−${egp(discountPiasters)} ج` : "مفيش"}
+                    المجموع {egp(subtotalPiasters)} ج{discountPiasters ? ` · خصم −${egp(discountPiasters)} ج` : ""}
                   </p>
                 </div>
-                <b className="text-[60px] font-bold leading-none text-white shrink-0 text-end min-w-[160px]">{egp(totalPiasters)} <span className="text-[20px] text-grey">ج</span></b>
+                <b className="text-[clamp(40px,3vw,52px)] font-bold leading-none text-white shrink-0 text-end">{egp(totalPiasters)} <span className="text-[20px] text-grey">ج</span></b>
               </div>
 
               {/* الدفع شريط واحد ملزق */}
               <div className="flex gap-1.5 p-1.5 rounded-[18px] bg-white/10">
                 {([["CASH", "كاش"], ["CARD", "فيزا"], ["WALLET", "محفظة"]] as const).map(([m, label]) => (
                   <button key={m} onClick={() => { setPay(m); setSplit(false); }}
-                    className={`flex-1 h-[56px] rounded-[14px] text-[18px] ${!split && pay === m ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>{label}</button>
+                    className={`flex-1 h-12 rounded-[14px] text-[18px] ${!split && pay === m ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>{label}</button>
                 ))}
                 <button onClick={() => setSplit(true)}
-                  className={`flex-1 h-[56px] rounded-[14px] text-[18px] ${split ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>مقسم</button>
+                  className={`flex-1 h-12 rounded-[14px] text-[18px] ${split ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>مقسم</button>
               </div>
               <button onClick={() => void complete()}
-                disabled={busy || lines.length === 0 || (split && splitSum !== totalPiasters) || (needsManager && managerPin.length < 4) || (!split && pay === "CASH" && paid !== "" && paidPiasters < totalPiasters)}
-                className="w-full h-[72px] bg-white text-accent text-[24px] font-bold rounded-[18px] shadow-[0_3px_0_rgb(0_0_0/.35)] disabled:opacity-45">
+                disabled={busy || lines.length === 0 || (split && splitSum !== totalPiasters) || (needsManager && managerPin.length < 4) || (!split && pay === "CASH" && paid !== "" && paidPiasters < totalPiasters) || (split && paid !== "" && paidPiasters < (splitPayments.find((x) => x.method === "CASH")?.amountPiasters ?? 0))}
+                className="w-full h-16 bg-white text-accent text-[23px] font-bold rounded-[18px] shadow-[0_3px_0_rgb(0_0_0/.35)] disabled:opacity-45">
                 {busy ? "بيسجّل…" : "إتمام البيع"}
               </button>
             </div>
+            )}
           </>
         )}
       </Panel>

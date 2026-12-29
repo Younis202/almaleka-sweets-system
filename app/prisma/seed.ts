@@ -4,14 +4,16 @@
  * والأصناف من منشورات العلامة، والأرقام ليست بيانات العميل الحقيقية.
  * إعادة الزرع محروسة: من غير --force ما بيمسحش حاجة.
  */
-import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
-import { PrismaClient } from "../src/generated/prisma/client";
+import { makeClient } from "../src/lib/infra/db";
 import { hashPin } from "../src/lib/infra/auth";
+import { saleJournal, depositJournal, expenseJournal, purchaseJournal } from "../src/lib/domain/accounting";
 import { writeAudit } from "../src/lib/infra/audit";
 import path from "node:path";
 
-const url = process.env.DATABASE_URL ?? "file:" + path.join(process.cwd(), "prisma", "dev.db");
-const db = new PrismaClient({ adapter: new PrismaBetterSqlite3({ url, timeout: 5000 }) });
+// بذرة عرض بس: ممنوعة في إنتاج حقيقي إلا بتصريح صريح (أرقام دخول معروفة).
+if (process.env.NODE_ENV === "production" && process.env.ALMALEKA_ALLOW_DEMO_SEED !== "1")
+  throw new Error("بذرة العرض ممنوعة في الإنتاج — استعمل scripts/bootstrap-owner.ts");
+const db = makeClient();
 
 // عشوائي حتمي: نفس البذرة = نفس البيانات كل مرة
 let seedState = 20261225;
@@ -30,8 +32,10 @@ async function main() {
     return;
   }
   if (force) {
-    for (const m of ["saleLine", "sale", "stockMovement", "transferLine", "transfer", "cakeOrder",
-      "shift", "expense", "purchaseLine", "purchase", "supplier", "inventoryBatch",
+    for (const m of ["saleReturnLine", "saleReturn", "salePayment", "heldInvoice", "workMessage",
+      "journalLine", "journalEntry", "syncDeadLetter", "deviceKey", "stepUpGrant", "rateLimit",
+      "saleLine", "sale", "stockMovement", "transferLine", "transfer", "cakeOrder",
+      "shift", "expense", "purchaseLine", "purchase", "supplierPayment", "supplier", "inventoryBatch",
       "productionBatch", "recipeLine", "recipe", "product", "category", "ingredient",
       "auditEvent", "session", "user", "branch", "setting"] as const) {
       await (db as unknown as Record<string, { deleteMany: () => Promise<unknown> }>)[m].deleteMany();
@@ -169,6 +173,25 @@ async function main() {
   }
   await db.inventoryBatch.createMany({ data: invRows });
 
+  // هالك فروع حقيقي آخر أسبوع (حركات + خصم من التشغيلة) — كل فرع برقمه
+  const wasteDefs: [string, string, number, string][] = [
+    ["matafi", "basbousa", 2000, "بايت آخر اليوم"], ["matafi", "gateau-choc", 12000, "مكسور في العرض"],
+    ["jarhi", "gateau-fruit", 30000, "صلاحية خلصت"], ["jarhi", "kunafa", 1500, "بايت آخر اليوم"],
+    ["abdulalim", "kunafa", 1000, "حواف صاج"], ["abdulalim", "eclair", 20000, "صلاحية خلصت"],
+  ];
+  for (const [bCode, pCode, qty, reason] of wasteDefs) {
+    const batch = await db.inventoryBatch.findFirst({
+      where: { branchId: branches.find((x) => x.code === bCode)!.id, productId: prod(pCode).id, qtyMilli: { gt: qty } },
+      orderBy: { expiresAt: "asc" },
+    });
+    if (!batch) continue;
+    await db.inventoryBatch.update({ where: { id: batch.id }, data: { qtyMilli: batch.qtyMilli - qty } });
+    await db.stockMovement.create({ data: {
+      branchId: batch.branchId, inventoryBatchId: batch.id, productId: batch.productId,
+      kind: "WASTE", qtyMilli: -qty, refType: "Waste", reason, createdAt: day(-2, 22),
+    } });
+  }
+
   // ورديات: مفتوحة النهاردة + مقفولة أمس بفرق
   const openShifts = [];
   for (let i = 0; i < shops.length; i++) {
@@ -202,7 +225,7 @@ async function main() {
   }
 
   // مبيعات ٢٥ يوم (النهاردة على الورديات المفتوحة)
-  const saleRows = [], lineRows = [];
+  const saleRows = [], lineRows = [], paymentRows = [];
   let saleSeq = 0;
   const sellable = products.filter((p) => !p.code.startsWith("cake"));
   for (let d = 24; d >= 0; d--) {
@@ -236,10 +259,12 @@ async function main() {
           idempotencyKey: `seed-${saleSeq}`, offline: false,
           createdAt: day(-d, 8 + Math.floor(rnd() * 14), Math.floor(rnd() * 60)),
         });
+        paymentRows.push({ id: `seed-pay-${saleSeq}`, saleId: id, method: pay < 0.62 ? "CASH" : pay < 0.85 ? "CARD" : "WALLET", amountPiasters: total });
       }
     }
   }
   for (let i = 0; i < saleRows.length; i += 1000) await db.sale.createMany({ data: saleRows.slice(i, i + 1000) });
+  for (let i = 0; i < paymentRows.length; i += 1000) await db.salePayment.createMany({ data: paymentRows.slice(i, i + 1000) });
   for (let i = 0; i < lineRows.length; i += 1000) await db.saleLine.createMany({ data: lineRows.slice(i, i + 1000) });
 
   // تشغيلات إنتاج: النهاردة + هالك آخر أسبوعين
@@ -350,6 +375,25 @@ async function main() {
       { branchId: matafi.id, category: "صيانة", amountPiasters: egp(2300), createdAt: day(-2), createdById: owner.id },
     ],
   });
+
+  // قيود افتتاحية مجمعة من أحداث البذرة نفسها — ميزان المراجعة يعكس الفترة
+  const [salesAgg, expAgg, purAgg, cakeAgg] = await Promise.all([
+    db.sale.aggregate({ _sum: { totalPiasters: true, costPiasters: true } }),
+    db.expense.aggregate({ _sum: { amountPiasters: true } }),
+    db.purchase.aggregate({ _sum: { totalPiasters: true } }),
+    db.cakeOrder.aggregate({ where: { status: { notIn: ["DELIVERED", "CANCELLED"] } }, _sum: { depositPiasters: true } }),
+  ]);
+  for (const e of [
+    saleJournal(salesAgg._sum.totalPiasters ?? 0, salesAgg._sum.costPiasters ?? 0, "CASH"),
+    expenseJournal(expAgg._sum.amountPiasters ?? 0, "تشغيل"),
+    purchaseJournal(purAgg._sum.totalPiasters ?? 0),
+    depositJournal(cakeAgg._sum.depositPiasters ?? 0),
+  ]) {
+    await db.journalEntry.create({ data: {
+      source: "opening-" + e.source, summary: e.summary + " (افتتاحي من بيانات العرض)",
+      createdAt: day(-1, 23), lines: { create: e.lines },
+    } });
+  }
 
   await db.setting.createMany({
     data: [

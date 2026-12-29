@@ -1,58 +1,494 @@
-/** محرك صوت الملكة — قواعد مقيدة بمفردات الحلويات والمصنع، أرقام مصري،
- *  قراءة راجعة قبل أي تنفيذ، وفلوس لا تتم بالصوت وحده أبدًا. */
+/** محرك صوت الملكة — قواعد مقيدة بمفردات الحلويات والمصنع، مصري + إنجليزي،
+ *  قراءة راجعة قبل أي تنفيذ، وفلوس/اعتماد لا يتم بالصوت وحده أبدًا.
+ *  المحرك نقي: لا يعرف أسماء الأصناف الحقيقية؛ الغموض (صنفان بنفس الاسم،
+ *  تحويلان مستنيان…) تحسمه الواجهة من بيانات النظام قبل التأكيد. */
+export type VoiceTopic =
+  | "sales" | "waste" | "stock" | "cakes" | "shift" | "margin" | "expiry"
+  | "messages" | "forecast" | "price" | "transfers" | "reorder"
+  | "best-branch" | "target" | "decisions" | "briefing" | "expenses"
+  | "weakest-branch" | "yesterday" | "suppliers" | "branch-needs"
+  | "held" | "discount" | "returns";
+export interface VoiceItem { productQuery: string; qtyMilli: number; unit: "kg" | "g" | "piece" | "box" | null; explicitQty: boolean }
 export type VoiceIntent =
-  | { kind:"navigate"; screen:string; readback:string }
-  | { kind:"pos-add"; productQuery:string; qtyMilli:number; readback:string }
-  | { kind:"query"; topic:"sales"|"waste"|"stock"|"cakes"|"shift"|"margin"|"expiry"; productQuery?:string; readback:string }
-  | { kind:"production"; productQuery:string; batches:number; readback:string; needsPin:true }
-  | { kind:"transfer-approve"; readback:string; needsPin:true }
-  | { kind:"cake-advance"; readback:string; needsPin:true }
-  | { kind:"unknown"; readback:string };
+  | { kind: "navigate"; screen: string; readback: string }
+  | { kind: "pos-add"; productQuery: string; qtyMilli: number; items: VoiceItem[]; readback: string }
+  | { kind: "query"; topic: VoiceTopic; productQuery?: string; readback: string }
+  | { kind: "production"; productQuery: string; batches: number; readback: string; needsPin: true }
+  | { kind: "transfer-approve"; branchQuery?: string; readback: string; needsPin: true }
+  | { kind: "transfer-create"; productQuery: string; qtyMilli: number; unit: VoiceItem["unit"]; branchQuery?: string; readback: string }
+  | { kind: "cake-advance"; nameQuery?: string; readback: string; needsPin: true }
+  | { kind: "message-send"; text: string; scope: "all" | "branch" | "factory"; branchQuery?: string; readback: string }
+  | { kind: "transfer-receive"; readback: string; needsPin: true }
+  | { kind: "waste-record"; productQuery: string; qtyMilli: number; unit: VoiceItem["unit"]; reason: string; readback: string; needsPin: true }
+  | { kind: "cake-deliver"; nameQuery?: string; readback: string; needsPin: true }
+  | { kind: "pos-hold"; readback: string }
+  | { kind: "pos-recall"; readback: string }
+  | { kind: "pos-remove"; productQuery: string; readback: string }
+  | { kind: "pos-discount"; pct: number; readback: string }
+  | { kind: "control"; action: "cancel" | "undo" | "repeat" | "help" | "confirm" | "customer-on" | "customer-off"; readback: string }
+  | { kind: "clarify"; code: "missing-product" | "bare-product" | "large-qty" | "large-batches" | "zero-qty" | "missing-target"; options: string[]; readback: string }
+  | { kind: "unknown"; readback: string };
 
-const norm=(s:string)=>s.toLowerCase().replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
- .replace(/[ً-ٰٟ]/g,"").replace(/[إأآ]/g,"ا").replace(/ة/g,"ه").replace(/ى/g,"ي").replace(/\s+/g," ").trim();
-const NUM:Record<string,number>={واحد:1,واحده:1,اتنين:2,اثنين:2,تلاته:3,ثلاثه:3,اربعه:4,خمسه:5,سته:6,سبعه:7,تمانيه:8,ثمانيه:8,تسعه:9,عشره:10,حداشر:11,اتناشر:12,تلاتاشر:13,اربعتاشر:14,خمستاشر:15,ستاشر:16,سبعتاشر:17,تمنتاشر:18,تسعتاشر:19,عشرين:20,تلاتين:30,اربعين:40,خمسين:50,ستين:60,سبعين:70,تمانين:80,تسعين:90,ميه:100,مائه:100,ميتين:200,الف:1000};
-export function parseMasriNumber(text:string):number|null{
- const t=norm(text); const digit=t.match(/\d+(?:[.,]\d+)?/); if(digit) return Number(digit[0].replace(",","."));
- let total=0,found=false;
- for(const raw of t.split(" ")){ const w=raw.startsWith("و")&&NUM[raw.slice(1)]!=null?raw.slice(1):raw; if(NUM[w]!=null){total+=NUM[w];found=true;} if(w==="ونص"||w==="نص"){total+=.5;found=true;} if(w==="وربع"||w==="ربع"){total+=.25;found=true;} }
- return found?total:null;
+/** سياق متابعة قصير: «زود واحد كمان»، «خليه نص كيلو»، «والهامش؟» */
+export interface VoiceContext { lastIntent?: VoiceIntent | null; lastProductQuery?: string }
+
+const norm = (s: string) => s.toLowerCase()
+  .replace(/½/g, " نص ").replace(/¼/g, " ربع ").replace(/¾/g, " تلات ارباع ")
+  .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+  .replace(/٫/g, ".").replace(/٬/g, "")
+  .replace(/[ً-ٰٟـ]/g, "")
+  .replace(/[إأآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي")
+  .replace(/ؤ/g, "و").replace(/ئ/g, "ي")
+  .replace(/[؟?!،؛:()"«»]/g, " ")
+  .replace(/\s+/g, " ").trim();
+
+const NUM: Record<string, number> = {
+  صفر: 0, واحد: 1, واحده: 1, وحده: 1, اتنين: 2, اثنين: 2, تنين: 2, تلاته: 3, ثلاثه: 3, تلات: 3, ثلاث: 3,
+  اربعه: 4, اربع: 4, خمسه: 5, خمس: 5, سته: 6, ست: 6, سبعه: 7, سبع: 7, تمانيه: 8, ثمانيه: 8, تمن: 8,
+  تسعه: 9, تسع: 9, عشره: 10, عشر: 10, حداشر: 11, احداشر: 11, اتناشر: 12, اثناشر: 12, تلاتاشر: 13,
+  اربعتاشر: 14, خمستاشر: 15, ستاشر: 16, سبعتاشر: 17, تمنتاشر: 18, تسعتاشر: 19, عشرين: 20, تلاتين: 30,
+  اربعين: 40, خمسين: 50, ستين: 60, سبعين: 70, تمانين: 80, تسعين: 90,
+  ميه: 100, مائه: 100, ميتين: 200, متين: 200, تلتميه: 300, تلاتميه: 300, اربعميه: 400,
+  خمسوميه: 500, خمسميه: 500, ستميه: 600, سبعميه: 700, تمنميه: 800, ثمانميه: 800, تسعميه: 900,
+  الف: 1000, الفين: 2000, الاف: 1000,
+  نص: 0.5, نصف: 0.5, ربع: 0.25, تلت: 1 / 3, ثلث: 1 / 3, ثمن: 0.125,
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, dozen: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
+  seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50,
+  sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100, thousand: 1000,
+  half: 0.5, quarter: 0.25, third: 1 / 3,
+};
+/** أرقام مصري/إنجليزي منطوقة: «مية وخمسين» ١٥٠، «خمس مية» ٥٠٠،
+ *  «اتنين إلا ربع» ١٫٧٥، «اتناشر ونص» ١٢٫٥، "two and a half" ٢٫٥. */
+export function parseMasriNumber(text: string): number | null {
+  const t = norm(text);
+  const frac = t.match(/(\d+)\s*\/\s*(\d+)/);
+  if (frac && Number(frac[2]) !== 0) return Number(frac[1]) / Number(frac[2]);
+  const digit = t.match(/\d+(?:\.\d+)?/);
+  let total = digit ? Number(digit[0]) : 0;
+  let found = Boolean(digit);
+  let last = digit ? total : 0;
+  let subtract = false;
+  for (const raw of t.split(" ")) {
+    if (raw === "الا" || raw === "minus" || raw === "less") { subtract = true; continue; }
+    if (raw === "a" || raw === "an" || raw === "and" || raw === "و") continue;
+    const w = raw.startsWith("و") && NUM[raw.slice(1)] != null ? raw.slice(1) : raw;
+    const v = NUM[w];
+    if (v == null) continue;
+    found = true;
+    if (subtract) { total -= v; subtract = false; last = v; continue; }
+    // «خمس مية» / «عشرين ألف» / "five hundred": المضاعف بعد عدد صغير وحده
+    if ((v === 100 || v === 1000) && last >= 2 && last < v && Math.abs(total - last) < 1e-9) {
+      total = last * v;
+    } else total += v;
+    last = v;
+  }
+  return found ? Math.round(total * 1000) / 1000 : null;
 }
-const SCREENS:[string,string[]][]=[["pos",["كاشير","بيع","فاتوره"]],["production",["انتاج","وصفات","مصنع"]],["branches",["فروع","تحويلات"]],["cakes",["تورت","طلبات"]],["inventory",["مخزون","صلاحيه"]],["shifts",["ورديات","قفل","تقغيل","تقفيل"]],["owner",["تقارير","مالك"]],["accounting",["محاسبه","اجهزه"]],["settings",["اعدادات","مستخدمين"]],["today",["حاله اليوم","الرئيسيه"]]];
-export function parseVoice(raw:string):VoiceIntent{
- const t=norm(raw);
- if(/اعتمد.*تحويل|وافق.*تحويل/.test(t)) return {kind:"transfer-approve",needsPin:true,readback:"اعتماد أحدث تحويل مستني؟ أكد بالرقم السري."};
- if(/(جهز|خلص|سلم).*تورته|تقدم.*طلب/.test(t)) return {kind:"cake-advance",needsPin:true,readback:"تقديم أحدث طلب تورتة للخطوة اللي بعدها؟ أكد بالرقم السري."};
- if(/انتج|شغل|اعمل تشغيله|تشغيله/.test(t)){
-   const batches=parseMasriNumber(t)??1;
-   const product=t.replace(/.*?(?:انتج|شغل|تشغيله)\s*/,"").replace(/\d+.*$/,"").trim()||"الوصفة المختارة";
-   return {kind:"production",productQuery:product,batches:Math.max(1,Math.round(batches)),needsPin:true,readback:`تسجيل ${batches} تشغيلة ${product}؟ أكد بالرقم السري.`};
- }
- if(/بيعنا|بعنا|مبيعات|كسبنا|هامش|مبيعاتنا/.test(t)) return {kind:"query",topic:/هامش|كسبنا/.test(t)?"margin":"sales",readback:"مبيعات وهامش النهاردة"};
- if(/هالك|هدر/.test(t)) return {kind:"query",topic:"waste",readback:"الهالك النهاردة"};
- if(/صلاحي|هيخلص|قرب يخلص|منتهي/.test(t)) return {kind:"query",topic:"expiry",readback:"اللي قربت صلاحيته تخلص"};
- if(/باقي|مخزون|عندنا كام/.test(t)){const q=t.replace(/باقي|مخزون|عندنا كام|كام|في|الفرع/g,"").trim();return{kind:"query",topic:"stock",productQuery:q||undefined,readback:q?`باقي ${q}`:"حالة المخزون"};}
- if(/تورت.*النهارده|طلبات.*النهارده|تسليم/.test(t)) return {kind:"query",topic:"cakes",readback:"طلبات التورت والتسليمات"};
- if(/ورديه|درج|قفلنا|النقديه/.test(t)) return {kind:"query",topic:"shift",readback:"حالة الوردية والدرج"};
- if(/ضيف|حط|زود|بيع/.test(t)){
-   const n=parseMasriNumber(t)??1;
-   const qty=/نص كيلو/.test(t)?500:/ربع كيلو/.test(t)?250:/جرام/.test(t)?Math.round(n):Math.round(n*1000);
-   const product=t.replace(/ضيف|حط|زود|بيع|كيلو|كجم|جرام|نص|ربع|علبه|قطعه|قطع|علب/g,"").replace(/\d+(?:[.,]\d+)?/g,"").replace(/\s+/g," ").trim();
-   if(product) return {kind:"pos-add",productQuery:product,qtyMilli:qty,readback:`إضافة ${String(qty/1000).replace(/[0-9]/g,d=>"٠١٢٣٤٥٦٧٨٩"[Number(d)]).replace(".", "٫")} ${/كيلو/.test(t)?"كيلو":""} ${product} للفاتورة؟`};
- }
- for(const [screen,words] of SCREENS) if(words.some(w=>t.includes(norm(w)))&&/افتح|روح|وديني|شاشه/.test(t))
-   return {kind:"navigate",screen,readback:`فتح ${words[0]}`};
- return {kind:"unknown",readback:"مش فاهم الأمر. جرّب: ضيف نص كيلو كنافة، أو باقي البسبوسة كام، أو بيعنا كام النهاردة."};
+
+const arNum = (n: number) => String(Math.round(n * 1000) / 1000)
+  .replace(/[0-9]/g, (d) => "٠١٢٣٤٥٦٧٨٩"[Number(d)]).replace(".", "٫");
+
+const FILLER = /(^|\s)(من فضلك|لو سمحت|بعد اذنك|بسرعه|يلا|علي الفاتوره|للفاتوره|في الفاتوره|علي الحساب|please|for me|to the invoice|on the invoice)(?=\s|$)/g;
+const QTY_WORDS = new Set([...Object.keys(NUM), "كيلو", "كيلوين", "كجم", "جرام", "جم", "علبه", "علبتين", "علب", "قطعه", "قطعتين", "قطع", "واحده", "kilo", "kilos", "kg", "gram", "grams", "g", "box", "boxes", "piece", "pieces", "الا", "و", "and", "a", "an", "of"]);
+function cleanProduct(seg: string): string {
+  return seg.split(" ").filter((w) => w && !QTY_WORDS.has(w) && !/^\d+(?:\.\d+)?$/.test(w))
+    .join(" ").replace(/\s+/g, " ").trim();
 }
-export const VOICE_EXAMPLES=[
- "ضيف نص كيلو كنافة بالفسدق وعلبه بسبوسة",
- "باقي الكنافة كام في الفرع؟",
- "بيعنا كام النهاردة والهامش كام؟",
- "إيه اللي قربت صلاحيته تخلص؟",
- "انتج تلات تشغيلات بسبوسة",
- "اعتمد التحويل اللي مستني",
- "طلبات التورت اللي تسليمها النهاردة إيه؟",
- "الدرج والوردية واقفين فين؟",
+
+/** كمية شريحة واحدة: «نص كيلو»، «كيلو إلا ربع»، «٢٥٠ جرام»، «علبتين»، "half a kilo". */
+function parseItem(segRaw: string): VoiceItem {
+  const seg = norm(segRaw).replace(FILLER, " ").replace(/\s+/g, " ").trim();
+  const n = parseMasriNumber(seg);
+  let qtyMilli: number; let unit: VoiceItem["unit"] = null; let explicit = n != null;
+  if (/كيلوين|two kilos/.test(seg)) { qtyMilli = 2000; unit = "kg"; explicit = true; }
+  else if (/علبتين|two boxes/.test(seg)) { qtyMilli = 2000; unit = "box"; explicit = true; }
+  else if (/قطعتين|two pieces/.test(seg)) { qtyMilli = 2000; unit = "piece"; explicit = true; }
+  else if (/جرام|(^|\s)جم(\s|$)|grams?\b|\bg\b/.test(seg)) { qtyMilli = Math.round(n ?? 0); unit = "g"; }
+  else if (/كيلو|كجم|kilos?\b|\bkg\b/.test(seg)) {
+    unit = "kg";
+    // «كيلو ونص» بلا عدد قبلها = ١٫٥ مش ٠٫٥؛ «نص كيلو» = ٠٫٥
+    const base = /تمن كيلو/.test(seg) && n === 8 ? 0.125 : n == null ? 1 : ((/كيلو\s+و(نص|ربع|تلت)/.test(seg) && n < 1) || n < 0 ? 1 + n : n);
+    qtyMilli = Math.round(base * 1000); explicit = true;
+  } else if (/علبه|علب|boxes?\b/.test(seg)) { qtyMilli = Math.round((n ?? 1) * 1000); unit = "box"; explicit = true; }
+  else if (/قطعه|قطع|pieces?\b/.test(seg)) { qtyMilli = Math.round((n ?? 1) * 1000); unit = "piece"; explicit = true; }
+  else qtyMilli = Math.round((n ?? 1) * 1000);
+  return { productQuery: cleanProduct(seg), qtyMilli, unit, explicitQty: explicit };
+}
+
+const itemLabel = (it: VoiceItem) => {
+  const q = it.unit === "g" ? `${arNum(it.qtyMilli)} جرام`
+    : it.unit === "kg" ? `${arNum(it.qtyMilli / 1000)} كيلو`
+    : it.unit === "box" ? `${arNum(it.qtyMilli / 1000)} علبة`
+    : it.unit === "piece" ? `${arNum(it.qtyMilli / 1000)} قطعة`
+    : arNum(it.qtyMilli / 1000);
+  return `${q} ${it.productQuery}`;
+};
+
+const SCREENS: [string, string[]][] = [
+  ["executive", ["مراسلات", "رسايل", "messages", "inbox"]],
+  ["pos", ["كاشير", "نقطه البيع", "cashier", "pos"]],
+  ["production", ["انتاج", "وصفات", "مصنع", "production", "recipes", "factory"]],
+  ["branches", ["فروع", "تحويلات", "branches", "transfers"]],
+  ["cakes", ["تورت", "طلبات التورت", "cakes", "cake orders"]],
+  ["inventory", ["مخزون", "صلاحيه", "inventory", "stock screen"]],
+  ["shifts", ["ورديات", "قفل اليوم", "shifts"]],
+  ["owner", ["تقارير المالك", "تقارير", "owner reports", "reports"]],
+  ["accounting", ["محاسبه", "اجهزه", "accounting", "devices"]],
+  ["settings", ["اعدادات", "مستخدمين", "settings", "users"]],
+  ["today", ["حاله اليوم", "الرئيسيه", "today", "home", "dashboard"]],
 ];
-/** وضع زبون واقف: لا هامش ولا تكلفة تتقال بصوت. */
-export const customerSafe=(topic:string)=>topic!=="margin"&&topic!=="waste";
+
+const EN_PRODUCT: [RegExp, string][] = [
+  [/\bbasbousa\b/g, "بسبوسه"], [/\bkunafa\b|\bkonafa\b/g, "كنافه"], [/\bbaklava\b/g, "بقلاوه"],
+  [/\bgateau\b/g, "جاتوه"], [/\beclair\b/g, "اكلير"], [/\bgullash\b|\bgoulash\b/g, "جلاش"],
+  [/\bharissa\b/g, "هريسه"], [/\bmille[ -]?feuille\b/g, "ميل فاي"], [/\bswiss ?roll\b/g, "سويسرول"],
+  [/\btart\b/g, "تارت"], [/\bmixed box\b/g, "علبه مشكل"], [/\bdates\b/g, "تمر"],
+];
+
+export function parseVoice(rawInput: string, ctx: VoiceContext = {}): VoiceIntent {
+  let raw = rawInput ?? "";
+  for (const [re, r] of EN_PRODUCT) raw = raw.replace(re, r);
+  const t = norm(raw).replace(FILLER, " ").replace(/\s+/g, " ").trim();
+  const sure = /متاكد|اكيد|\bconfirmed\b/.test(t);
+  const body = t.replace(/متاكد|اكيد|\bconfirmed\b/g, "").replace(/\s+/g, " ").trim();
+  if (!body) return { kind: "unknown", readback: "ما سمعتش أمر. قول: ضيف نص كيلو كنافة، أو باقي البسبوسة كام." };
+
+  /* ---- تحكم: إلغاء/تراجع/تكرار/تأكيد صوتي (لا ينفذ فلوس وحده) ---- */
+  if (/^(لا|لأ|الغاء|الغي|بلاش|وقف|سيبك|خلاص بلاش|cancel|stop|never ?mind|no)$/.test(body) || /^(الغي|الغاء) (الامر|ده|كده)/.test(body))
+    return { kind: "control", action: "cancel", readback: "اتلغى الأمر، ما اتنفذش حاجة." };
+  if (/تراجع|رجع اللي|شيل اللي ضفته|undo|take it back/.test(body))
+    return { kind: "control", action: "undo", readback: "تراجع" };
+  if (/^(قول تاني|كرر|عيد|repeat|say it again)$/.test(body))
+    return { kind: "control", action: "repeat", readback: "تكرار" };
+  if (/بتعمل ايه|ساعدني|مساعده|اوامر الصوت|help|what can you do/.test(body))
+    return { kind: "control", action: "help", readback: "أوامر الصوت" };
+  if (/زبون واقف|في زبون|customer (is )?here|customer present/.test(body) && !/مشي|خلص|مفيش|no customer|customer left/.test(body))
+    return { kind: "control", action: "customer-on", readback: "وضع زبون واقف شغال — الأرقام الداخلية مش هتتقال بصوت." };
+  if (/الزبون مشي|مفيش زبون|اقفل وضع الزبون|customer left|no customer/.test(body))
+    return { kind: "control", action: "customer-off", readback: "وضع زبون واقف اتقفل." };
+  if (/^(ايوه|اه|تمام|اكد|موافق|نفذ|yes|confirm|ok|okay|go ahead)$/.test(body))
+    return { kind: "control", action: "confirm", readback: "تأكيد" };
+
+  /* ---- متابعة على آخر أمر ---- */
+  const last = ctx.lastIntent;
+  if (/زود واحد كمان|واحد كمان|نفسه تاني|نفس الطلب|كرر نفس|same again|one more/.test(body) && last?.kind === "pos-add")
+    return { ...last, readback: `تاني: ${last.items.map(itemLabel).join(" و")} للفاتورة؟` };
+  if (/^(خليه|خليها|غيره|make it)(\s|$)/.test(body) && last?.kind === "pos-add" && last.items.length === 1) {
+    const it = parseItem(`${body.replace(/^(خليه|خليها|غيره|make it)\s*/, "")} ${last.items[0].productQuery}`);
+    if (it.qtyMilli > 0) return { kind: "pos-add", productQuery: it.productQuery, qtyMilli: it.qtyMilli, items: [it], readback: `تبقى ${itemLabel(it)} للفاتورة؟` };
+  }
+
+  if (/واحد كمان|نفسه تاني|نفس الطلب|same again|one more/.test(body))
+    return { kind: "unknown", readback: "مفيش طلب قبل كده أكرره. قول الصنف والكمية الأول." };
+
+  /* ---- شغل الكاشير في الطابور: علّق/رجّع/شيل/خصم من غير ما يسيب الزبون ---- */
+  if (/^(علق|علقي|hold)(\s|$)/.test(body) && /(فاتوره|invoice|دي|this)/.test(body))
+    return { kind: "pos-hold", readback: "تعليق الفاتورة الحالية وبدء واحدة جديدة؟" };
+  if (/^(رجع|هات|كملي|كمل|recall|bring back)(\s|$)/.test(body) && /(معلقه|المعلقه|held)/.test(body))
+    return { kind: "pos-recall", readback: "استرجاع فاتورة معلقة؟" };
+  if (/^(شيل|احذف|remove|take off)(\s|$)/.test(body) && !/اللي ضفته/.test(body)) {
+    const q = cleanProduct(body.replace(/^(شيل|احذف|remove|take off)\s*/, "")
+      .replace(/من الفاتوره|from the invoice/g, " "));
+    if (q) return { kind: "pos-remove", productQuery: q, readback: `شيل ${q} من الفاتورة؟` };
+  }
+  if (/(خصم|discount)/.test(body) && !/(حد|كام|اقدر|limit|how much)/.test(body)) {
+    const n = parseMasriNumber(body);
+    if (n != null && n > 0 && n <= 50 && (/(في الميه|٪|%|percent|خصم\s+\d|discount\s+\d)/.test(body) || /^(اعمل|اديني|حط|give|apply)/.test(body)))
+      return { kind: "pos-discount", pct: n, readback: `خصم ${arNum(n)}٪ على الفاتورة؟` };
+  }
+  /* استلام تحويل وصل فرعه — برقم سري، والفرق باللمس بس */
+  if (/(استلمت|استلام|اكد استلام|receive|confirm receipt)/.test(body) && /(تحويل|transfer)/.test(body))
+    return { kind: "transfer-receive", needsPin: true, readback: "تأكيد استلام التحويل اللي وصل فرعك مطابق؟ هراجعه معاك قبل الرقم السري." };
+  /* تسليم تورتة جاهزة وقبض الباقي — شغلانة الكاشير مش تقديم تحضير */
+  if (/^(سلم|تسليم|deliver|hand over)(\s|$)/.test(body) && /(تورته|تورت|طلب|cake)/.test(body)) {
+    const nameQuery = body.replace(/^(سلم|تسليم|deliver|hand over)\s*/, "")
+      .replace(/طلب\s*/, "").replace(/التورته|تورته|التورت|تورت|cake|ready|the/g, "")
+      .replace(/بتاعه|بتاع/g, "").trim() || undefined;
+    return { kind: "cake-deliver", nameQuery, needsPin: true, readback: "تسليم تورتة جاهزة وقبض الباقي؟ هراجع معاك الطلب والباقي قبل الرقم السري." };
+  }
+  /* هالك آخر اليوم بصوت: «سجل هالك نص كيلو كنافة عشان صلاحيتها خلصت» */
+  if (/^(سجل|سجلي|record)(\s|$)/.test(body) && /(هالك|waste)/.test(body)) {
+    const rest = body.replace(/^(سجل|سجلي|record)\s*/, "").replace(/^(هالك|waste)\s*/, "");
+    const reasonSplit = rest.split(/\s+(?:عشان|بسبب|لأن|لان|because|reason)\s+/);
+    const item = parseItem(reasonSplit[0]);
+    const reason = (reasonSplit[1] ?? "").trim();
+    if (!item.productQuery)
+      return { kind: "clarify", code: "missing-product", options: [], readback: "هالك إيه؟ قول: سجل هالك نص كيلو كنافة عشان صلاحيتها خلصت." };
+    if (!item.explicitQty)
+      return { kind: "clarify", code: "missing-product", options: [], readback: `هالك قد إيه ${item.productQuery}؟ قول الكمية والسبب.` };
+    if (item.qtyMilli <= 0)
+      return { kind: "clarify", code: "zero-qty", options: [], readback: "الكمية صفر — قول كمية أكبر من صفر." };
+    if (!reason)
+      return { kind: "clarify", code: "missing-target",
+        options: [`سجل هالك ${itemLabel(item)} عشان صلاحيتها خلصت`, `سجل هالك ${itemLabel(item)} عشان تلف`, `سجل هالك ${itemLabel(item)} عشان وقع`],
+        readback: "سبب الهالك إيه؟ اختار أو قول: سجل هالك … عشان …" };
+    return { kind: "waste-record", productQuery: item.productQuery, qtyMilli: item.qtyMilli, unit: item.unit,
+      reason, needsPin: true, readback: `تسجيل هالك ${itemLabel(item)} — السبب: ${reason}؟` };
+  }
+  /* قفل الوردية ومصروف الدرج: عدّ وفلوس باللمس — الصوت يودّي للشاشة بصراحة */
+  if (/^(اقفل|قفل|close)(\s|$)/.test(body) && /(ورديه|ورديتي|shift)/.test(body))
+    return { kind: "navigate", screen: "shifts", readback: "قفل الوردية بعدّ أعمى في شاشة الورديات — العدّ باللمس مش بالصوت" };
+  if (/(مصروف|expense)/.test(body) && /(درج|drawer|كاش|cash)/.test(body))
+    return { kind: "navigate", screen: "shifts", readback: "مصروف الدرج بيتسجل من شاشة الورديات بالمبلغ والفئة" };
+
+  /* ---- اعتماد تحويل / تقديم تورتة (رقم سري دايمًا) ---- */
+  if (/(اعتمد|وافق علي|مرر|approve)/.test(body) && /(تحويل|transfer)/.test(body)) {
+    const branchQuery = body.replace(/.*?(?:تحويل|transfer)\s*/, "")
+      .replace(/اللي مستني|المستني|مستني|pending|اللي جاي|بتاع/g, "").trim() || undefined;
+    return { kind: "transfer-approve", branchQuery, needsPin: true, readback: "اعتماد تحويل مستني؟ هراجع معاك التحويل بعينه قبل الرقم السري." };
+  }
+  /* ---- إنشاء تحويل من المصنع لفرع: شغلانة مسؤول المصنع اليومية ---- */
+  if (/^(حول|ابعت|ودي|transfer|send)(\s|$)/.test(body) && /(لفرع|للمطافي|للجارحي|لعبد العليم|to\s|branch)/.test(body)
+      && !/(رساله|message)/.test(body)) {
+    const toSplit = body.split(/\s+(?:لفرع|الى فرع|ل|to)\s+/);
+    const branchQuery = toSplit.length > 1 ? toSplit.slice(1).join(" ").replace(/^فرع\s*/, "").trim() || undefined : undefined;
+    const item = parseItem(toSplit[0].replace(/^(حول|ابعت|ودي|transfer|send)\s*/, ""));
+    if (!item.productQuery)
+      return { kind: "clarify", code: "missing-product", options: [], readback: "تحوّل إيه؟ قول: حوّل خمسة كيلو بسبوسة لفرع ميدان المطافي." };
+    if (item.qtyMilli <= 0)
+      return { kind: "clarify", code: "zero-qty", options: [], readback: "الكمية صفر — قول كمية أكبر من صفر." };
+    if (!item.explicitQty)
+      return { kind: "clarify", code: "missing-product", options: [], readback: `تحوّل قد إيه ${item.productQuery}؟ قول الكمية، زي: حوّل خمسة كيلو ${item.productQuery} لفرع ميدان المطافي.` };
+    return { kind: "transfer-create", productQuery: item.productQuery, qtyMilli: item.qtyMilli, unit: item.unit,
+      branchQuery, readback: `تحويل ${itemLabel(item)} من المصنع${branchQuery ? ` لفرع ${branchQuery}` : ""}؟ هيستنى اعتماد المدير.` };
+  }
+  if (/(جهز|خلص|قدم|advance|mark)/.test(body) && /(تورته|تورت|طلب|cake)/.test(body) && !/كام|ايه اللي|what/.test(body)) {
+    const nameQuery = body.replace(/^(جهز|خلص|قدم|advance|mark)\s*/, "")
+      .replace(/طلب\s*/, "").replace(/التورته|تورته|التورت|تورت|cake|ready|done/g, "")
+      .replace(/بتاعه|بتاع|لـ|لل/g, "").trim() || undefined;
+    return { kind: "cake-advance", nameQuery, needsPin: true, readback: "تقديم طلب تورتة للخطوة اللي بعدها؟ هراجع معاك الطلب بعينه قبل الرقم السري." };
+  }
+
+  if (/^(اطلب|عايز|request|order)(\s|$)/.test(body) && /(من المصنع|from the factory|تحويل|transfer)/.test(body)
+      && !/(رساله|message)/.test(body)) {
+    const rest = body.replace(/^(اطلب|عايز|request|order)\s*/, "")
+      .replace(/^تحويل\s*/, "").replace(/\s+(?:من المصنع|from the factory)\s*$/, "");
+    const item = parseItem(rest);
+    if (!item.productQuery)
+      return { kind: "clarify", code: "missing-product", options: [], readback: "تطلب إيه من المصنع؟ قول: اطلب خمسة كيلو بسبوسة من المصنع." };
+    if (!item.explicitQty)
+      return { kind: "clarify", code: "missing-product", options: [], readback: `تطلب قد إيه ${item.productQuery}؟ قول الكمية، زي: اطلب خمسة كيلو ${item.productQuery} من المصنع.` };
+    if (item.qtyMilli <= 0)
+      return { kind: "clarify", code: "zero-qty", options: [], readback: "الكمية صفر — قول كمية أكبر من صفر." };
+    return { kind: "transfer-create", productQuery: item.productQuery, qtyMilli: item.qtyMilli, unit: item.unit,
+      readback: `طلب تحويل ${itemLabel(item)} من المصنع لفرعك؟ هيستنى اعتماد المدير.` };
+  }
+
+  /* ---- إرسال رسالة جوه السيستم: شغل المدير اليومي بدل واتساب ---- */
+  if (/^(ابعت|ارسل|ابعتي|send)(\s|$)/.test(body) && /(رساله|رسايل|message|announcement|اعلان)/.test(body)) {
+    const scope = /(للكل|لكل الفروع|all branches|everyone|announcement|اعلان)/.test(body) ? "all" as const
+      : /(للمصنع|factory)/.test(body) ? "factory" as const : "branch" as const;
+    const branchQuery = scope === "branch"
+      ? body.replace(/^(ابعت|ارسل|ابعتي|send)\s*/, "").replace(/(رساله|message)\s*/, "")
+          .replace(/^(لفرع|ل|to)\s*/, "").split(/\s+(ان|إن|that)\s+/)[0].trim() || undefined
+      : undefined;
+    const textMatch = rawInput.match(/(?:^|\s)(?:إن|ان|that)\s+(.+)$/i) ?? rawInput.match(/[:：]\s*(.+)$/);
+    const text = (textMatch?.[1] ?? "").trim().replace(/[؟?]+$/, "");
+    if (text.length < 3)
+      return { kind: "clarify", code: "missing-target", options: [], readback: "ابعت إيه؟ قول: ابعت رسالة للكل إن فيه اجتماع بكرة." };
+    return { kind: "message-send", text, scope, branchQuery,
+      readback: `رسالة ${scope === "all" ? "للكل" : scope === "factory" ? "للمصنع" : "لفرع"}: «${text}»؟` };
+  }
+
+  if (/^(افتح|روح|وديني|شاشه|open|go to|take me)(\s|$)/.test(body)) {
+    for (const [screen, words] of SCREENS)
+      if (words.some((w) => body.includes(norm(w))))
+        return { kind: "navigate", screen, readback: `فتح ${words[0]}` };
+  }
+
+  /* ---- احتياج الفروع: سؤال المصنع الأول قبل ما ينتج أو يحوّل ---- */
+  if (/(فروع|فرع|branches?)/.test(body) && /(ناقص|محتاج|احتياج|needs?|short)/.test(body) && !/^(حول|ابعت|transfer|send)/.test(body))
+    return { kind: "query", topic: "branch-needs", readback: "احتياج الفروع" };
+
+  /* ---- خطة بكرة قبل الإنتاج: «ننتج إيه بكرة؟» سؤال مش أمر إنتاج ---- */
+  if (/بكره|خطه بكره|ننتج ايه|توقع|المقترح|forecast|tomorrow|produce tomorrow/.test(body))
+    return { kind: "query", topic: "forecast", readback: "خطة بكرة" };
+
+  /* ---- إنتاج ---- */
+  if (/^(انتج|شغل|اعمل|جهز|produce|make|run)(\s|$)/.test(body) && /(تشغيل|انتاج|batch|batches)/.test(body)
+      || /^(انتج|produce)(\s|$)/.test(body) || /تشغيلتين|تشغيلات|تشغيله/.test(body) && /^(تشغيل|اعمل|شغل)/.test(body)) {
+    const batches = /تشغيلتين|two batches/.test(body) ? 2 : Math.round(parseMasriNumber(body) ?? 1);
+    const product = cleanProduct(body
+      .replace(/^(انتج|شغل|اعمل|جهز|produce|make|run)\s*/, "")
+      .replace(/تشغيلتين|تشغيلات|تشغيله|batches|batch|من/g, " "));
+    if (!product) return { kind: "clarify", code: "missing-product", options: [], readback: "تنتج إيه؟ اختار وصفة من اللي تحت أو قول اسمها." };
+    if (batches <= 0) return { kind: "clarify", code: "zero-qty", options: [], readback: "عدد التشغيلات صفر — قول عدد أكبر من صفر." };
+    if (batches > 20 && !sure) return { kind: "clarify", code: "large-batches", options: [`انتج ${batches} تشغيلة ${product} متأكد`], readback: `${arNum(batches)} تشغيلة ${product} عدد كبير — متأكد؟` };
+    return { kind: "production", productQuery: product, batches, needsPin: true, readback: `تسجيل ${arNum(batches)} تشغيلة ${product}؟ أكد بالرقم السري.` };
+  }
+
+  /* ---- أسئلة الشغل التقيل ---- */
+  if (/مستني قراري|مستنيه قراري|قراراتي|محتاج قراري|قرارات مستنيه|مستني تصرفي|محتاج تصرفي|تصرفي دلوقتي|what needs my decision|my decisions|decisions waiting|what needs my action/.test(body))
+    return { kind: "query", topic: "decisions", readback: "اللي مستني قرارك" };
+  if (/كلمني عن النهارده|ملخص النهارده|ملخص اليوم|ايه اخبار النهارده|اخبار الشغل|briefing|summary of today|how is today/.test(body))
+    return { kind: "query", topic: "briefing", readback: "ملخص النهاردة" };
+  if (/مصروفات|مصاريف|expenses?|spending/.test(body))
+    return { kind: "query", topic: "expenses", readback: "المصروفات" };
+  if (/اضعف فرع|اقل فرع|اوحش فرع|weakest branch|worst branch|lowest branch/.test(body))
+    return { kind: "query", topic: "weakest-branch", readback: "أضعف فرع" };
+  if (/موردين|ديون|علينا كام|مديونيه|suppliers?|what do we owe|owed/.test(body))
+    return { kind: "query", topic: "suppliers", readback: "الموردين والديون" };
+  if (/(امبارح|امس|yesterday)/.test(body) && /(بيعنا|بعنا|مبيعات|ايراد|sales|sold|sell|revenue)/.test(body))
+    return { kind: "query", topic: "yesterday", readback: "مبيعات امبارح" };
+  if (/احسن فرع|افضل فرع|best branch|top branch/.test(body))
+    return { kind: "query", topic: "best-branch", readback: "أحسن فرع" };
+  if (/هدف|target|goal/.test(body) && /كام|وصلنا|فين|how|progress/.test(body))
+    return { kind: "query", topic: "target", readback: "الهدف وصلنا لفين" };
+  if (/هامش|كسبنا|ربحنا|margin|profit/.test(body))
+    return { kind: "query", topic: "margin", readback: "الهامش" };
+  if (/بيعنا|بعنا|مبيعات|ايراد|sales|revenue|how much did we sell|sold today/.test(body))
+    return { kind: "query", topic: "sales", readback: "مبيعات النهاردة" };
+  if (/هالك|هدر|waste/.test(body))
+    return { kind: "query", topic: "waste", readback: "الهالك" };
+  if (/(خامات|مواد خام|ingredients?|reorder)/.test(body) && /(قرب|يخلص|نطلب|running low|order)/.test(body))
+    return { kind: "query", topic: "reorder", readback: "خامات قربت تخلص" };
+  if (/صلاحي|هيخلص|قرب يخلص|قربت تخلص|منتهي|expir|running low/.test(body))
+    return { kind: "query", topic: "expiry", readback: "اللي قربت صلاحيته تخلص" };
+  if (/تحويلات|التحويل|transfers?/.test(body) && /مستني|وصل|فين|كام|pending|status/.test(body))
+    return { kind: "query", topic: "transfers", readback: "حالة التحويلات" };
+  if (/بكام|سعر|تمن|price|how much is/.test(body)) {
+    const q = cleanProduct(body.replace(/بكام|سعر|تمن|الكيلو|price|how much is/g, " "));
+    if (q) return { kind: "query", topic: "price", productQuery: q, readback: `سعر ${q}` };
+  }
+  if (/تورت|طلبات|تسليم|cakes?/.test(body) && !/^(افتح|روح|open|go)/.test(body))
+    return { kind: "query", topic: "cakes", readback: "طلبات التورت والتسليمات" };
+  if (/ورديه|ورديتي|ورديات|درج|قفلنا|ما قفل|مقفلش|قفلش|لسه مفتوحه|النقديه|drawer|shift|cash|not closed/.test(body))
+    return { kind: "query", topic: "shift", productQuery: /درج|drawer/.test(body) ? "drawer" : undefined, readback: "حالة الوردية والدرج" };
+  if (/معلقات|معلقه|held invoices?|held/.test(body))
+    return { kind: "query", topic: "held", readback: "الفواتير المعلقة" };
+  if (/(خصم|discount)/.test(body) && /(حد|كام|اقدر|limit|how much)/.test(body))
+    return { kind: "query", topic: "discount", readback: "حد الخصم بتاعك" };
+  if (/مرتجعات|مرتجع|returns?/.test(body) && /(كام|النهارده|ايه|today|how)/.test(body))
+    return { kind: "query", topic: "returns", readback: "مرتجعات النهاردة" };
+  if (/رسايل|مراسلات|رساله|messages?|inbox/.test(body) && !/^(افتح|روح|open|go)/.test(body))
+    return { kind: "query", topic: "messages", readback: "الرسايل المفتوحة" };
+  if (/^(عندنا|فيه|do we have|is there)(\s|$)/.test(body)) {
+    const q = cleanProduct(body.replace(/^(عندنا|فيه|do we have|is there)\s*/, ""));
+    if (q) return { kind: "query", topic: "stock", productQuery: q, readback: `باقي ${q}` };
+  }
+  if (/باقي|مخزون|عندنا كام|فاضل|stock|left|how many|how much.*have/.test(body)) {
+    const q = cleanProduct(body.replace(/باقي|مخزون|عندنا|فاضل|في الفرع|في الفروع|كام|ايه|stock|left|how many|how much|have|we|do/g, " "));
+    return { kind: "query", topic: "stock", productQuery: q || ctx.lastProductQuery, readback: q ? `باقي ${q}` : "حالة المخزون" };
+  }
+
+  /* ---- إضافة للفاتورة: فعل صريح أو اختصار كاشير «نص كيلو كنافة» ---- */
+  const posVerb = /^(ضيف|حط|زود|هات|بيع|اديني|add|put|get me|sell)(\s|$)/.test(body);
+  const shorthand = /^(نص|ربع|تلت|كيلو|كيلوين|علبه|علبتين|قطعه|قطعتين|\d|واحد|اتنين|تلاته|اربعه|خمسه|half|quarter|one|two|three)(\s|$)/.test(body)
+    && /(كيلو|جرام|علبه|قطعه|kilo|kg|gram|box|piece)/.test(body);
+  if (posVerb || shorthand) {
+    const rest = body.replace(/^(ضيف|حط|زود|هات|بيع|اديني|add|put|get me|sell)\s*/, "");
+    const rawSegs = rest.split(/\s+و\s+|\s+و(?=نص|ربع|تلت|كيلو|كيلوين|علبه|علبتين|قطعه|قطعتين|واحد|اتنين|تلاته|تلات|اربعه|اربع|خمسه|خمس|سته|ست|سبعه|سبع|تمانيه|تمن|تسعه|تسع|عشره|عشر|\d)|\s+and\s+/)
+      .map((s) => s.replace(/^(ضيف|حط|زود|add|put)\s*/, "")).filter(Boolean);
+    // «كيلو ونص بسبوسة» كمية واحدة مش صنفين: شريحة كيلو لوحدها تلزق في اللي بعدها
+    const segs: string[] = [];
+    for (const seg of rawSegs) {
+      if (segs.length && /^(كيلو|كيلوين)$/.test(segs[segs.length - 1].trim()))
+        segs[segs.length - 1] = `${segs[segs.length - 1]} و${seg}`;
+      else segs.push(seg);
+    }
+    const items = segs.map(parseItem);
+    if (!items.length || items.some((i) => !i.productQuery))
+      return { kind: "clarify", code: "missing-product", options: [], readback: "تضيف إيه للفاتورة؟ قول الصنف والكمية، زي: ضيف نص كيلو كنافة." };
+    if (items.some((i) => i.qtyMilli <= 0))
+      return { kind: "clarify", code: "zero-qty", options: [], readback: "الكمية صفر — قول كمية أكبر من صفر." };
+    const big = items.find((i) => i.qtyMilli > 30000);
+    if (big && !sure) return {
+      kind: "clarify", code: "large-qty",
+      options: [`ضيف ${big.qtyMilli} جرام ${big.productQuery}`, `${body} متأكد`],
+      readback: `${itemLabel(big)} كمية كبيرة — قصدك جرام ولا كيلو فعلًا؟`,
+    };
+    return {
+      kind: "pos-add", productQuery: items[0].productQuery, qtyMilli: items[0].qtyMilli, items,
+      readback: `إضافة ${items.map(itemLabel).join(" و")} للفاتورة؟`,
+    };
+  }
+
+  /* ---- تنقل ---- */
+  const navVerb = /^(افتح|روح|وديني|هات|شاشه|open|go to|show|take me)/.test(body);
+  for (const [screen, words] of SCREENS) {
+    if (words.some((w) => body === norm(w) || body === `ال${norm(w)}` || (navVerb && body.includes(norm(w)))))
+      return { kind: "navigate", screen, readback: `فتح ${words[0]}` };
+  }
+
+  /* ---- اسم صنف لوحده غامض: إضافة ولا سؤال مخزون؟ ---- */
+  if (body.split(" ").length <= 3 && !/كام|ايه|فين|ليه|ازاي|النهارده|اوي|حلو|الجو/.test(body))
+    return {
+      kind: "clarify", code: "bare-product",
+      options: [`ضيف ${body}`, `باقي ${body} كام`],
+      readback: `«${body}» — تضيفها للفاتورة ولا تسأل باقي منها كام؟`,
+    };
+  return { kind: "unknown", readback: "مش فاهم الأمر. جرّب: ضيف نص كيلو كنافة، أو باقي البسبوسة كام، أو بيعنا كام النهاردة." };
+}
+
+/** وضع زبون واقف: اللي يتقال بصوت قدامه بس — سعر وباقي صنف وصلاحية.
+ *  مبيعات/هامش/هالك/درج/رسايل/عربونات/خطة إنتاج ما تتقالش ولا تظهر أرقامها. */
+export const customerSafe = (topic: string) =>
+  topic === "stock" || topic === "expiry" || topic === "price" || topic === "shift" || topic === "held";
+
+/** صلاحية الدور قبل القراءة الراجعة أصلًا — مش بعد ما يوصل للتأكيد. */
+export function roleCan(role: string, intent: VoiceIntent): boolean {
+  const owner = role === "OWNER" || role === "ADMIN";
+  if (intent.kind === "pos-add") return role !== "FACTORY";
+  if (intent.kind === "production") return owner || role === "FACTORY";
+  if (intent.kind === "transfer-approve") return owner;
+  if (intent.kind === "transfer-create") return true; // المصنع يحوّل، الكاشير يطلب لفرعه — السيرفر بيحسم الطرف
+  if (intent.kind === "cake-advance") return true; // كل الأدوار عندها cake.advance
+  if (intent.kind === "cake-deliver") return role !== "FACTORY"; // التسليم وقبض الباقي للفرع
+  if (intent.kind === "transfer-receive") return role !== "FACTORY";
+  if (intent.kind === "waste-record") return true;
+  if (intent.kind === "pos-hold" || intent.kind === "pos-recall" || intent.kind === "pos-remove" || intent.kind === "pos-discount")
+    return role !== "FACTORY";
+  if (intent.kind === "message-send") return true; // الإعلان العام بيتحسم في السيرفر (مالك/مدير)
+  if (intent.kind === "query") {
+    if (owner) return true;
+    // المصنع له ملخصه وقراراته هو (تشغيلات/تورت/نقص/صلاحية) — من غير فلوس إدارة
+    if (role === "FACTORY") return ["waste", "stock", "cakes", "expiry", "messages", "forecast", "transfers", "reorder", "price", "branch-needs", "briefing", "decisions"].includes(intent.topic);
+    // الكاشير له ملخصه وقراراته هو (بيع فرعه/تورت/معلقات/نقص/رسايل) — من غير هامش ولا إدارة
+    if (role === "CASHIER") return ["sales", "waste", "stock", "cakes", "shift", "expiry", "messages", "forecast", "price", "transfers", "branch-needs", "briefing", "decisions", "target", "yesterday", "held", "discount", "returns"].includes(intent.topic);
+    return false;
+  }
+  return true;
+}
+
+export interface VoiceExample { label: string; labelEn: string; command: string; commandEn: string }
+const ex = (label: string, labelEn: string, command: string, commandEn: string): VoiceExample =>
+  ({ label, labelEn, command, commandEn });
+
+/** أوامر شغل تقيل لكل دور — مش أسئلة تافهة، دي اللي بتتقال وسط الشغل. */
+export const VOICE_EXAMPLES_BY_ROLE: Record<string, VoiceExample[]> = {
+  CASHIER: [
+    ex("ضيف للفاتورة", "Add to invoice", "ضيف نص كيلو كنافة وربع كيلو بسبوسة", "add half a kilo kunafa and a quarter kilo basbousa"),
+    ex("باقي صنف", "Stock left", "باقي البسبوسة كام في الفرع؟", "how much basbousa is left?"),
+    ex("تورت وتسليمات", "Cakes due", "طلبات التورت اللي تسليمها النهاردة إيه؟", "which cakes are due today?"),
+    ex("صلاحية قربت", "Expiring soon", "إيه اللي قربت صلاحيته تخلص؟", "what is expiring soon?"),
+    ex("فواتير معلقة", "Held invoices", "المعلقات إيه؟", "what held invoices do I have?"),
+    ex("رسايل مفتوحة", "Open messages", "الرسايل المفتوحة إيه؟", "what messages are open?"),
+  ],
+  FACTORY: [
+    ex("سجّل إنتاج", "Record production", "انتج تلات تشغيلات بسبوسة", "produce three batches of basbousa"),
+    ex("خطة بكرة", "Tomorrow's plan", "ننتج إيه بكرة؟", "what should we produce tomorrow?"),
+    ex("هالك", "Waste", "الهالك كام النهاردة؟", "what is the waste today?"),
+    ex("تورت للتحضير", "Cakes to prepare", "التورت اللي للتحضير كام؟", "how many cakes to prepare?"),
+    ex("خامات قربت", "Ingredients low", "الخامات اللي قربت تخلص إيه؟", "which ingredients are running low?"),
+    ex("احتياج الفروع", "Branch needs", "الفروع ناقصها إيه؟", "what do the branches need?"),
+    ex("حوّل لفرع", "Transfer to a branch", "حوّل خمسة كيلو بسبوسة لفرع ميدان المطافي", "transfer five kilos of basbousa to the Fire Station branch"),
+  ],
+  OWNER: [
+    ex("ملخص النهاردة", "Today's briefing", "كلمني عن النهاردة", "give me today's briefing"),
+    ex("اللي مستني قرارك", "Needs your decision", "إيه اللي مستني قراري؟", "what needs my decision?"),
+    ex("بيع وهامش", "Sales & margin", "بيعنا كام النهاردة والهامش كام؟", "how much did we sell today, and the margin?"),
+    ex("خطة بكرة", "Tomorrow's plan", "ننتج إيه بكرة؟", "what should we produce tomorrow?"),
+    ex("اعتماد تحويل", "Approve transfer", "اعتمد التحويل اللي مستني", "approve the pending transfer"),
+    ex("هالك وصلاحية", "Waste & expiry", "الهالك كام وإيه اللي قرب يخلص؟", "what is the waste?"),
+  ],
+};
+VOICE_EXAMPLES_BY_ROLE.ADMIN = [
+  ex("اللي مستني قرارك", "Needs your decision", "إيه اللي مستني قراري؟", "what needs my decision?"),
+  ex("مين ما قفلش", "Who has not closed", "مين ما قفلش ورديته؟", "who has not closed their shift?"),
+  ex("اعتماد تحويل", "Approve transfer", "اعتمد التحويل اللي مستني", "approve the pending transfer"),
+  ex("ابعت رسالة", "Send a message", "ابعت رسالة للكل إن فيه اجتماع بكرة", "send a message to everyone that there is a meeting tomorrow"),
+  ex("تحويلات مستنية", "Pending transfers", "التحويلات المستنية فين؟", "what transfers are pending?"),
+  ex("هالك وصلاحية", "Waste & expiry", "الهالك كام وإيه اللي قرب يخلص؟", "what is the waste?"),
+];
+export const VOICE_EXAMPLES = VOICE_EXAMPLES_BY_ROLE.OWNER.map((e) => e.command);

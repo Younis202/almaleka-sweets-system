@@ -23,6 +23,8 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: false, error: "موافقة المدير انتهت — دخّل رقمه تاني" }, { status: 403 });
       body.discountApproved = true; delete body.discountToken;
     } else body.discountApproved = false;
+    body.offline = false; // الأونلاين سعر الكتالوج من الخادم — سعر العميل ما يعديش
+    if (Array.isArray(body.lines)) for (const l of body.lines) delete l.unitPricePiasters;
     const r = await createSale(db, user, body);
     return NextResponse.json({ ok: true, duplicate: r.duplicate, code: r.sale.code, totalPiasters: r.sale.totalPiasters });
   } catch (e) {

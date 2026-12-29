@@ -1,6 +1,9 @@
-# نشر الملكة المركزي — قاعدة بياناتنا
-- Postgres 17 مركزي (٤ مواقع حقيقة واحدة) + كاشير أوفلاين يزامن.
-- قبل الإنتاج: غيّر provider في schema.prisma إلى postgresql وadapter إلى @prisma/adapter-pg، ثم migrate deploy. المخطط portable أصلًا (فلوس قرش، كميات milli، enums نصوص).
-- HTTPS: حط Caddy/Nginx قدام 127.0.0.1:3000 بشهادة، ولا تعرّض Postgres للإنترنت أبدًا.
-- نسخ: خدمة backup يومية gzip واحتفاظ ٣٠ يوم + نسخة بره السيرفر (3-2-1) واختبار استرجاع شهري فعلي.
-- أسرار في .env بره git. لا ALMALEKA_DEMO_MODE في الإنتاج.
+# نشر الملكة المركزي — Postgres
+- `docker compose up -d --build` من مجلد deploy، و`.env` فيه `POSTGRES_PASSWORD` قوية (بره git).
+- التطبيق بيطبق migrations Postgres (`prisma/migrations-postgres`) قبل ما يشتغل. Postgres مش معروض للإنترنت؛ التطبيق على 127.0.0.1:3000 وحط Caddy/Nginx HTTPS قدامه.
+- أول مالك مرة واحدة بس، من جوه حاوية التطبيق:
+  `BOOTSTRAP_OWNER_NAME="…" BOOTSTRAP_OWNER_CODE=owner BOOTSTRAP_OWNER_PIN=… BOOTSTRAP_BRANCHES="ميدان المطافي,سيراميك الجارحي,مسجد الشيخ عبد العليم" npm run db:bootstrap`
+  الرقم مؤقت وبيتغير أول دخول. بذرة العرض ممنوعة في الإنتاج.
+- نسخ مشفر: `BACKUP_PASSPHRASE=… DATABASE_URL=postgresql://… sh scripts/backup.sh` (pg_dump + gzip + AES) يوميًا، نسخة بره السيرفر، واختبار استرجاع شهري فعلي.
+- بايلوت فرع واحد من غير Postgres: `docker-compose.sqlite.yml` (SQLite على volume).
+- لا `ALMALEKA_DEMO_MODE` في الإنتاج.

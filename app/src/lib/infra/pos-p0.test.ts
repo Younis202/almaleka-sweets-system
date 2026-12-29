@@ -76,6 +76,28 @@ describe("P0 الكاشير", () => {
     expect(recalled.discountBps).toBe(500);
     await expect(svc.recallInvoice(db, cashier, held.id)).rejects.toThrow();
   });
+  it("الكاشير يطلب تحويل من المصنع لفرعه، ومش لفرع تاني", async () => {
+    const factory = await db.branch.create({ data: { code: "factory", name: "المصنع", kind: "FACTORY" } });
+    const other = await db.branch.create({ data: { code: "jarhi", name: "الجارحي" } });
+    const t = await svc.createTransfer(db, cashier, {
+      fromBranchId: factory.id, toBranchId: branchId, lines: [{ productId, qtyMilli: 2000 }],
+    });
+    expect(t.status).toBe("PENDING");
+    await expect(svc.createTransfer(db, cashier, {
+      fromBranchId: factory.id, toBranchId: other.id, lines: [{ productId, qtyMilli: 1000 }],
+    })).rejects.toThrow(/فرعك/);
+  });
+  it("تعليق فاتورة بخصم فوق حد الكاشير بيعدي — الموافقة عند الإتمام", async () => {
+    const held = await svc.holdInvoice(db, cashier, { branchId, cart: { [productId]: 500 }, discountBps: 1000 });
+    expect(held.discountBps).toBe(1000);
+    await svc.cancelHeldInvoice(db, cashier, held.id);
+  });
+  it("طلب تورتة بميعاد استلام عدى بيترفض", async () => {
+    await expect(svc.createCakeOrder(db, cashier, {
+      customerName: "زبون", customerPhone: "01001234567", description: "شوكولاتة",
+      branchId, pickupAt: new Date(Date.now() - 86400_000), totalPiasters: 80000, depositPiasters: 30000,
+    })).rejects.toThrow(/عدى/);
+  });
   it("قفل الوردية: كاش المقسم ناقص مرتجع الكاش بس", async () => {
     const shift = await db.shift.findFirst({ where: { branchId, status: "OPEN" } });
     // عهدة 100 + بيع خصم كاش 180 + كاش مقسم 120 − مرتجع 100 = 300 جنيه

@@ -95,9 +95,20 @@ describe("البيع: FEFO وعدم التكرار", () => {
     // غير الموقعة بتترفض
     const unsigned = await svc.syncOfflineSales(db, cashier, [{ ...raw, idempotencyKey: "test-key-unsigned" }]);
     expect(unsigned[0].ok).toBe(false);
+    // مكررة من غير توقيع ما بتتبلعش — التوقيع والسلسلة يتحققوا حتى في التكرار
     const results = await svc.syncOfflineSales(db, cashier, [saleInput(), signed]);
-    expect(results).toContainEqual({ idempotencyKey: "test-key-1", ok: true, duplicate: true });
+    expect(results.find((r) => r.idempotencyKey === "test-key-1")?.ok).toBe(false);
     expect(results).toContainEqual({ idempotencyKey: "test-key-2", ok: true, duplicate: false });
+    // إعادة إرسال الموقعة نفسها = مكررة آمنة
+    const again = await svc.syncOfflineSales(db, cashier, [signed]);
+    expect(again[0]).toEqual({ idempotencyKey: "test-key-2", ok: true, duplicate: true });
+    // سعر أوفلاين ملعوب فيه (قرش) بيترفض حتى لو موقع
+    const tamperedRaw = { ...raw, idempotencyKey: "test-key-tamper", prevHash: signed.queueHash,
+      lines: [{ productId, qtyMilli: 500, unitPricePiasters: 1 }] };
+    const tamperSig = sign("sha256", Buffer.from(canonicalSale(tamperedRaw)), { key: privateKey, dsaEncoding: "ieee-p1363" }).toString("base64");
+    const tampered = { ...tamperedRaw, signature: tamperSig, queueHash: queueHashOf({ ...tamperedRaw, signature: tamperSig }) };
+    const tamperRes = await svc.syncOfflineSales(db, cashier, [tampered]);
+    expect(tamperRes[0].ok).toBe(false);
     const offlineSale = await db.sale.findUnique({ where: { idempotencyKey: "test-key-2" } });
     expect(offlineSale?.offline).toBe(true);
   });
@@ -144,6 +155,20 @@ describe("الإنتاج والتورت والوردية", () => {
     expect(cakeJournals.map((j) => j.source).sort()).toEqual(["cake-delivery", "cake-deposit"]);
     for (const j of cakeJournals) expect(j.lines.reduce((a, l) => a + l.debitPiasters - l.creditPiasters, 0)).toBe(0);
   });
+  it("المصنع يقدّم تورتة فرع تاني للتحضير، وما يقبضش الباقي", async () => {
+    const fu = await db.user.create({ data: { name: "مسؤول المصنع", role: "FACTORY", branchId: factoryId, pinHash: "x" } });
+    const factoryActor = { id: fu.id, role: "FACTORY", branchId: factoryId };
+    const order = await svc.createCakeOrder(db, cashier, {
+      customerName: "أم نور", customerPhone: "٠١٠٠", description: "لوتس صغيرة",
+      branchId, pickupAt: new Date(Date.now() + 86400_000),
+      totalPiasters: 65000, depositPiasters: 30000,
+    });
+    const prep = await svc.advanceCakeOrder(db, factoryActor, order.id);
+    expect(prep.status).toBe("PREP");
+    const ready = await svc.advanceCakeOrder(db, factoryActor, order.id);
+    expect(ready.status).toBe("READY");
+    await expect(svc.collectCakeBalance(db, factoryActor, order.id)).rejects.toThrow("صلاحياتك");
+  });
   it("وردية: قفل بعدّ أعمى وفرق محسوب من المبيعات النقدية", async () => {
     const shift = await svc.openShift(db, cashier, { branchId, openingCashPiasters: 100000 });
     await svc.createSale(db, cashier, {
@@ -162,6 +187,19 @@ describe("الصلاحيات وسلسلة التدقيق", () => {
     await expect(svc.createProductionBatch(db, cashier, {
       recipeId, branchId: factoryId, batchCount: 1, actualQtyMilli: 4200,
     })).rejects.toThrow("صلاحياتك");
+  });
+  it("المدير يقفل فرق تحويل بقيد هالك، والكاشير ما يقدرش", async () => {
+    const admin = await db.user.create({ data: { name: "مدير", role: "ADMIN", pinHash: "x" } });
+    const t = await db.transfer.create({ data: {
+      code: "تح-فرق", fromBranchId: factoryId, toBranchId: branchId, status: "RECEIVED_DIFF",
+      lines: { create: [{ productId, qtyMilli: 5000, receivedQtyMilli: 3000, unitCostPiasters: 10000 }] },
+    } });
+    await expect(svc.resolveTransferDiff(db, cashier, t.id)).rejects.toThrow("صلاحياتك");
+    const done = await svc.resolveTransferDiff(db, { id: admin.id, role: "ADMIN" }, t.id);
+    expect(done.status).toBe("RECEIVED");
+    const j = await db.journalEntry.findFirst({ where: { sourceId: t.id }, include: { lines: true } });
+    expect(j?.lines.reduce((a, l) => a + l.debitPiasters, 0)).toBe(20000);
+    await expect(svc.resolveTransferDiff(db, { id: admin.id, role: "ADMIN" }, t.id)).rejects.toThrow("مش واصل بفرق");
   });
   it("كل العمليات اللي فاتت في سلسلة تدقيق سليمة", async () => {
     const events = await db.auditEvent.findMany({ orderBy: { seq: "asc" } });
@@ -189,5 +227,58 @@ describe("تدقيق ٢٠٢٦: منتهي ومرتجع مكرر", () => {
       saleId: sale.id, reason: "اختبار", refundMethod: "CASH", idempotencyKey: "ret-dup-lines",
       lines: [{ saleLineId: line.id, qtyMilli: line.qtyMilli }, { saleLineId: line.id, qtyMilli: line.qtyMilli }],
     })).rejects.toThrow("أكبر من اللي اتباع");
+  });
+});
+
+describe("جولة تانية: إلغاء تورتة وموردين وكتالوج", () => {
+  it("إلغاء تورتة بيرد جزء وبيقيد وبيخصم من درج الوردية", async () => {
+    const shift = await svc.openShift(db, cashier, { branchId, openingCashPiasters: 0 });
+    const order = await svc.createCakeOrder(db, cashier, {
+      customerName: "زبون إلغاء", customerPhone: "01000000000", description: "شوكولاتة",
+      branchId, pickupAt: new Date(Date.now() + 86400_000), totalPiasters: 50000, depositPiasters: 20000,
+    });
+    await expect(svc.cancelCakeOrder(db, cashier, order.id, { refundPiasters: 25000, reason: "غيّر رأيه" }))
+      .rejects.toThrow("أكبر من العربون");
+    const cancelled = await svc.cancelCakeOrder(db, cashier, order.id, { refundPiasters: 15000, reason: "غيّر رأيه" });
+    expect(cancelled.status).toBe("CANCELLED");
+    expect(cancelled.refundPiasters).toBe(15000);
+    const j = await db.journalEntry.findFirst({ where: { source: "cake-cancel", sourceId: order.id }, include: { lines: true } });
+    expect(j?.lines.reduce((a, l) => a + l.debitPiasters - l.creditPiasters, 0)).toBe(0);
+    // درج: عربون ٢٠٠ دخل و١٥٠ اتردت = ٥٠ متوقع
+    const closed = await svc.closeShift(db, cashier, { shiftId: shift.id, countedCashPiasters: 5000 });
+    expect(closed.expectedCashPiasters).toBe(5000);
+    await expect(svc.cancelCakeOrder(db, cashier, order.id, { refundPiasters: 0, reason: "تاني" }))
+      .rejects.toThrow("ما بيتلغيش");
+  });
+  it("دفع مورد محكوم بالمستحق وبيتقيد، والكاشير ما يدفعش", async () => {
+    const supplier = await svc.createSupplier(db, owner, { name: "مورد اختبار", phone: "01000000001" });
+    const sugar = await db.ingredient.findFirstOrThrow({ where: { code: "sugar" } });
+    await svc.createPurchase(db, owner, { supplierId: supplier.id, branchId: factoryId,
+      lines: [{ ingredientId: sugar.id, qtyMilli: 10000, unitCostPiasters: 3800 }] });
+    await expect(svc.paySupplier(db, cashier, { supplierId: supplier.id, amountPiasters: 1000, method: "CASH" }))
+      .rejects.toThrow("صلاحياتك");
+    await expect(svc.paySupplier(db, owner, { supplierId: supplier.id, amountPiasters: 999999, method: "CASH" }))
+      .rejects.toThrow("أكبر من المستحق");
+    await svc.paySupplier(db, owner, { supplierId: supplier.id, amountPiasters: 20000, method: "BANK" });
+    const paid = await db.supplierPayment.aggregate({ where: { supplierId: supplier.id }, _sum: { amountPiasters: true } });
+    expect(paid._sum.amountPiasters).toBe(20000);
+  });
+  it("إنشاء صنف ووصفة وفرع، والمكرر بيترفض", async () => {
+    const product = await svc.createProduct(db, owner, { name: "أم علي اختبار", category: "شرقي",
+      sellBy: "PIECE", pricePiasters: 6000, shelfLifeDays: 2, minStockQtyMilli: 10000 });
+    await expect(svc.createProduct(db, owner, { name: "أم علي اختبار", category: "شرقي",
+      sellBy: "PIECE", pricePiasters: 6000, shelfLifeDays: 2, minStockQtyMilli: 0 })).rejects.toThrow("بنفس الاسم");
+    const sugar = await db.ingredient.findFirstOrThrow({ where: { code: "sugar" } });
+    const recipe = await svc.createRecipe(db, owner, { productId: product.id, batchLabel: "تشغيلة ٢٠",
+      yieldQtyMilli: 20000, labourPiasters: 5000, packagingPiasters: 2000, overheadPiasters: 1000,
+      expectedWasteBps: 300, lines: [{ ingredientId: sugar.id, qtyMilli: 500 }] });
+    expect(recipe.productId).toBe(product.id);
+    await expect(svc.createRecipe(db, owner, { productId: product.id, batchLabel: "x",
+      yieldQtyMilli: 1000, labourPiasters: 0, packagingPiasters: 0, overheadPiasters: 0,
+      expectedWasteBps: 0, lines: [{ ingredientId: sugar.id, qtyMilli: 100 }] })).rejects.toThrow("عنده وصفة");
+    const branch = await svc.createBranch(db, owner, { name: "فرع اختبار", dailyTargetPiasters: 1000000 });
+    expect(branch.kind).toBe("SHOP");
+    await expect(svc.createProduct(db, cashier, { name: "صنف كاشير", category: "شرقي",
+      sellBy: "PIECE", pricePiasters: 1000, shelfLifeDays: 1, minStockQtyMilli: 0 })).rejects.toThrow("صلاحياتك");
   });
 });

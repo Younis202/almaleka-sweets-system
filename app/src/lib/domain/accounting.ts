@@ -61,3 +61,14 @@ export function adjustJournal(deltaCost:number):JournalEntry{
   ? {source:"inventory-adjust",summary:"تسوية نقص مخزون",lines:[L(ACC.waste,-deltaCost),L(ACC.inventory,0,-deltaCost)]}
   : {source:"inventory-adjust",summary:"تسوية زيادة مخزون",lines:[L(ACC.inventory,deltaCost),L(ACC.waste,0,deltaCost)]};
 }
+
+export function cakeCancelJournal(deposit:number,refund:number):JournalEntry{
+ const lines:JournalLine[]=[];
+ if(deposit>0)lines.push(L(ACC.deposit,deposit));
+ if(refund>0)lines.push(L(ACC.cash,0,refund));
+ if(deposit-refund>0)lines.push(L(ACC.sales,0,deposit-refund));
+ return {source:"cake-cancel",summary:"إلغاء تورتة — رد عربون والباقي المحتجَز إيراد",lines};
+}
+export function supplierPaymentJournal(amount:number,method:string):JournalEntry{
+ return {source:"supplier-payment",summary:"دفع مستحق مورد",lines:[L(ACC.payable,amount),L(method==="CASH"?ACC.cash:ACC.card,0,amount)]};
+}

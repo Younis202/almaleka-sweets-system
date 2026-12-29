@@ -5,10 +5,12 @@ import { useRouter } from "next/navigation";
 import { Crown } from "lucide-react";
 import { changePinAction } from "@/app/actions";
 import { ar } from "@/lib/format";
+import { LanguageToggle, useI18n } from "@/lib/i18n";
 
 type Field = "current" | "next" | "confirm";
 
 export default function ChangePinPage() {
+  useI18n();
   const router = useRouter();
   const [values, setValues] = useState<Record<Field, string>>({ current: "", next: "", confirm: "" });
   const [active, setActive] = useState<Field>("current");
@@ -31,8 +33,9 @@ export default function ChangePinPage() {
   ];
   const keyCls = "h-[84px] bg-panel rounded-[22px] text-[32px] font-bold shadow-[0_2px_10px_rgb(60_30_35/.07)] hover:bg-pinksoft disabled:opacity-40";
   return (
-    <div className="h-screen overflow-hidden grid grid-cols-2 bg-porcelain text-ink">
-      <section className="bg-brand text-white px-16 py-12 flex flex-col">
+    <div className="relative h-screen overflow-hidden grid grid-cols-1 lg:grid-cols-2 bg-porcelain overflow-y-auto lg:overflow-hidden text-ink">
+      <LanguageToggle className="absolute bottom-6 end-6 z-20" />
+      <section className="bg-brand text-white px-6 sm:px-10 2xl:px-16 py-8 2xl:py-12 flex flex-col">
         <span className="inline-flex items-center gap-3 text-[21px] font-semibold"><Crown size={28}/> حلواني الملكة</span>
         <div className="my-auto">
           <p className="text-[76px] font-bold leading-[1.3]">الرقم الحالي<br/>مؤقت — بدّله<br/>قبل أي شغل</p>
@@ -41,8 +44,8 @@ export default function ChangePinPage() {
         </div>
       </section>
 
-      <section className="px-16 py-12 flex flex-col overflow-y-auto scroll-thin">
-        <h1 className="text-[48px] font-bold leading-tight">تغيير الرقم السري</h1>
+      <section className="px-6 sm:px-10 2xl:px-16 py-8 2xl:py-12 flex flex-col overflow-y-auto scroll-thin">
+        <h1 className="text-[clamp(34px,2.8vw,48px)] font-bold leading-tight">تغيير الرقم السري</h1>
         <div className="flex flex-col gap-6 mt-10">
           {fields.map(([f, label]) => (
             <label key={f} className="block">

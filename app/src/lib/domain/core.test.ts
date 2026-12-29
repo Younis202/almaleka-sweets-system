@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   allocateFefo, auditHash, cakeMoney, can, dequeueSales, enqueueSale,
-  marginPct, pinGateRequired, productionResult, recipeBatchCost,
+  canManageUser, marginPct, pinGateRequired, productionResult, recipeBatchCost,
   saleTotals, shiftVariance, verifyAuditChain, type QueuedSale,
 } from "./core";
 
@@ -90,7 +90,12 @@ describe("الصلاحيات وبوابة الرقم", () => {
     expect(can("FACTORY", "production.create")).toBe(true);
     expect(can("FACTORY", "users.manage")).toBe(false);
     expect(can("OWNER", "users.manage")).toBe(true);
-    expect(can("ADMIN", "users.manage")).toBe(false);
+    expect(can("ADMIN", "users.manage")).toBe(true);
+    expect(canManageUser("ADMIN", "CASHIER")).toBe(true);
+    expect(canManageUser("ADMIN", "FACTORY")).toBe(true);
+    expect(canManageUser("ADMIN", "ADMIN")).toBe(false);
+    expect(canManageUser("ADMIN", "OWNER")).toBe(false);
+    expect(canManageUser("OWNER", "OWNER")).toBe(true);
   });
   it("بوابة الرقم المؤقت بتتلغي بس بوضع تجريبي صريح", () => {
     expect(pinGateRequired({}, true)).toBe(true);

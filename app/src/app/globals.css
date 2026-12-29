@@ -3,7 +3,7 @@
    صف دافي، مارون الملكة، ونص صغير دافي بمسافة واضحة تحت العنوان. */
 :root{
  --c-porcelain:#F7F2ED;--c-slab:#FFFDFB;--c-panel:#FFFDFB;--c-panel2:#F3EAE4;
- --c-ink:#21181b;--c-grey:#8A6E66;--c-faint:#a68a80;--c-hairline:#eadcd2;
+ --c-ink:#21181b;--c-grey:#6E4F45;--c-faint:#86665B;--c-hairline:#eadcd2;
  --c-accent:#641F31;--c-accentlight:#7d2c42;--c-brand:#641F31;--c-pink:#96566a;--c-pinksoft:#f3e2e7;
  --c-gold:#a07d4f;--c-danger:#b23a2e;--c-warn:#855712;--c-info:#46657f;--c-success:#2f7a4d;
  --c-night:#24181d;--c-nightline:#453239;--c-nighttext:#fff7f3;--c-nightgrey:#c9afa6;
@@ -11,7 +11,7 @@
 }
 [data-theme="dark"]{
  --c-porcelain:#24181d;--c-slab:#2e2126;--c-panel:#2e2126;--c-panel2:#3a2b31;
- --c-ink:#fff7f3;--c-grey:#c9afa6;--c-faint:#b79a92;--c-hairline:#453239;
+ --c-ink:#fff7f3;--c-grey:#D8BFB5;--c-faint:#C4A79D;--c-hairline:#453239;
  --c-accent:#8a2f47;--c-accentlight:#a34a62;--c-brand:#641f31;--c-pink:#e8b7c2;--c-pinksoft:#3d262e;
  --c-gold:#b39468;--c-danger:#e0685a;--c-warn:#d9a44a;--c-info:#8fb0cc;--c-success:#4cc07a;
  --c-night:#141619;--c-nightline:#2c2f33;--c-nighttext:#f2f3f4;--c-nightgrey:#9aa1a8;
@@ -75,3 +75,28 @@ select{line-height:1.5}
 option{font-size:19px;padding:10px}
 /* مناطق التمرير: آخر صف ما يتقصش نصه تحت اللوح */
 .scroll-thin{scroll-padding-block:20px;overscroll-behavior:contain}
+
+/* تبديل اللغة: شريط loader هادي بلون الملكة */
+@keyframes lang-loader{0%{transform:translateX(-110%)}100%{transform:translateX(230%)}}
+.lang-loader-bar{animation:lang-loader .85s ease-in-out infinite}
+[dir="ltr"] body{letter-spacing:0}
+
+/* ===== محرك responsive/dynamic: كل عنصر يتنفس ويتزامن مع عرضه ===== */
+*,*::before,*::after{box-sizing:border-box}
+html,body{max-width:100%;overflow-x:hidden}
+@layer base{main,section,div,span,label,button,input,select,textarea{min-width:0}}
+button{max-width:100%}
+input,select,textarea{max-width:100%}
+h1,h2,h3,p,span,div{overflow-wrap:break-word}
+[dir="ltr"]{--font-sans:"IBM Plex Sans","IBM Plex Sans Arabic",system-ui,sans-serif}
+@media (max-width:1279px){
+  main{overflow-y:auto;scrollbar-width:thin;padding-bottom:8px}
+  main>*{flex:none!important}
+  main section{min-height:420px}
+}
+@media (max-width:1023px){
+  main section{min-height:0}
+}
+@media (max-width:640px){
+  body{font-size:16px}
+}

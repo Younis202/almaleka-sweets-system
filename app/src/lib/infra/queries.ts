@@ -8,38 +8,100 @@ const wastePctOf = (rows: { wasteQtyMilli: number; expectedQtyMilli: number; tot
   const waste = rows.reduce((a, b) => a + (b.expectedQtyMilli ? b.totalCostPiasters * b.wasteQtyMilli / b.expectedQtyMilli : 0), 0);
   return cost ? (waste / cost) * 100 : 0;
 };
-const startOfDay = (offset = 0) => { const d = new Date(); d.setDate(d.getDate() + offset); d.setHours(0, 0, 0, 0); return d; };
+/** هالك فرع حقيقي: حركات هالك الفرع + نقص تحويلات وصلته، بالتكلفة. */
+async function branchWasteCostPiasters(branchId: string, since: Date): Promise<number> {
+  const [moves, diffs] = await Promise.all([
+    db.stockMovement.findMany({
+      where: { branchId, kind: "WASTE", createdAt: { gte: since } },
+      include: { inventoryBatch: { select: { unitCostPiasters: true } } },
+    }),
+    db.transfer.findMany({
+      where: { toBranchId: branchId, receivedAt: { gte: since } },
+      include: { lines: true },
+    }),
+  ]);
+  const moveCost = moves.reduce((a, m) =>
+    a + Math.abs(m.qtyMilli) / 1000 * (m.inventoryBatch?.unitCostPiasters ?? 0), 0);
+  const diffCost = diffs.reduce((a, t) => a + t.lines.reduce((x, l) =>
+    x + Math.max(0, l.qtyMilli - (l.receivedQtyMilli ?? l.qtyMilli)) / 1000 * l.unitCostPiasters, 0), 0);
+  return Math.round(moveCost + diffCost);
+}
+/** يوم المحل بتوقيت القاهرة مهما كان توقيت السيرفر — المالك بيفتح بعد نص الليل
+ *  فيلاقي «النهاردة» هو يومه فعلًا، مش يوم UTC. */
+const CAIRO = "Africa/Cairo";
+const cairoParts = (d: Date) => Object.fromEntries(
+  new Intl.DateTimeFormat("en-CA", { timeZone: CAIRO, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", weekday: "short" })
+    .formatToParts(d).map(p => [p.type, p.value]));
+const cairoOffsetMs = (d: Date) => {
+  const p = cairoParts(d);
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - Math.floor(d.getTime() / 1000) * 1000;
+};
+const startOfDay = (offset = 0, base = new Date()) => {
+  const shifted = new Date(base.getTime() + offset * 86400_000);
+  const p = cairoParts(shifted);
+  const guess = Date.UTC(+p.year, +p.month - 1, +p.day);
+  return new Date(guess - cairoOffsetMs(new Date(guess)));
+};
+const cairoWeekday = (d: Date) =>
+  ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(cairoParts(d).weekday);
+
+/** سقوف الـsnapshot معلنة مش صامتة: القوائم الطويلة ليها أقسام بصفحات
+ *  (/api/snapshot?section=…&cursor=…) والسقف هنا للشاشة الأولى بس. */
+export const SNAPSHOT_CAPS = { production: 40, transfers: 30, cakes: 60, shifts: 30,
+  inventory: 400, messages: 80, recentSales: 30, held: 20, audit: 15, journals: 25, expenses: 20 } as const;
 
 export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
-  const privileged = user.role === "OWNER" || user.role === "ADMIN"; // هامش/تكلفة/محاسبة/تدقيق مش للكاشير والمصنع
+  const privileged = user.role === "OWNER" || user.role === "ADMIN"; // هامش/محاسبة/تدقيق للإدارة بس
+  const isFactory = user.role === "FACTORY"; // المصنع: تكلفة إنتاج وخامات وموردين، من غير هامش/مبيعات/أدراج
   const branchScope = user.branchId && user.role !== "OWNER" ? user.branchId : null;
   await dbReady();
   const today = startOfDay(0), tomorrow = startOfDay(1), yesterday = startOfDay(-1);
   const monthStart = startOfDay(-24);
 
+  const cashierBranch = user.role === "CASHIER" ? branchScope : null;
   const [branches, categories, products, recipes, production, transfers, cakes, shifts,
-    invBatches, users, settings, suppliers, expenses, audit, trialRows, journalRows, workMessages] = await Promise.all([
+    invBatches, invTotal, stockAgg, expiryRows, ingredientAgg, users, settings, suppliers,
+    expenses, audit, trialRows, journalRows, workMessages, deadLetters] = await Promise.all([
     db.branch.findMany({ where: { active: true }, orderBy: { createdAt: "asc" } }),
     db.category.findMany({ orderBy: { sort: "asc" } }),
     db.product.findMany({ where: { active: true }, include: { category: true }, orderBy: { createdAt: "asc" } }),
-    db.recipe.findMany({ where: { active: true }, include: { product: true, lines: { include: { ingredient: true } } } }),
-    db.productionBatch.findMany({ include: { product: true }, orderBy: { createdAt: "desc" }, take: 40 }),
-    db.transfer.findMany({ include: { fromBranch: true, toBranch: true, lines: { include: { product: true } } }, orderBy: { createdAt: "desc" }, take: 30 }),
-    db.cakeOrder.findMany({ include: { branch: true }, orderBy: { pickupAt: "asc" }, take: 60 }),
-    db.shift.findMany({ include: { branch: true, user: true }, orderBy: { openedAt: "desc" }, take: 30 }),
+    user.role === "CASHIER" ? Promise.resolve([]) :
+      db.recipe.findMany({ where: { active: true }, include: { product: true, lines: { include: { ingredient: true } } } }),
+    user.role === "CASHIER" ? Promise.resolve([]) :
+      db.productionBatch.findMany({ include: { product: true }, orderBy: { createdAt: "desc" }, take: SNAPSHOT_CAPS.production }),
+    db.transfer.findMany({ where: branchScope ? { OR: [{ fromBranchId: branchScope }, { toBranchId: branchScope }] } : {},
+      include: { fromBranch: true, toBranch: true, lines: { include: { product: true } } }, orderBy: { createdAt: "desc" }, take: SNAPSHOT_CAPS.transfers }),
+    db.cakeOrder.findMany({ where: cashierBranch ? { branchId: cashierBranch } : {},
+      include: { branch: true }, orderBy: { pickupAt: "asc" }, take: SNAPSHOT_CAPS.cakes }),
+    db.shift.findMany({ where: branchScope ? { branchId: branchScope } : {},
+      include: { branch: true, user: true }, orderBy: { openedAt: "desc" }, take: SNAPSHOT_CAPS.shifts }),
     db.inventoryBatch.findMany({
-      where: { qtyMilli: { gt: 0 } },
+      where: { qtyMilli: { gt: 0 }, ...(cashierBranch ? { branchId: cashierBranch } : {}) },
       include: { branch: true, product: true, ingredient: true },
-      orderBy: [{ expiresAt: "asc" }, { createdAt: "asc" }],
+      orderBy: [{ expiresAt: "asc" }, { createdAt: "asc" }], take: SNAPSHOT_CAPS.inventory,
     }),
-    db.user.findMany({ include: { branch: true }, orderBy: { createdAt: "asc" } }),
+    db.inventoryBatch.count({ where: { qtyMilli: { gt: 0 }, ...(cashierBranch ? { branchId: cashierBranch } : {}) } }),
+    // المخزون الحقيقي تجميع من القاعدة، مش من قائمة مسقوفة — السقف ما يكسرش رقم.
+    db.inventoryBatch.groupBy({ by: ["productId", "branchId"], where: { qtyMilli: { gt: 0 }, productId: { not: null },
+      OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }, _sum: { qtyMilli: true } }),
+    db.inventoryBatch.findMany({ where: { qtyMilli: { gt: 0 }, productId: { not: null }, expiresAt: { gt: new Date() } },
+      select: { productId: true, branchId: true, expiresAt: true },
+      orderBy: [{ expiresAt: "asc" }], distinct: ["productId", "branchId"] }),
+    db.inventoryBatch.groupBy({ by: ["ingredientId"], where: { qtyMilli: { gt: 0 }, ingredientId: { not: null } },
+      _sum: { qtyMilli: true } }),
+    db.user.findMany({ select: { id: true, name: true, role: true, branchId: true, active: true, mustChangePin: true,
+      branch: { select: { name: true } } }, orderBy: { createdAt: "asc" } }),
     db.setting.findMany(),
-    db.supplier.findMany({ where: { active: true } }),
-    db.expense.findMany({ include: { branch: true }, orderBy: { createdAt: "desc" }, take: 20 }),
-    db.auditEvent.findMany({ orderBy: { seq: "desc" }, take: 15 }),
-    db.journalLine.groupBy({ by: ["account"], _sum: { debitPiasters: true, creditPiasters: true } }),
-    db.journalEntry.findMany({ include: { lines: true }, orderBy: { createdAt: "desc" }, take: 25 }),
-    db.workMessage.findMany({ include: { branch: true }, orderBy: [{ status: "asc" }, { createdAt: "desc" }], take: 80 }),
+    privileged || isFactory ? db.supplier.findMany({ where: { active: true } }) : Promise.resolve([]),
+    privileged ? db.expense.findMany({ include: { branch: true }, orderBy: { createdAt: "desc" }, take: SNAPSHOT_CAPS.expenses }) : Promise.resolve([]),
+    privileged ? db.auditEvent.findMany({ orderBy: { seq: "desc" }, take: SNAPSHOT_CAPS.audit }) : Promise.resolve([]),
+    privileged ? db.journalLine.groupBy({ by: ["account"], _sum: { debitPiasters: true, creditPiasters: true } }) : Promise.resolve([]),
+    privileged ? db.journalEntry.findMany({ include: { lines: true }, orderBy: { createdAt: "desc" }, take: SNAPSHOT_CAPS.journals }) : Promise.resolve([]),
+    db.workMessage.findMany({ where: privileged ? {} : { OR: [{ channel: "ALL" },
+      ...(user.branchId ? [{ branchId: user.branchId }] : []), { assigneeId: user.id }, { createdById: user.id }] },
+      include: { branch: true }, orderBy: [{ status: "asc" }, { createdAt: "desc" }], take: SNAPSHOT_CAPS.messages }),
+    privileged ? db.syncDeadLetter.findMany({ where: { status: "OPEN" }, orderBy: { firstSeenAt: "asc" }, take: 50 }) : Promise.resolve([]),
   ]);
 
   const shops = branches.filter((b) => b.kind === "SHOP");
@@ -48,24 +110,23 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
   });
 
   const branchDay = await Promise.all(shops.map(async (b) => {
-    const [t, y, cash, waste] = await Promise.all([
+    const [t, y, cash, wasteCost, weekSales, returnsToday] = await Promise.all([
       db.sale.aggregate({ where: salesWhere(today, tomorrow, b.id), _sum: { totalPiasters: true }, _count: true }),
       db.sale.aggregate({ where: salesWhere(yesterday, today, b.id), _sum: { totalPiasters: true } }),
       db.salePayment.aggregate({ where: { method: "CASH", sale: salesWhere(today, tomorrow, b.id) }, _sum: { amountPiasters: true } }),
-      db.productionBatch.findMany({
-        where: { createdAt: { gte: startOfDay(-6) } },
-        select: { wasteQtyMilli: true, expectedQtyMilli: true, totalCostPiasters: true },
-      }),
+      branchWasteCostPiasters(b.id, startOfDay(-6)),
+      db.sale.aggregate({ where: { branchId: b.id, createdAt: { gte: startOfDay(-6) } }, _sum: { totalPiasters: true } }),
+      db.saleReturn.aggregate({ where: { branchId: b.id, createdAt: { gte: today, lt: tomorrow } }, _sum: { totalPiasters: true }, _count: true }),
     ]);
     const sales = t._sum.totalPiasters ?? 0;
-    // الهالك مرجّح بالتكلفة: كيلو بسبوسة وقطعة جاتوه ما يتجمعوش كميات
-    const wasteCost = waste.reduce((a, b) => a + (b.expectedQtyMilli ? b.totalCostPiasters * b.wasteQtyMilli / b.expectedQtyMilli : 0), 0);
-    const prodCost = waste.reduce((a, b) => a + b.totalCostPiasters, 0);
-    const wastePct = prodCost ? (wasteCost / prodCost) * 100 : 0;
+    // هالك الفرع نفسه (حركات + فرق تحويل) كنسبة من مبيعات أسبوعه
+    const weekTotal = weekSales._sum.totalPiasters ?? 0;
+    const wastePct = weekTotal ? (wasteCost / weekTotal) * 100 : 0;
     return {
       branchId: b.id, salesPiasters: sales, yesterdayPiasters: y._sum.totalPiasters ?? 0,
       invoices: t._count, cashPiasters: cash._sum.amountPiasters ?? 0,
-      wasteCostPiasters: Math.round(sales * wastePct / 100), wastePct,
+      wasteCostPiasters: wasteCost, wastePct,
+      returnsTodayPiasters: returnsToday._sum.totalPiasters ?? 0, returnsTodayCount: returnsToday._count,
     };
   }));
 
@@ -105,7 +166,7 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
     });
     const sales = agg._sum.totalPiasters ?? 0, cost = agg._sum.costPiasters ?? 0;
     const target = b.dailyTargetPiasters * 25;
-    const wp = wastePctOf(wasteAgg);
+    const wp = sales ? (await branchWasteCostPiasters(b.id, monthStart) / sales) * 100 : 0;
     return {
       branchId: b.id, branchName: b.name, salesPiasters: sales,
       targetPct: target > 0 ? (sales / target) * 100 : 0,
@@ -116,9 +177,6 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
   const openCakes = cakes.filter((c) => c.status !== "DELIVERED" && c.status !== "CANCELLED");
   const depositLiability = openCakes.reduce((a, c) => a + cakeMoney(c).depositLiabilityPiasters, 0);
   const balanceDue = openCakes.reduce((a, c) => a + cakeMoney(c).balancePiasters, 0);
-  const openShifts = shifts.filter((s) => s.status === "OPEN");
-  const drawerCash = branchDay.reduce((a, b) => a + b.cashPiasters, 0)
-    + openShifts.reduce((a, s) => a + s.openingCashPiasters, 0);
 
   const shiftCash = await Promise.all(shifts.map(async (s) => {
     const [pay, cnt, refunds] = await Promise.all([
@@ -128,32 +186,280 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
     ]);
     return { cash: (pay._sum.amountPiasters ?? 0) - (refunds._sum.totalPiasters ?? 0), invoices: cnt };
   }));
+  // الدرج حقيقة واحدة في كل الأسطح: المتوقع دلوقتي بنفس حساب قفل الوردية
+  // (عهدة + نقدي بيع − مرتجع + عربونات وباقي تورت − مصروفات وردّ عربون)،
+  // مش «نقدي النهاردة + عهدة» اللي كان بيصغّر الرقم لو الوردية من امبارح.
+  const shiftExpectedNow = await Promise.all(shifts.map(async (s, i) => {
+    if (s.status !== "OPEN") return s.expectedCashPiasters;
+    const now = new Date();
+    const [deposits, balances, expenses, cakeRefunds] = await Promise.all([
+      db.cakeOrder.aggregate({ where: { branchId: s.branchId, createdAt: { gte: s.openedAt, lte: now } }, _sum: { depositPiasters: true } }),
+      db.cakeOrder.aggregate({ where: { branchId: s.branchId, deliveredAt: { gte: s.openedAt, lte: now } }, _sum: { collectedPiasters: true } }),
+      db.expense.aggregate({ where: { branchId: s.branchId, createdAt: { gte: s.openedAt, lte: now } }, _sum: { amountPiasters: true } }),
+      db.cakeOrder.aggregate({ where: { branchId: s.branchId, cancelledAt: { gte: s.openedAt, lte: now } }, _sum: { refundPiasters: true } }),
+    ]);
+    const cakeCash = (deposits._sum.depositPiasters ?? 0) + (balances._sum.collectedPiasters ?? 0)
+      - (expenses._sum.amountPiasters ?? 0) - (cakeRefunds._sum.refundPiasters ?? 0);
+    return s.openingCashPiasters + shiftCash[i].cash + cakeCash;
+  }));
+  const drawerCash = shifts.reduce((a, s, i) => a + (s.status === "OPEN" ? (shiftExpectedNow[i] ?? 0) : 0), 0);
 
   const stockByProductBranch = new Map<string, number>();
+  for (const g of stockAgg) if (g.productId) stockByProductBranch.set(`${g.productId}:${g.branchId}`, g._sum.qtyMilli ?? 0);
   const expiryByProductBranch = new Map<string, string | null>();
-  for (const inv of invBatches) {
-    if (!inv.productId) continue;
-    if (inv.expiresAt && inv.expiresAt <= new Date()) continue; // المنتهي مش متاح للبيع
-    const k = `${inv.productId}:${inv.branchId}`;
-    stockByProductBranch.set(k, (stockByProductBranch.get(k) ?? 0) + inv.qtyMilli);
-    if (!expiryByProductBranch.has(k)) expiryByProductBranch.set(k, inv.expiresAt?.toISOString() ?? null);
-  }
+  for (const e of expiryRows) if (e.productId) expiryByProductBranch.set(`${e.productId}:${e.branchId}`, e.expiresAt?.toISOString() ?? null);
   const ingredientStock = new Map<string, number>();
-  for (const inv of invBatches) {
-    if (inv.ingredientId) ingredientStock.set(inv.ingredientId, (ingredientStock.get(inv.ingredientId) ?? 0) + inv.qtyMilli);
-  }
+  for (const g of ingredientAgg) if (g.ingredientId) ingredientStock.set(g.ingredientId, g._sum.qtyMilli ?? 0);
 
   const setting = (k: string) => settings.find((s) => s.key === k)?.value;
-  const cakesScoped = branchScope ? cakes.filter((c) => c.branchId === branchScope) : cakes;
+  const cakesScoped = branchScope && user.role === "CASHIER" ? cakes.filter((c) => c.branchId === branchScope) : cakes; // المصنع يشوف كل التورت للتحضير
   const shiftsScoped = branchScope ? shifts.filter((s) => s.branchId === branchScope) : shifts;
-  const invScoped = branchScope ? invBatches.filter((i) => i.branchId === branchScope) : invBatches;
+  // المصنع يشوف مخزون الفروع عشان يقرر التحويلات؛ الكاشير فرعه بس.
+  const invScoped = branchScope && user.role === "CASHIER" ? invBatches.filter((i) => i.branchId === branchScope) : invBatches;
   const transfersScoped = branchScope ? transfers.filter((t) => t.fromBranchId === branchScope || t.toBranchId === branchScope) : transfers;
-  void categories;
+
+
+  /* ===== بحوث العمليات: من بيع ٢٨ يوم كامل + إنتاج فعلي + مخزون حي ===== */
+  const ops = await (async (): Promise<Snapshot["ops"]> => {
+    const { forecastTomorrow, backtestMape, learnedWasteDetail, suggestedBatches, reorderPlan, coverDays, stockoutRisk, expiryRisk: expiryRiskCalc, transferVsProduce } =
+      await import("@/lib/domain/ops");
+    const DAYS = 28;
+    const from = startOfDay(-DAYS);
+    const weekdays = Array.from({ length: DAYS }, (_, i) => cairoWeekday(startOfDay(i - DAYS)));
+    const tomorrowWd = cairoWeekday(startOfDay(1));
+    const dayIdx = (d: Date) => Math.round((startOfDay(0, new Date(d)).getTime() - from.getTime()) / 86400_000);
+    // تجميع في قاعدة البيانات نفسها (يوم×صنف×فرع) بدل سحب كل سطر بيع
+    const isPg = (process.env.DATABASE_URL ?? "").startsWith("postgres");
+    const cairoH = Math.round(cairoOffsetMs(new Date()) / 3600_000);
+    const dayExpr = isPg ? `date_trunc('day', s."createdAt" AT TIME ZONE 'Africa/Cairo')` : `date(s."createdAt", '${cairoH >= 0 ? "+" : ""}${cairoH} hours')`;
+    const ph = isPg ? ["$1", "$2"] : ["?", "?"];
+    type AggRow = { productId: string; branchId: string; d: string | Date; qty: number | bigint; rev: number | bigint };
+    const [aggRows, prodRuns, purchases, payments, allIngredients] = await Promise.all([
+      db.$queryRawUnsafe<AggRow[]>(
+        `SELECT l."productId" AS "productId", s."branchId" AS "branchId", ${dayExpr} AS d,
+           SUM(l."qtyMilli" - l."returnedQtyMilli") AS qty,
+           SUM(CASE WHEN s."subtotalPiasters" > 0
+             THEN l."lineTotalPiasters" * (1.0 - 1.0 * s."discountPiasters" / s."subtotalPiasters")
+             ELSE l."lineTotalPiasters" END) AS rev
+         FROM "SaleLine" l JOIN "Sale" s ON s.id = l."saleId"
+         WHERE s."createdAt" >= ${ph[0]} AND s."createdAt" < ${ph[1]}
+         GROUP BY l."productId", s."branchId", ${dayExpr}`,
+        isPg ? from : from.toISOString(), isPg ? today : today.toISOString()),
+      
+      db.productionBatch.findMany({
+        where: { createdAt: { gte: from } },
+        include: { recipe: { include: { lines: true } } },
+      }),
+      db.purchase.groupBy({ by: ["supplierId"], _sum: { totalPiasters: true } }),
+      db.supplierPayment.groupBy({ by: ["supplierId"], _sum: { amountPiasters: true } }),
+      db.ingredient.findMany({ where: { active: true } }),
+    ]);
+    const myBranch = user.role === "CASHIER" ? branchScope : null;
+    const scopedLines = (myBranch ? aggRows.filter((l) => l.branchId === myBranch) : aggRows)
+      .map((l) => ({ productId: l.productId, branchId: l.branchId,
+        createdAt: new Date(l.d), netQty: Math.max(0, Number(l.qty)), netRev: Math.round(Number(l.rev)) }));
+    // سلسلة فلوس يومية (للتوقّع والـbacktest) — المصنع مالوش فلوس مبيعات
+    const moneySeries = Array(DAYS).fill(0) as number[];
+    const qtyByProduct = new Map<string, number[]>();
+    const qtyByProductBranch = new Map<string, number[]>();
+    const rev14 = new Map<string, { qty: number; rev: number }>();
+    for (const l of scopedLines) {
+      const i = dayIdx(l.createdAt); if (i < 0 || i >= DAYS) continue;
+      const netQty = l.netQty, netRev = l.netRev;
+      moneySeries[i] += netRev;
+      if (!qtyByProduct.has(l.productId)) qtyByProduct.set(l.productId, Array(DAYS).fill(0));
+      qtyByProduct.get(l.productId)![i] += netQty;
+      const bk = `${l.productId}:${l.branchId}`;
+      if (!qtyByProductBranch.has(bk)) qtyByProductBranch.set(bk, Array(DAYS).fill(0));
+      qtyByProductBranch.get(bk)![i] += netQty;
+      if (i >= DAYS - 14) {
+        const cur = rev14.get(l.productId) ?? { qty: 0, rev: 0 };
+        cur.qty += netQty; cur.rev += netRev; rev14.set(l.productId, cur);
+      }
+    }
+    const activeDays = moneySeries.filter((v) => v > 0).length;
+    const moneyForecast = isFactory ? null : forecastTomorrow(moneySeries, weekdays, tomorrowWd);
+    const bt = isFactory ? null : backtestMape(moneySeries, weekdays);
+    const recipeByProduct = new Map(recipes.map((r) => [r.productId, r]));
+    const runsByProduct = new Map<string, typeof prodRuns>();
+    for (const r of prodRuns) {
+      if (!runsByProduct.has(r.productId)) runsByProduct.set(r.productId, []);
+      runsByProduct.get(r.productId)!.push(r);
+    }
+    const inTransit = new Map<string, number>();
+    for (const t of transfers.filter((x) => x.status === "IN_TRANSIT" || x.status === "PENDING"))
+      for (const l of t.lines) inTransit.set(l.productId, (inTransit.get(l.productId) ?? 0) + l.qtyMilli);
+
+    const forecast: Snapshot["ops"]["forecast"] = [];
+    const branchSigma = new Map<string, number | null>();
+    for (const p of products) {
+      const series = qtyByProduct.get(p.id);
+      if (!series) continue;
+      const f = forecastTomorrow(series, weekdays, tomorrowWd);
+      if (!f || f.qty <= 0) continue;
+      const branchNeed = shops
+        .filter((b) => !myBranch || b.id === myBranch)
+        .map((b) => {
+          const bs = qtyByProductBranch.get(`${p.id}:${b.id}`);
+          const bf = bs ? forecastTomorrow(bs, weekdays, tomorrowWd) : null;
+          branchSigma.set(`${p.id}:${b.id}`, bf?.sigmaQty ?? null);
+          const stock = stockByProductBranch.get(`${p.id}:${b.id}`) ?? 0;
+          const fq = bf?.qty ?? 0;
+          return { branchId: b.id, branchName: b.name, forecastQtyMilli: fq, stockQtyMilli: stock,
+            needQtyMilli: Math.max(0, fq - stock) };
+        });
+      const stockTotal = myBranch
+        ? (stockByProductBranch.get(`${p.id}:${myBranch}`) ?? 0)
+        : branches.reduce((a, b) => a + (stockByProductBranch.get(`${p.id}:${b.id}`) ?? 0), 0);
+      const recipe = recipeByProduct.get(p.id);
+      const runs = runsByProduct.get(p.id) ?? [];
+      const learnedDetail = learnedWasteDetail(
+        runs.map((r) => ({ expectedQtyMilli: r.expectedQtyMilli, wasteQtyMilli: r.wasteQtyMilli,
+          ageDays: Math.max(0, (today.getTime() - r.createdAt.getTime()) / 86400_000) })),
+        recipe ? { priorBps: recipe.expectedWasteBps } : undefined);
+      const learned = learnedDetail?.bps ?? null;
+      const wasteBps = learned ?? recipe?.expectedWasteBps ?? 300;
+      // تكلفة وحدة الوصفة الحقيقية (خامات+عمالة+تغليف+مصروفات على الناتج)
+      // لهدف newsvendor: هامش ضايع مقابل تكلفة هالك — من غير ما يتعرض هامش لحد.
+      const recipeUnitCost = recipe && recipe.yieldQtyMilli > 0 ? Math.round(
+        (recipe.lines.reduce((a, l) => a + (l.qtyMilli / 1000) * l.ingredient.costPiastersPerUnit, 0)
+          + recipe.labourPiasters + recipe.packagingPiasters + recipe.overheadPiasters)
+        / (recipe.yieldQtyMilli / 1000)) : undefined;
+      const plan = (myBranch || !recipe) ? null : suggestedBatches({
+        forecastQtyMilli: f.qty,
+        stockQtyMilli: branchNeed.reduce((a, b) => a + Math.min(b.stockQtyMilli, b.forecastQtyMilli), 0)
+          + branches.filter((b) => b.kind === "FACTORY")
+              .reduce((a, b) => a + (stockByProductBranch.get(`${p.id}:${b.id}`) ?? 0), 0),
+        inTransitQtyMilli: inTransit.get(p.id) ?? 0, yieldQtyMilli: recipe.yieldQtyMilli, wasteBps,
+        sigmaQtyMilli: f.sigmaQty ?? undefined,
+        pricePiasters: p.pricePiasters, unitCostPiasters: recipeUnitCost,
+        shelfLifeDays: p.shelfLifeDays });
+      const soRisk = f.sigmaQty !== null
+        ? stockoutRisk({ stockQtyMilli: stockTotal, forecastQtyMilli: f.qty, sigmaQtyMilli: f.sigmaQty }) : null;
+      const expRisk = expiryRiskCalc({ stockQtyMilli: stockTotal, forecastDailyQtyMilli: f.qty,
+        sigmaDailyQtyMilli: f.sigmaQty ?? undefined, daysToExpiry: p.shelfLifeDays });
+      forecast.push({
+        productId: p.id, productName: p.name, sellBy: p.sellBy, shelfLifeDays: p.shelfLifeDays,
+        forecastQtyMilli: f.qty, dailyAvgQtyMilli: f.dailyAvg, trendPct: Math.round(f.trendPct * 10) / 10,
+        stockQtyMilli: stockTotal, coverDays: coverDays(stockTotal, f.qty),
+        recipeId: recipe?.id ?? null,
+        // الاحتياج الصافي: عجز الفروع بكرة ناقص فائض قابل للتحويل (فوق يوم)
+        // ومخزون المصنع واللي في الطريق — مش إجمالي مخزون أعمى.
+        suggestedBatches: plan ? plan.batches : null,
+        learnedWasteBps: myBranch ? null : learned,
+        expectedWasteBps: myBranch ? null : (recipe?.expectedWasteBps ?? null),
+        wasteRuns: runs.length, branchNeed,
+        forecastLoQtyMilli: f.loQty, forecastHiQtyMilli: f.hiQty,
+        sigmaQtyMilli: f.sigmaQty, forecastMethod: f.method, demandCategory: f.category,
+        weekdayFactor: Math.round(f.weekdayFactor * 100) / 100,
+        stockoutPct: soRisk?.stockoutPct ?? null,
+        expectedShortageQtyMilli: soRisk?.expectedShortageQtyMilli ?? null,
+        expectedExpiredQtyMilli: expRisk?.expectedExpiredQtyMilli ?? null,
+        expiryWastePct: expRisk?.expiryWastePct ?? null,
+        productionTargetQtyMilli: plan?.targetQtyMilli ?? null,
+        cappedByShelfLife: plan?.cappedByShelfLife ?? false,
+        minBatchExceedsShelfCap: plan?.minBatchExceedsShelfCap ?? false,
+        learnedWasteCiLoBps: myBranch ? null : (learnedDetail?.ciLoBps ?? null),
+        learnedWasteCiHiBps: myBranch ? null : (learnedDetail?.ciHiBps ?? null),
+      });
+    }
+    forecast.sort((a, b) => b.forecastQtyMilli * (products.find((p) => p.id === b.productId)?.pricePiasters ?? 0)
+      - a.forecastQtyMilli * (products.find((p) => p.id === a.productId)?.pricePiasters ?? 0));
+
+    const totalRev14 = [...rev14.values()].reduce((a, v) => a + v.rev, 0);
+    const bestSellers = [...rev14.entries()]
+      .map(([pid, v]) => { const p = products.find((x) => x.id === pid)!;
+        return { productId: pid, productName: p.name, qtyMilli: v.qty, sellBy: p.sellBy,
+          revenuePiasters: v.rev, sharePct: totalRev14 ? Math.round((v.rev / totalRev14) * 1000) / 10 : 0 }; })
+      .sort((a, b) => b.revenuePiasters - a.revenuePiasters).slice(0, 9);
+
+    // إعادة طلب خامات: استهلاك فعلي من تشغيلات الإنتاج
+    const usedByIngredient = new Map<string, number>();
+    const dailyUseByIngredient = new Map<string, number[]>();
+    for (const r of prodRuns) {
+      const di = dayIdx(r.createdAt);
+      for (const l of r.recipe.lines) {
+        const used = l.qtyMilli * r.batchCount;
+        usedByIngredient.set(l.ingredientId, (usedByIngredient.get(l.ingredientId) ?? 0) + used);
+        if (di >= 0 && di < DAYS) {
+          if (!dailyUseByIngredient.has(l.ingredientId)) dailyUseByIngredient.set(l.ingredientId, Array(DAYS).fill(0));
+          dailyUseByIngredient.get(l.ingredientId)![di] += used;
+        }
+      }
+    }
+    const reorder = (myBranch ? [] : allIngredients.flatMap((ing) => {
+      const plan = reorderPlan({ stockQtyMilli: ingredientStock.get(ing.id) ?? 0,
+        usedQtyMilli28d: usedByIngredient.get(ing.id) ?? 0, minStockQtyMilli: ing.minStockQtyMilli,
+        dailyUseSeriesQtyMilli: dailyUseByIngredient.get(ing.id) });
+      if (!plan || plan.reorderQtyMilli <= 0) return [];
+      return [{ ingredientId: ing.id, name: ing.name, baseUnit: ing.baseUnit,
+        stockQtyMilli: ingredientStock.get(ing.id) ?? 0, dailyUseQtyMilli: plan.dailyUseQtyMilli,
+        coverDays: plan.coverDays, reorderQtyMilli: plan.reorderQtyMilli,
+        costPiasters: Math.round((plan.reorderQtyMilli / 1000) * ing.costPiastersPerUnit) }];
+    })).sort((a, b) => a.coverDays - b.coverDays).slice(0, 8);
+
+    // تحويل مقابل إنتاج: كل فرع يحتفظ بهدفه والفائض (خصوصًا اللي هيبات)
+    // يروح لأكبر عجز — بدل قاعدة «فوق يومين» القديمة.
+    const transferSuggestions: Snapshot["ops"]["transferSuggestions"] = [];
+    if (!myBranch) for (const f of forecast) {
+      const tp = transferVsProduce({
+        branches: f.branchNeed.map((b) => ({
+          branchId: b.branchId, forecastQtyMilli: b.forecastQtyMilli,
+          sigmaQtyMilli: branchSigma.get(`${f.productId}:${b.branchId}`) ?? undefined,
+          stockQtyMilli: b.stockQtyMilli, shelfLifeDays: f.shelfLifeDays, serviceLevel: 0.85 })),
+        minTransferQtyMilli: Math.max(2000, f.forecastQtyMilli * 0.15) });
+      for (const a of tp.allocations) {
+        transferSuggestions.push({ productName: f.productName, sellBy: f.sellBy,
+          fromBranchName: shops.find((b) => b.id === a.fromBranchId)?.name ?? "",
+          toBranchName: shops.find((b) => b.id === a.toBranchId)?.name ?? "",
+          qtyMilli: a.qtyMilli, expiryAvoidedQtyMilli: tp.expiryAvoidedQtyMilli,
+          residualNeedQtyMilli: tp.residualNeedQtyMilli });
+        if (transferSuggestions.length >= 4) break;
+      }
+      if (transferSuggestions.length >= 4) break;
+    }
+
+    const expiryRisk = forecast.flatMap((f) =>
+      f.branchNeed.filter((b) => b.forecastQtyMilli > 0 && b.stockQtyMilli > b.forecastQtyMilli * f.shelfLifeDays)
+        .map((b) => ({ productName: f.productName, branchName: b.branchName, qtyMilli: b.stockQtyMilli,
+          sellBy: f.sellBy, coverDays: Math.round((b.stockQtyMilli / b.forecastQtyMilli) * 10) / 10,
+          shelfLifeDays: f.shelfLifeDays,
+          expectedExpiredQtyMilli: expiryRiskCalc({ stockQtyMilli: b.stockQtyMilli,
+            forecastDailyQtyMilli: b.forecastQtyMilli,
+            sigmaDailyQtyMilli: branchSigma.get(`${f.productId}:${b.branchId}`) ?? undefined,
+            daysToExpiry: f.shelfLifeDays })?.expectedExpiredQtyMilli,
+          expiryWastePct: expiryRiskCalc({ stockQtyMilli: b.stockQtyMilli,
+            forecastDailyQtyMilli: b.forecastQtyMilli,
+            sigmaDailyQtyMilli: branchSigma.get(`${f.productId}:${b.branchId}`) ?? undefined,
+            daysToExpiry: f.shelfLifeDays })?.expiryWastePct ?? null })))
+      .sort((a, b) => b.coverDays - a.coverDays).slice(0, 5);
+
+    const supplierBalances = privileged ? suppliers.map((s) => {
+      const purchased = purchases.find((x) => x.supplierId === s.id)?._sum.totalPiasters ?? 0;
+      const paid = payments.find((x) => x.supplierId === s.id)?._sum.amountPiasters ?? 0;
+      return { supplierId: s.id, name: s.name, purchasedPiasters: purchased,
+        paidPiasters: paid, duePiasters: purchased - paid };
+    }) : [];
+
+    return {
+      ready: activeDays >= 7, daysOfHistory: DAYS, activeDays,
+      tomorrowLabel: startOfDay(1).toLocaleDateString("ar-EG", { weekday: "long", timeZone: CAIRO }),
+      tomorrowSalesPiasters: moneyForecast?.qty ?? null,
+      mapePct: bt ? Math.round(bt.mapePct * 10) / 10 : null, mapeDays: bt?.days ?? 0,
+      wapePct: bt ? Math.round(bt.wapePct * 10) / 10 : null,
+      biasPct: bt ? Math.round(bt.biasPct * 10) / 10 : null,
+      coverage80Pct: bt?.coverage80Pct ?? null,
+      tomorrowLoPiasters: moneyForecast?.loQty ?? null,
+      tomorrowHiPiasters: moneyForecast?.hiQty ?? null,
+      forecast: forecast.slice(0, 12), bestSellers, reorder, transferSuggestions, expiryRisk,
+      supplierBalances,
+    };
+  })();
 
   const [recentSalesRaw, heldRaw] = await Promise.all([
     db.sale.findMany({ where: branchScope ? { branchId: branchScope } : {}, orderBy: { createdAt: "desc" }, take: 30,
       include: { payments: true, lines: { include: { product: true } } } }),
-    db.heldInvoice.findMany({ where: { status: "HELD", ...(branchScope ? { branchId: branchScope } : {}) }, orderBy: { createdAt: "desc" }, take: 20 }),
+    db.heldInvoice.findMany({ where: { status: "HELD", ...(branchScope ? { branchId: branchScope } : {}), ...(user.role === "CASHIER" ? { userId: user.id } : {}) }, orderBy: { createdAt: "desc" }, take: 20 }),
   ]);
   return {
     recentSales: recentSalesRaw.map((s) => ({ id: s.id, code: s.code, branchId: s.branchId, totalPiasters: s.totalPiasters,
@@ -167,15 +473,19 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
     user: { id: user.id, name: user.name, role: user.role, branchId: user.branchId },
     demoData: setting("demoData") === "1",
     wasteLimitBps: Number(setting("wasteLimitBps") ?? 300),
-    todayLabel: new Date().toLocaleDateString("ar-EG", { day: "numeric", month: "long", year: "numeric" }),
+    todayLabel: new Date().toLocaleDateString("ar-EG", { day: "numeric", month: "long", year: "numeric", timeZone: CAIRO }),
     branches: branches.map((b) => ({ id: b.id, code: b.code, name: b.name, kind: b.kind, targetPiasters: b.dailyTargetPiasters })),
     products: products.map((p) => ({
       id: p.id, code: p.code, name: p.name, category: p.category.name, sellBy: p.sellBy,
       pricePiasters: p.pricePiasters, shelfLifeDays: p.shelfLifeDays, minStockQtyMilli: p.minStockQtyMilli,
-      stockByBranch: Object.fromEntries(shops.map((b) => [b.id, stockByProductBranch.get(`${p.id}:${b.id}`) ?? 0])),
-      nearestExpiryByBranch: Object.fromEntries(shops.map((b) => [b.id, expiryByProductBranch.get(`${p.id}:${b.id}`) ?? null])),
+      // الكاشير يشوف مخزون فرعه بس — مخزون الفروع التانية مش بياناته.
+      stockByBranch: Object.fromEntries((user.role === "CASHIER" && branchScope
+        ? branches.filter((b) => b.id === branchScope || b.kind === "FACTORY") : branches)
+        .map((b) => [b.id, stockByProductBranch.get(`${p.id}:${b.id}`) ?? 0])),
+      nearestExpiryByBranch: Object.fromEntries((user.role === "CASHIER" && branchScope ? shops.filter((b) => b.id === branchScope) : shops)
+        .map((b) => [b.id, expiryByProductBranch.get(`${p.id}:${b.id}`) ?? null])),
     })),
-    recipes: recipes.map((r) => ({
+    recipes: (user.role === "CASHIER" ? [] : recipes).map((r) => ({
       id: r.id, productId: r.productId, productName: r.product.name, sellBy: r.product.sellBy,
       pricePiasters: r.product.pricePiasters, batchLabel: r.batchLabel, yieldQtyMilli: r.yieldQtyMilli,
       labourPiasters: privileged || user.role === "FACTORY" ? r.labourPiasters : 0, packagingPiasters: privileged || user.role === "FACTORY" ? r.packagingPiasters : 0,
@@ -191,11 +501,13 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
       id: p.id, code: p.code, productName: p.product.name, batchCount: p.batchCount,
       expectedQtyMilli: p.expectedQtyMilli, actualQtyMilli: p.actualQtyMilli,
       wasteQtyMilli: p.wasteQtyMilli, wasteReason: p.wasteReason,
-      totalCostPiasters: privileged ? p.totalCostPiasters : 0, unitCostPiasters: privileged ? p.unitCostPiasters : 0,
+      totalCostPiasters: privileged || isFactory ? p.totalCostPiasters : 0,
+      unitCostPiasters: privileged || isFactory ? p.unitCostPiasters : 0,
       status: p.status, createdAt: p.createdAt.toISOString(), sellBy: p.product.sellBy,
     })),
     transfers: transfersScoped.map((t) => ({
-      id: t.id, code: t.code, fromName: t.fromBranch.name, toName: t.toBranch.name,
+      id: t.id, code: t.code, fromBranchId: t.fromBranchId, toBranchId: t.toBranchId,
+      fromName: t.fromBranch.name, toName: t.toBranch.name,
       status: t.status, note: t.note, sentAt: t.sentAt?.toISOString() ?? null,
       createdAt: t.createdAt.toISOString(),
       lines: t.lines.map((l) => ({
@@ -203,20 +515,25 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
         qtyMilli: l.qtyMilli, receivedQtyMilli: l.receivedQtyMilli,
       })),
     })),
+    // المصنع بيحضّر: الوصف والكتابة والميعاد والفرع — من غير موبايل الزبون ولا فلوس الطلب.
     cakes: cakesScoped.map((c) => ({
-      id: c.id, code: c.code, customerName: c.customerName, customerPhone: c.customerPhone,
+      id: c.id, code: c.code, customerName: c.customerName,
+      customerPhone: isFactory ? "" : c.customerPhone,
       description: c.description, inscription: c.inscription, branchId: c.branchId,
       branchName: c.branch.name, pickupAt: c.pickupAt.toISOString(),
-      totalPiasters: c.totalPiasters, depositPiasters: c.depositPiasters,
-      collectedPiasters: c.collectedPiasters, status: c.status,
+      totalPiasters: isFactory ? 0 : c.totalPiasters,
+      depositPiasters: isFactory ? 0 : c.depositPiasters,
+      collectedPiasters: isFactory ? 0 : c.collectedPiasters, status: c.status,
+      refundPiasters: isFactory ? 0 : c.refundPiasters, cancelReason: c.cancelReason,
     })),
     shifts: shifts.map((s, i) => ({ s, i })).filter(({ s }) => !branchScope || s.branchId === branchScope).map(({ s, i }) => ({
-      id: s.id, branchId: s.branchId, branchName: s.branch.name, userName: s.user.name,
+      id: s.id, branchId: s.branchId, branchName: s.branch.name, userId: s.userId, userName: s.user.name,
       status: s.status, openingCashPiasters: s.openingCashPiasters,
       expectedCashPiasters: s.expectedCashPiasters, countedCashPiasters: s.countedCashPiasters,
       variancePiasters: s.variancePiasters, openedAt: s.openedAt.toISOString(),
       closedAt: s.closedAt?.toISOString() ?? null,
       cashSalesPiasters: shiftCash[i].cash, invoices: shiftCash[i].invoices,
+      expectedNowPiasters: user.role === "CASHIER" && s.status === "OPEN" ? null : shiftExpectedNow[i],
     })),
     inventory: invScoped.map((inv) => ({
       id: inv.id, branchId: inv.branchId, branchName: inv.branch.name,
@@ -225,14 +542,18 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
       sellBy: inv.product?.sellBy ?? "WEIGHT", baseUnit: inv.ingredient?.baseUnit ?? null,
       qtyMilli: inv.qtyMilli,
       minStockQtyMilli: inv.product?.minStockQtyMilli ?? inv.ingredient?.minStockQtyMilli ?? 0,
-      unitCostPiasters: privileged ? inv.unitCostPiasters : 0,
+      unitCostPiasters: privileged || isFactory ? inv.unitCostPiasters : 0,
       expiresAt: inv.expiresAt?.toISOString() ?? null, producedAt: inv.producedAt.toISOString(),
     })),
-    users: (privileged ? users : users.filter((u) => u.id === user.id)).map((u) => ({
+    // أسماء الفريق للإسناد في المراسلات؛ حالة الرقم المؤقت للإدارة بس.
+    users: users.map((u) => ({
       id: u.id, name: u.name, role: u.role, branchId: u.branchId,
-      branchName: u.branch?.name ?? null, active: u.active, mustChangePin: u.mustChangePin,
+      branchName: u.branch?.name ?? null, active: u.active,
+      mustChangePin: privileged ? u.mustChangePin : false,
     })),
-    branchDay: branchScope ? branchDay.filter((b) => b.branchId === branchScope) : branchDay,
+    // مبيعات وفواتير وأدراج الفروع مش بيانات مصنع — هالك الفرع بس اللي يخصه.
+    branchDay: (branchScope && user.role === "CASHIER" ? branchDay.filter((b) => b.branchId === branchScope) : branchDay)
+      .map((b) => isFactory ? { ...b, salesPiasters: 0, yesterdayPiasters: 0, invoices: 0, cashPiasters: 0, returnsTodayPiasters: 0, returnsTodayCount: 0 } : b),
     hourly: privileged ? hourly : hourly.map(() => 0), week: privileged ? week : week.map((w) => ({ ...w, salesPiasters: 0 })),
     owner: {
       monthSalesPiasters: privileged ? (monthAgg._sum.totalPiasters ?? 0) : 0,
@@ -243,6 +564,9 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
       depositLiabilityPiasters: privileged ? depositLiability : 0, balanceDuePiasters: privileged ? balanceDue : 0,
       drawerCashPiasters: privileged ? drawerCash : 0, rows: privileged ? ownerRows : ownerRows.filter((r) => r.branchId === branchScope),
     },
+    ops,
+    categories: categories.map((c) => c.name),
+    ingredients: privileged || isFactory ? (await db.ingredient.findMany({ where: { active: true }, select: { id: true, name: true, baseUnit: true } })) : [],
     messages: workMessages.filter((m) => privileged || m.channel === "ALL" || (!!m.branchId && m.branchId === user.branchId) || m.branchId === user.branchId || m.assigneeId === user.id || m.createdById === user.id).map((m) => ({
       id: m.id, channel: m.channel, kind: m.kind, priority: m.priority, status: m.status,
       title: m.title, body: m.body, branchId: m.branchId, branchName: m.branch?.name ?? null,
@@ -255,16 +579,110 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
       createdAt: a.createdAt.toISOString(), hash: a.hash.slice(0, 10),
     })) : [],
     settings: settings.filter((s) => privileged || s.key === "wasteLimitBps" || s.key === "demoData").map((s) => ({ key: s.key, value: s.value })),
-    suppliers: privileged ? suppliers.map((s) => ({ id: s.id, name: s.name, phone: s.phone })) : [],
+    // المصنع بيشتري الخامات فلازم الموردين يبانوا له (الاسم بس).
+    suppliers: privileged || isFactory
+      ? suppliers.map((s) => ({ id: s.id, name: s.name, phone: privileged ? s.phone : null })) : [],
     accounting: privileged ? {
       trial: trialRows.map((r) => ({ account: r.account, debitPiasters: r._sum.debitPiasters ?? 0, creditPiasters: r._sum.creditPiasters ?? 0 }))
         .sort((a,b)=>a.account.localeCompare(b.account,"ar")),
       journals: journalRows.map((j) => ({ id: j.id, source: j.source, summary: j.summary, createdAt: j.createdAt.toISOString(),
         totalPiasters: j.lines.reduce((a,l)=>a+l.debitPiasters,0) })),
     } : { trial: [], journals: [] },
+    deadLetters: deadLetters.map((d) => ({ id: d.id, error: d.error, attempts: d.attempts,
+      userName: users.find((u) => u.id === d.userId)?.name ?? "—",
+      branchName: branches.find((b) => b.id === d.branchId)?.name ?? null,
+      firstSeenAt: d.firstSeenAt.toISOString(),
+      totalPiasters: (() => { try { const x = JSON.parse(d.payloadJson) as { paidPiasters?: number }; return x.paidPiasters ?? 0; } catch { return 0; } })() })),
+    meta: { generatedAt: new Date().toISOString(), caps: { ...SNAPSHOT_CAPS },
+      truncated: { inventory: invTotal > invBatches.length } },
     expenses: privileged ? expenses.map((e) => ({
       id: e.id, branchName: e.branch?.name ?? null, category: e.category,
       amountPiasters: e.amountPiasters, createdAt: e.createdAt.toISOString(),
     })) : [],
   };
+}
+
+
+/** أقسام الـsnapshot بصفحات (cursor = آخر id): القوائم الطويلة ما بتتحملش
+ *  كلها في الشاشة الأولى. نفس نطاق الدور/الفرع بتاع loadSnapshot. */
+export const SNAPSHOT_SECTIONS = ["sales", "messages", "audit", "journals", "inventory", "production", "transfers", "cakes"] as const;
+export type SnapshotSection = typeof SNAPSHOT_SECTIONS[number];
+
+export async function loadSnapshotSection(user: SessionUser, section: SnapshotSection,
+  cursor?: string | null, limit = 50) {
+  await dbReady();
+  const privileged = user.role === "OWNER" || user.role === "ADMIN";
+  const branchScope = user.branchId && user.role !== "OWNER" ? user.branchId : null;
+  const take = Math.min(Math.max(limit, 1), 200);
+  const page = <T extends { id: string }>(rows: T[]) => ({
+    items: rows.slice(0, take),
+    nextCursor: rows.length > take ? rows[take - 1].id : null,
+  });
+  switch (section) {
+    case "sales": {
+      const rows = await db.sale.findMany({ where: branchScope ? { branchId: branchScope } : {},
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+        select: { id: true, code: true, branchId: true, totalPiasters: true, paymentMethod: true, createdAt: true, offline: true } });
+      const p = page(rows);
+      return { ...p, items: p.items.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })) };
+    }
+    case "messages": {
+      const rows = await db.workMessage.findMany({ where: privileged ? {} : { OR: [{ channel: "ALL" },
+        ...(user.branchId ? [{ branchId: user.branchId }] : []), { assigneeId: user.id }, { createdById: user.id }] },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+        select: { id: true, channel: true, kind: true, priority: true, status: true, title: true, branchId: true, createdAt: true } });
+      const p = page(rows);
+      return { ...p, items: p.items.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })) };
+    }
+    case "audit": {
+      if (!privileged) throw new Error("التدقيق للإدارة بس");
+      const rows = await db.auditEvent.findMany({ orderBy: [{ seq: "desc" }, { id: "desc" }], take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+        select: { id: true, seq: true, action: true, summary: true, createdAt: true } });
+      const p = page(rows);
+      return { ...p, items: p.items.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })) };
+    }
+    case "journals": {
+      if (!privileged) throw new Error("المحاسبة للإدارة بس");
+      const rows = await db.journalEntry.findMany({ orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+        include: { lines: { select: { debitPiasters: true } } } });
+      const p = page(rows);
+      return { ...p, items: p.items.map((r) => ({ id: r.id, source: r.source, summary: r.summary,
+        createdAt: r.createdAt.toISOString(), totalPiasters: r.lines.reduce((a, l) => a + l.debitPiasters, 0) })) };
+    }
+    case "inventory": {
+      const cashierBranch = user.role === "CASHIER" ? branchScope : null;
+      const rows = await db.inventoryBatch.findMany({ where: { qtyMilli: { gt: 0 },
+        ...(cashierBranch ? { branchId: cashierBranch } : {}) },
+        orderBy: [{ expiresAt: "asc" }, { id: "asc" }], take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+        include: { branch: { select: { name: true } }, product: { select: { name: true, sellBy: true } },
+          ingredient: { select: { name: true, baseUnit: true } } } });
+      const p = page(rows);
+      return { ...p, items: p.items.map((r) => ({ id: r.id, branchId: r.branchId, branchName: r.branch.name,
+        itemName: r.product?.name ?? r.ingredient?.name ?? "—", qtyMilli: r.qtyMilli,
+        expiresAt: r.expiresAt?.toISOString() ?? null })) };
+    }
+    case "production": {
+      if (user.role === "CASHIER") throw new Error("الإنتاج مش للكاشير");
+      const rows = await db.productionBatch.findMany({ orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+        include: { product: { select: { name: true, sellBy: true } } } });
+      const p = page(rows);
+      return { ...p, items: p.items.map((r) => ({ id: r.id, code: r.code, productName: r.product.name,
+        actualQtyMilli: r.actualQtyMilli, wasteQtyMilli: r.wasteQtyMilli, createdAt: r.createdAt.toISOString() })) };
+    }
+    case "transfers": {
+      const rows = await db.transfer.findMany({ where: branchScope ? { OR: [{ fromBranchId: branchScope }, { toBranchId: branchScope }] } : {},
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+        select: { id: true, code: true, fromBranchId: true, toBranchId: true, status: true, createdAt: true } });
+      const p = page(rows);
+      return { ...p, items: p.items.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })) };
+    }
+    case "cakes": {
+      const cashierBranch = user.role === "CASHIER" ? branchScope : null;
+      const rows = await db.cakeOrder.findMany({ where: cashierBranch ? { branchId: cashierBranch } : {},
+        orderBy: [{ pickupAt: "asc" }, { id: "asc" }], take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+        select: { id: true, code: true, branchId: true, status: true, pickupAt: true } });
+      const p = page(rows);
+      return { ...p, items: p.items.map((r) => ({ ...r, pickupAt: r.pickupAt.toISOString() })) };
+    }
+  }
 }

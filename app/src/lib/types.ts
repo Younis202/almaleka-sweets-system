@@ -18,7 +18,8 @@ export interface ProductionDTO {
   status: string; createdAt: string; sellBy: string;
 }
 export interface TransferDTO {
-  id: string; code: string; fromName: string; toName: string; status: string;
+  id: string; code: string; fromBranchId: string; toBranchId: string;
+  fromName: string; toName: string; status: string;
   note: string | null; sentAt: string | null; createdAt: string;
   lines: { id: string; productName: string; sellBy: string; qtyMilli: number; receivedQtyMilli: number | null }[];
 }
@@ -26,10 +27,13 @@ export interface CakeDTO {
   id: string; code: string; customerName: string; customerPhone: string; description: string;
   inscription: string | null; branchId: string; branchName: string; pickupAt: string;
   totalPiasters: number; depositPiasters: number; collectedPiasters: number; status: string;
+  refundPiasters: number; cancelReason: string | null;
 }
 export interface ShiftDTO {
-  id: string; branchId: string; branchName: string; userName: string; status: string;
+  id: string; branchId: string; branchName: string; userId: string; userName: string; status: string;
   openingCashPiasters: number; expectedCashPiasters: number | null;
+  /** المتوقع في الدرج دلوقتي بنفس حساب القفل — null للكاشير في وردية مفتوحة (عدّ أعمى) */
+  expectedNowPiasters: number | null;
   countedCashPiasters: number | null; variancePiasters: number | null;
   openedAt: string; closedAt: string | null; cashSalesPiasters: number; invoices: number;
 }
@@ -43,10 +47,48 @@ export interface UserDTO { id: string; name: string; role: string; branchId: str
 export interface BranchDayDTO {
   branchId: string; salesPiasters: number; yesterdayPiasters: number; invoices: number;
   cashPiasters: number; wasteCostPiasters: number; wastePct: number;
+  returnsTodayPiasters: number; returnsTodayCount: number;
 }
 export interface RecentSaleDTO { id:string; code:string; branchId:string; totalPiasters:number; subtotalPiasters:number; discountPiasters:number; paymentMethod:string; createdAt:string; payments:{method:string;amountPiasters:number}[]; lines:{id:string;productId:string;productName:string;sellBy:string;qtyMilli:number;returnedQtyMilli:number;unitPricePiasters:number;lineTotalPiasters:number}[] }
 export interface HeldDTO { id:string; code:string; label:string; branchId:string; discountBps:number; createdAt:string; items:number; cart:Record<string,number> }
 export interface WorkMessageDTO { id:string; channel:string; kind:string; priority:string; status:string; title:string; body:string; branchId:string|null; branchName:string|null; createdById:string; createdByName:string; assigneeId:string|null; assigneeName:string|null; ackedByName:string|null; createdAt:string }
+export interface OpsForecastDTO {
+  productId: string; productName: string; sellBy: string; shelfLifeDays: number;
+  forecastQtyMilli: number; dailyAvgQtyMilli: number; trendPct: number;
+  stockQtyMilli: number; coverDays: number | null;
+  recipeId: string | null; suggestedBatches: number | null;
+  learnedWasteBps: number | null; expectedWasteBps: number | null; wasteRuns: number;
+  branchNeed: { branchId: string; branchName: string; forecastQtyMilli: number; stockQtyMilli: number; needQtyMilli: number }[];
+  // بحوث عمليات موسعة (اختيارية لحد ما queries توصلها — غيابها = لسه ما اتحسبتش)
+  forecastLoQtyMilli?: number | null; forecastHiQtyMilli?: number | null;
+  sigmaQtyMilli?: number | null; forecastMethod?: "holt-weekday" | "sba";
+  demandCategory?: "smooth" | "erratic" | "intermittent" | "lumpy";
+  weekdayFactor?: number;
+  backtestWapePct?: number | null; backtestBiasPct?: number | null;
+  stockoutPct?: number | null; expectedShortageQtyMilli?: number | null;
+  expectedExpiredQtyMilli?: number | null; expiryWastePct?: number | null;
+  productionTargetQtyMilli?: number | null;
+  cappedByShelfLife?: boolean; minBatchExceedsShelfCap?: boolean;
+  learnedWasteCiLoBps?: number | null; learnedWasteCiHiBps?: number | null;
+}
+export interface OpsDTO {
+  ready: boolean; daysOfHistory: number; activeDays: number;
+  tomorrowLabel: string;
+  tomorrowSalesPiasters: number | null; mapePct: number | null; mapeDays: number;
+  forecast: OpsForecastDTO[];
+  bestSellers: { productId: string; productName: string; qtyMilli: number; sellBy: string; revenuePiasters: number; sharePct: number }[];
+  reorder: { ingredientId: string; name: string; baseUnit: string; stockQtyMilli: number; dailyUseQtyMilli: number; coverDays: number; reorderQtyMilli: number; costPiasters: number;
+    reorderPointQtyMilli?: number | null; safetyStockQtyMilli?: number | null; eoqQtyMilli?: number | null;
+    stockoutBeforeArrivalPct?: number | null; cappedByExpiry?: boolean; aboveReorderPoint?: boolean }[];
+  transferSuggestions: { productName: string; sellBy: string; fromBranchName: string; toBranchName: string; qtyMilli: number;
+    expiryAvoidedQtyMilli?: number; residualNeedQtyMilli?: number }[];
+  expiryRisk: { productName: string; branchName: string; qtyMilli: number; sellBy: string; coverDays: number; shelfLifeDays: number;
+    expectedExpiredQtyMilli?: number; expiryWastePct?: number | null }[];
+  // دقة موسعة اختيارية (WAPE/انحياز/تغطية فترة ٨٠٪)
+  wapePct?: number | null; biasPct?: number | null; coverage80Pct?: number | null;
+  tomorrowLoPiasters?: number | null; tomorrowHiPiasters?: number | null;
+  supplierBalances: { supplierId: string; name: string; purchasedPiasters: number; paidPiasters: number; duePiasters: number }[];
+}
 export interface Snapshot {
   user: { id: string; name: string; role: string; branchId: string | null };
   demoData: boolean; wasteLimitBps: number; todayLabel: string;
@@ -62,10 +104,15 @@ export interface Snapshot {
     rows: { branchId: string; branchName: string; salesPiasters: number; targetPct: number; wastePct: number; marginPct: number }[];
   };
   messages: WorkMessageDTO[];
+  ops: OpsDTO;
+  categories: string[];
+  ingredients: { id: string; name: string; baseUnit: string }[];
   audit: { seq: number; action: string; summary: string; createdAt: string; hash: string }[];
   settings: { key: string; value: string }[];
   suppliers: { id: string; name: string; phone: string | null }[];
   expenses: { id: string; branchName: string | null; category: string; amountPiasters: number; createdAt: string }[];
+  deadLetters: { id: string; error: string; attempts: number; userName: string; branchName: string | null; firstSeenAt: string; totalPiasters: number }[];
+  meta: { generatedAt: string; caps: Record<string, number>; truncated: Record<string, boolean> };
   accounting: { trial: { account: string; debitPiasters: number; creditPiasters: number }[];
     journals: { id: string; source: string; summary: string; createdAt: string; totalPiasters: number }[] };
 }

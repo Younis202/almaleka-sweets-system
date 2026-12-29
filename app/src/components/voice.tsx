@@ -1,186 +1,1233 @@
 "use client";
-/** صوت الملكة — فوق شمال، اضغط واتكلم مصري. قراءة راجعة، تأكيد شاشة،
- *  ورقم سري لأي فلوس/اعتماد. وضع زبون واقف يمنع الهامش والتكلفة صوتًا. */
+/** صوت الملكة — فوق شمال، اضغط واتكلم مصري أو إنجليزي. قراءة راجعة بالتفصيل
+ *  (الصنف/التحويل/الطلب بعينه)، تأكيد شاشة، ورقم سري لأي فلوس/اعتماد.
+ *  الغموض بيتحسم باختيارات كبيرة قبل التنفيذ، مش بأول نتيجة. وضع زبون واقف
+ *  يمنع الأرقام الداخلية صوتًا وشاشة. الصوت لوحده ما ينفذش فلوس أبدًا. */
 import { useEffect, useRef, useState } from "react";
-import { Mic, MicOff, X, Check } from "lucide-react";
+import { Mic, X, Check } from "lucide-react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, pct, qtyLabel } from "@/lib/format";
-import { parseVoice, VOICE_EXAMPLES, customerSafe, type VoiceIntent } from "@/lib/domain/voice";
-import { verifyPinAction, productionAction, transferApproveAction, cakeAdvanceAction } from "@/app/actions";
+import {
+  parseVoice, VOICE_EXAMPLES_BY_ROLE, customerSafe, roleCan,
+  type VoiceIntent, type VoiceItem,
+} from "@/lib/domain/voice";
+import { verifyPinAction, productionAction, transferApproveAction, transferCreateAction, cakeAdvanceAction, messageCreateAction, transferReceiveAction, wasteAction, cakeCollectAction } from "@/app/actions";
+export interface PosVoiceAction {
+  type: "hold" | "recall" | "remove" | "discount" | "undo-add";
+  heldId?: string; productId?: string; pct?: number;
+  items?: { productId: string; qtyMilli: number }[];
+}
+import { useI18n, translateText } from "@/lib/i18n";
 
-type SR = { lang:string; interimResults:boolean; continuous:boolean; onresult:((e:{results:ArrayLike<ArrayLike<{transcript:string}>>})=>void)|null; onerror:(()=>void)|null; onend:(()=>void)|null; start():void; stop():void };
-const speak=(text:string)=>{ try{ const u=new SpeechSynthesisUtterance(text); u.lang="ar-EG"; u.rate=1.02; speechSynthesis.cancel(); speechSynthesis.speak(u);}catch{} };
+type SRAlt = { transcript: string };
+type SRResult = ArrayLike<SRAlt> & { isFinal: boolean };
+type SR = {
+  lang: string; interimResults: boolean; continuous: boolean; maxAlternatives: number;
+  onresult: ((e: { results: ArrayLike<SRResult> }) => void) | null;
+  onerror: ((e: { error: string }) => void) | null; onend: (() => void) | null;
+  start(): void; stop(): void; abort(): void;
+};
+const speak = (text: string, en = false, onDone?: () => void) => {
+  try {
+    const u = new SpeechSynthesisUtterance(en ? translateText(text) : text);
+    u.lang = en ? "en-US" : "ar-EG"; u.rate = 1.02;
+    const v = speechSynthesis.getVoices().find((x) => x.lang.toLowerCase().startsWith(en ? "en" : "ar"));
+    if (v) u.voice = v;
+    if (onDone) { u.onend = onDone; u.onerror = onDone; }
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+    if (onDone) setTimeout(onDone, Math.min(12000, 1800 + text.length * 90)); // لو onend ما جاش
+  } catch { onDone?.(); /* الصوت اختياري — الشاشة هي المرجع */ }
+};
+const stopSpeak = () => { try { speechSynthesis.cancel(); } catch { /* */ } };
 
-export default function VoiceControl({data,dark,go,posAdd,notify,refresh}:{
- data:Snapshot; dark:boolean; go:(s:string)=>void;
- posAdd:(productId:string,qtyMilli:number)=>void; notify:(m:string,e?:boolean)=>void; refresh:()=>void;
-}){
- const [open,setOpen]=useState(false); const [listening,setListening]=useState(false);
- const [text,setText]=useState(""); const [intent,setIntent]=useState<VoiceIntent|null>(null);
- const [answer,setAnswer]=useState(""); const [pin,setPin]=useState(""); const [customer,setCustomer]=useState(true);
- const [supported,setSupported]=useState(false); const recRef=useRef<SR|null>(null);
- useEffect(()=>{ const w=window as unknown as {SpeechRecognition?:new()=>SR;webkitSpeechRecognition?:new()=>SR};
-   setSupported(Boolean(w.SpeechRecognition||w.webkitSpeechRecognition)); },[]);
- const findProduct=(q:string)=>data.products.find(p=>p.name.includes(q)||q.split(" ").some(w=>w.length>2&&p.name.includes(w)));
- const answerQuery=(topic:string,q?:string)=>{
-   const sales=data.branchDay.reduce((a,b)=>a+b.salesPiasters,0);
-   const inv=data.branchDay.reduce((a,b)=>a+b.invoices,0);
-   switch(topic){
-    case "sales": return `بيعنا النهاردة ${egp(sales)} جنيه في ${ar(inv)} فاتورة.`;
-    case "margin": return customer&&!customerSafe(topic)?"الهامش مش بيتقال والزبون واقف. اقفل وضع زبون واقف الأول.":
-      `هامش الشهر ${pct(data.owner.monthSalesPiasters?((data.owner.monthSalesPiasters-data.owner.monthCostPiasters)/data.owner.monthSalesPiasters)*100:0,1)}، مبيعات ${egp(data.owner.monthSalesPiasters)} جنيه.`;
-    case "waste": return customer?"الهالك مش بيتقال والزبون واقف.":`الهالك ${pct(data.owner.wastePct,1)} وحدّه ${pct(data.wasteLimitBps/100)}.`;
-    case "expiry": { const soon=data.inventory.filter(i=>i.expiresAt&&new Date(i.expiresAt).getTime()<Date.now()+86400_000&&!i.isIngredient);
-      return soon.length?`قرب يخلص: ${soon.slice(0,3).map(i=>`${i.itemName} في ${i.branchName}`).join("، ")}.`:"مفيش حاجة قربت صلاحيتها تخلص النهاردة."; }
-    case "stock": { const p=q?findProduct(q):undefined;
-      if(p){const total=Object.values(p.stockByBranch).reduce((a,b)=>a+b,0);return `باقي ${p.name} ${qtyLabel(total,p.sellBy)} في كل الفروع.`;}
-      const low=data.products.filter(p=>Object.values(p.stockByBranch).reduce((a,b)=>a+b,0)<p.minStockQtyMilli);
-      return low.length?`قرب يخلص: ${low.slice(0,3).map(p=>p.name).join("، ")}.`:"المخزون فوق الحد الأدنى."; }
-    case "cakes": { const openC=data.cakes.filter(c=>c.status!=="DELIVERED"&&c.status!=="CANCELLED");
-      return `${ar(openC.length)} طلب تورتة مفتوح، عربونات ${egp(data.owner.depositLiabilityPiasters)} جنيه التزام، وباقي ${egp(data.owner.balanceDuePiasters)} عند الاستلام.`; }
-    case "shift": { const openS=data.shifts.filter(s=>s.status==="OPEN");
-      return `${ar(openS.length)} وردية مفتوحة، نقدية أدراج النهاردة ${egp(data.branchDay.reduce((a,b)=>a+b.cashPiasters,0))} جنيه. العدّ الأعمى في شاشة الورديات.`; }
-    default: return "";
-   }
- };
- const handle=(raw:string)=>{
-   const v=parseVoice(raw); setIntent(v); setAnswer(""); setPin("");
-   if(v.kind==="query"){ const a=answerQuery(v.topic,v.productQuery); setAnswer(a); if(!(customer&&!customerSafe(v.topic))) speak(a); }
-   else if(v.kind==="unknown"){ setAnswer(v.readback); }
-   else speak(v.readback);
- };
- const listen=()=>{
-   const w=window as unknown as {SpeechRecognition?:new()=>SR;webkitSpeechRecognition?:new()=>SR};
-   const Ctor=w.SpeechRecognition||w.webkitSpeechRecognition; if(!Ctor) return;
-   const rec=new Ctor(); rec.lang="ar-EG"; rec.interimResults=true; rec.continuous=false;
-   rec.onresult=(e)=>{ const t=e.results[e.results.length-1][0].transcript; setText(t); handle(t); };
-   rec.onerror=()=>setListening(false); rec.onend=()=>setListening(false);
-   recRef.current=rec; setListening(true); rec.start();
- };
- const confirm=async()=>{
-   if(!intent) return;
-   let stepUpToken:string|undefined;
-   if("needsPin" in intent&&intent.needsPin){
-     const action=intent.kind==="production"?"production":intent.kind==="transfer-approve"?"transfer-approve":"cake-advance";
-     const ok=await verifyPinAction(pin,action); if(!ok.ok){notify(ok.error,true);return;}
-     stepUpToken=ok.token;
-   }
-   try{
-    if(intent.kind==="navigate"){go(intent.screen);notify(intent.readback);}
-    else if(intent.kind==="pos-add"){const p=findProduct(intent.productQuery);
-      if(!p){notify(`مش لاقي صنف اسمه ${intent.productQuery}`,true);return;}
-      go("pos"); posAdd(p.id,intent.qtyMilli); notify(`اتضافت ${p.name} للفاتورة — البيع بيتم من الشاشة`);}
-    else if(intent.kind==="production"){const r=data.recipes.find(x=>x.productName.includes(intent.productQuery)||intent.productQuery.split(" ").some(w=>w.length>2&&x.productName.includes(w)));
-      if(!r){notify("مش لاقي الوصفة دي",true);return;}
-      const factory=data.branches.find(b=>b.kind==="FACTORY")??data.branches[0];
-      const res=await productionAction({recipeId:r.id,branchId:factory.id,batchCount:intent.batches,actualQtyMilli:r.yieldQtyMilli*intent.batches,stepUpToken});
-      if(!res.ok){notify(res.error,true);return;} notify(res.message??"اتسجل الإنتاج"); refresh();}
-    else if(intent.kind==="transfer-approve"){const t=data.transfers.find(x=>x.status==="PENDING");
-      if(!t){notify("مفيش تحويل مستني اعتماد",true);return;}
-      const res=await transferApproveAction(t.id,stepUpToken); if(!res.ok){notify(res.error,true);return;} notify("اتعتمد التحويل"); refresh();}
-    else if(intent.kind==="cake-advance"){const c=data.cakes.find(x=>x.status==="NEW"||x.status==="PREP");
-      if(!c){notify("مفيش طلب تورتة يتقدم",true);return;}
-      const res=await cakeAdvanceAction(c.id,stepUpToken); if(!res.ok){notify(res.error,true);return;} notify(`طلب ${c.customerName} اتقدم`); refresh();}
-    setIntent(null); setText("");
-   }catch(e){notify(e instanceof Error?e.message:"حصل خطأ",true);}
- };
- const toggle=()=>{ const next=!open; setOpen(next); if(next&&supported&&!listening) setTimeout(listen,60); };
- const status=listening?"الصوت بيسمعك…":intent&&intent.kind!=="query"&&intent.kind!=="unknown"?"أكد ولا إلغاء؟":answer?"":"دوس واتكلم";
- const actionable = intent && intent.kind!=="query" && intent.kind!=="unknown";
- const categories: [string,string][] = [
-   ["كاشير", VOICE_EXAMPLES[0]],
-   ["إنتاج", VOICE_EXAMPLES[4]],
-   ["تحويلات وتورت", VOICE_EXAMPLES[5]],
-   ["أسئلة", VOICE_EXAMPLES[2]],
-   ["تنقل ومخزون", VOICE_EXAMPLES[3]],
- ];
- /* ١٦ الصوت: لوح كبير من فوق الشمال — اسمع / أكد برقم سري / بيعمل إيه */
- return <div className="relative">
-  <button onClick={toggle} aria-label="اتكلم" title="اتكلم" aria-expanded={open}
-    className="flex items-center gap-3 h-[58px] px-7 rounded-[16px] text-[19px] font-bold shadow-[0_3px_0_rgb(62_18_32)] bg-accent text-onaccent hover:bg-accentlight">
-    <Mic size={21}/> اتكلم
-  </button>
-  {open&&<div role="dialog" aria-label="الصوت"
-    className="absolute left-0 top-[72px] z-30 w-[1500px] max-w-[calc(100vw-130px)] max-h-[calc(100vh-120px)] overflow-y-auto scroll-thin bg-porcelain text-ink rounded-[32px] shadow-[0_24px_64px_rgb(60_30_40/.28)] p-6">
-   <div className="flex items-center px-3 pb-5">
-    <span className="text-[24px] font-bold">الصوت — في كل صفحة، فوق على الشمال</span>
-    <button aria-label="اقفل" onClick={()=>{setOpen(false);recRef.current?.stop();}}
-      className="ms-auto w-12 h-12 grid place-items-center rounded-[14px] bg-panel2 text-grey hover:text-ink"><X size={24}/></button>
-   </div>
-   <div className="grid grid-cols-[1fr_1.05fr_0.95fr] gap-6 items-stretch">
-    {/* اسمع */}
-    <section className="bg-panel rounded-[28px] px-9 py-9 flex flex-col items-center text-center">
-     <p className="text-[19px] font-semibold text-grey min-h-[28px]">
-       {supported?status:"المتصفح ده ما فيهوش تعرف صوت — اكتب الأمر"}</p>
-     <button onClick={listening?()=>recRef.current?.stop():listen} disabled={!supported} aria-label="اضغط واتكلم"
-       className={`mt-7 w-[150px] h-[150px] rounded-full shadow-[0_4px_0_rgb(62_18_32)] grid place-items-center text-onaccent disabled:opacity-40 bg-accent ${listening?"ring-8 ring-pinksoft animate-pulse":""}`}>
-       {listening?<MicOff size={56}/>:<Mic size={56}/>}</button>
-     {(text||answer||(intent&&intent.kind!=="query"))&&
-       <p className="mt-8 text-[32px] leading-snug font-bold">{answer||intent?.readback||`«${text}»`}</p>}
-     <div className="mt-auto pt-9 w-full">
-       <div className="flex items-center gap-3">
-         <input value={text} onChange={e=>setText(e.target.value)} onKeyDown={e=>e.key==="Enter"&&handle(text)}
-           placeholder="أو اكتب الأمر…" aria-label="اكتب الأمر"
-           className="flex-1 min-w-0 h-[64px] px-6 rounded-[18px] bg-panel2 outline-none text-[19px] font-medium placeholder:text-faint"/>
-         <button onClick={()=>handle(text)} className="min-h-[64px] px-7 rounded-[18px] bg-accent text-onaccent text-[18px] font-bold shrink-0 shadow-[0_3px_0_rgb(62_18_32)]">نفذ</button>
-       </div>
-       <p className="text-grey text-[17px]">الصوت فوق على الشمال في كل صفحة، وبيتنفذ من مكانك.</p>
-     </div>
-    </section>
+interface Choice { label: string; sub?: string; run: () => void }
+interface Resolved {
+  detail: string; transferId?: string; cakeId?: string; recipeId?: string; branchId?: string;
+  productId?: string; qtyMilli?: number; heldId?: string;
+  posItems?: { productId: string; name: string; qtyMilli: number }[];
+}
+/** شاشات كل دور — مراية تنقّل الهيكل، عشان الرفض يحصل قبل التأكيد مش بعده */
+const SCREEN_ROLES: Record<string, string[] | null> = {
+  today: null, pos: ["OWNER", "ADMIN", "CASHIER"], production: ["OWNER", "ADMIN", "FACTORY"],
+  branches: null, cakes: null, inventory: null, shifts: ["OWNER", "ADMIN", "CASHIER"],
+  executive: null, owner: ["OWNER", "ADMIN"], accounting: ["OWNER", "ADMIN"], settings: ["OWNER", "ADMIN"],
+};
+const CAKE_NEXT_LABEL: Record<string, string> = { NEW: "يبدأ التحضير", PREP: "تبقى جاهزة للاستلام" };
 
-    {/* تأكيد قبل التنفيذ — غامق برقم سري */}
-    <section className="bg-[#24181d] text-[#fff7f3] rounded-[28px] px-9 py-9 flex flex-col">
-     <span className="self-start px-5 py-2 rounded-full bg-white/12 text-[17px] font-semibold">تأكيد قبل التنفيذ</span>
-     {actionable ? <>
-       <p className="mt-8 text-[38px] font-bold leading-snug">{intent.readback}</p>
-       {"needsPin" in intent&&intent.needsPin
-         ? <p className="text-[20px] text-[#c9afa6]">أكد برقمك السري؟ الرقم لمرة واحدة وللعملية دي بس.</p>
-         : <p className="text-[20px] text-[#c9afa6]">أكد على الشاشة قبل ما يتنفذ.</p>}
-       {"needsPin" in intent&&intent.needsPin&&
-         <input value={pin} onChange={e=>setPin(e.target.value)} inputMode="numeric" type="password" autoFocus
-           placeholder="••••" aria-label="الرقم السري"
-           className="mt-7 h-[76px] w-full px-6 rounded-[18px] bg-[#f3eae4] text-ink outline-none text-[26px] font-bold text-center tracking-[.4em] placeholder:text-faint"/>}
-       <div className="flex gap-3 mt-6">
-         <button onClick={confirm}
-           className="flex-1 min-h-[68px] rounded-[18px] bg-white text-brand font-bold text-[21px] inline-flex items-center justify-center gap-2.5"><Check size={24}/> أكّد</button>
-         <button onClick={()=>setIntent(null)}
-           className="flex-1 min-h-[68px] rounded-[18px] bg-[#f3eae4] text-ink font-bold text-[21px]">إلغاء</button>
-       </div>
-     </> : <>
-       <p className="mt-8 text-[30px] font-bold leading-[1.5]">
-         {answer ? "جاوبتك من السيستم." : "قول أمرك، وهقراه عليك قبل أي تنفيذ."}</p>
-       <p className="text-[20px] text-[#c9afa6]">أي فلوس أو اعتماد بيحتاج رقمك السري لمرة واحدة.</p>
-     </>}
-     <p className="mt-auto pt-9 text-[18px] text-[#c9afa6]">مفيش بيع ولا تنفيذ بصوت لوحده — تأكيد على الشاشة دايمًا.</p>
-    </section>
+export default function VoiceControl({ data, go, posAdd, posAction, notify, refresh }: {
+  data: Snapshot; dark: boolean; go: (s: string) => void;
+  posAdd: (productId: string, qtyMilli: number) => void;
+  posAction: (a: PosVoiceAction) => void;
+  notify: (m: string, e?: boolean) => void; refresh: () => void;
+}) {
+  const { locale } = useI18n(); const en = locale === "en";
+  const L = (a: string, b: string) => (en ? b : a);
+  const role = data.user.role;
+  const isFactory = role === "FACTORY"; const isCashier = role === "CASHIER";
+  const [open, setOpen] = useState(false); const [listening, setListening] = useState(false);
+  const [text, setText] = useState(""); const [intent, setIntent] = useState<VoiceIntent | null>(null);
+  const [resolved, setResolved] = useState<Resolved | null>(null);
+  const [choices, setChoices] = useState<Choice[]>([]);
+  const [answer, setAnswer] = useState(""); const [pin, setPin] = useState("");
+  const [customer, setCustomer] = useState(isCashier); // الكاشير بس اللي زبون واقف جنبه افتراضيًا
+  const [supported, setSupported] = useState(false);
+  const [micError, setMicError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [actualText, setActualText] = useState(""); const [wasteReason, setWasteReason] = useState("");
+  const [recLang, setRecLang] = useState<"ar" | "en">(en ? "en" : "ar");
+  const recRef = useRef<SR | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const pinRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const lastIntentRef = useRef<VoiceIntent | null>(null);
+  const lastAnswerRef = useRef("");
+  const lastAnswerSafeRef = useRef(false);
+  const lastAddedRef = useRef<{ name: string; items: { productId: string; qtyMilli: number }[] } | null>(null);
+  const voiceDrivenRef = useRef(false); // الأمر جه بصوت؟ يبقى التأكيد والاختيار بصوت كمان
+  const openRef = useRef(false);
+  const relistenTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    {/* بيعمل إيه بالصوت + زبون واقف */}
-    <section className="bg-panel rounded-[28px] px-8 py-9 flex flex-col">
-     <h2 className="text-[28px] font-bold">بيعمل إيه بالصوت؟</h2>
-     <div className="flex flex-col gap-3.5 mt-6">
-       {categories.map(([label,ex])=>(
-         <button key={label} onClick={()=>{setText(ex);handle(ex);}}
-           className="text-start rounded-[20px] bg-panel2 px-6 py-5 hover:text-accent">
-           <span className="block text-[21px] font-bold leading-snug">{label}</span>
-           <span className="block mt-2 text-[17px] text-grey">«{ex}»</span>
-         </button>))}
-       {VOICE_EXAMPLES.filter(ex=>!categories.some(c=>c[1]===ex)).map(ex=>(
-         <button key={ex} onClick={()=>{setText(ex);handle(ex);}}
-           className="text-start rounded-[20px] bg-panel2 px-6 py-5 text-[19px] font-semibold hover:text-accent">«{ex}»</button>))}
-     </div>
-     <div className="mt-auto pt-6">
-       <div className="rounded-[20px] bg-brand text-white px-6 py-6 flex items-center gap-5">
-         <div className="flex-1 min-w-0">
-           <b className="text-[22px] block leading-snug">وضع زبون واقف</b>
-           <span className="block mt-2 text-[17px] text-white/80">الهامش والتكلفة ما يتقالوش بصوت.</span>
-         </div>
-         <button role="switch" aria-checked={customer} onClick={()=>setCustomer(v=>!v)}
-           className="min-h-[54px] px-6 rounded-[14px] bg-white text-brand font-bold text-[18px] shrink-0">
-           {customer?"شغّال":"مقفول"}</button>
-       </div>
-     </div>
-    </section>
-   </div>
-  </div>}
- </div>;
+  useEffect(() => {
+    const w = window as unknown as { SpeechRecognition?: new () => SR; webkitSpeechRecognition?: new () => SR };
+    setSupported(Boolean(w.SpeechRecognition || w.webkitSpeechRecognition));
+  }, []);
+  useEffect(() => { setRecLang(en ? "en" : "ar"); }, [en]);
+
+  const close = (focus = true) => {
+    setOpen(false); openRef.current = false; voiceDrivenRef.current = false;
+    if (relistenTimer.current) clearTimeout(relistenTimer.current);
+    recRef.current?.stop(); stopSpeak(); setPin("");
+    // إجابة قديمة ما تستقبلش اللي يفتح اللوح بعدين — دي كذبة صامتة
+    setAnswer(""); setText(""); setIntent(null); setResolved(null); setChoices([]);
+    if (focus) triggerRef.current?.focus();
+  };
+  /** بعد القراءة الراجعة يسمع تاني لوحده: «أيوه / إلغاء / الأول» من غير لمس.
+      ده الفرق بين ميزة صوت وإيدين حرة فعلًا لعامل المصنع. الـPIN بس اللي لمس. */
+  const relisten = () => {
+    if (!voiceDrivenRef.current || !supported) return;
+    if (relistenTimer.current) clearTimeout(relistenTimer.current);
+    relistenTimer.current = setTimeout(() => { if (openRef.current) listen(); }, 350);
+  };
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.preventDefault(); close(); }
+      if (e.key === "Tab" && dialogRef.current) { // التنقل يفضل جوه لوح الصوت
+        const els = dialogRef.current.querySelectorAll<HTMLElement>("button:not(:disabled),input:not(:disabled)");
+        if (!els.length) return;
+        const first = els[0], last = els[els.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  /* ---------- مطابقة أسماء بدرجات: الغامض ما يتحسمش بأول نتيجة ---------- */
+  const normName = (s: string) => s.toLowerCase().replace(/[إأآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي")
+    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).trim();
+  const tokens = (s: string) => normName(s).split(/\s+/).map((w) => w.replace(/^ال/, "").replace(/^ب(?=.{3,})/, "")).filter((w) => w.length > 1);
+  const score = (name: string, q: string) => {
+    const n = normName(name), qq = normName(q).replace(/^ال/, "");
+    if (!qq) return 0;
+    if (n === qq || n.replace(/^ال/, "") === qq) return 100;
+    const qt = tokens(q), nt = tokens(name);
+    if (qt.length && qt.every((w) => nt.includes(w))) return 80;
+    if (n.includes(qq)) return 60;
+    if (qt.some((w) => nt.includes(w))) return 40;
+    if (en) {
+      const tr = translateText(name).toLowerCase();
+      if (tr.includes(q.toLowerCase())) return 70;
+      const qt2 = q.toLowerCase().split(/\s+/).filter((w) => w.length > 2 && !["the", "branch", "to"].includes(w));
+      const hits = qt2.filter((w) => tr.includes(w)).length;
+      if (qt2.length && hits === qt2.length) return 65;
+      if (hits >= 2) return 45;
+    }
+    return 0;
+  };
+  const match = <T extends { name: string }>(list: T[], q: string) => {
+    const scored = list.map((x) => ({ x, s: score(x.name, q) })).filter((r) => r.s > 0)
+      .sort((a, b) => b.s - a.s);
+    if (!scored.length) return { kind: "none" as const, all: [] as T[] };
+    const top = scored[0];
+    const closeOnes = scored.filter((r) => r.s >= 40 && top.s - r.s < 20);
+    if (top.s < 100 && closeOnes.length > 1)
+      return { kind: "ambiguous" as const, all: closeOnes.slice(0, 4).map((r) => r.x) };
+    return { kind: "one" as const, all: [top.x] };
+  };
+  const findProduct = (q: string) => match(data.products, q);
+  const branchStock = (p: Snapshot["products"][number]) =>
+    isCashier ? (p.stockByBranch[data.user.branchId ?? ""] ?? 0)
+      : Object.values(p.stockByBranch).reduce((a, b) => a + b, 0);
+
+  /* اللي مستني قرار المالك — نفس قائمة البسيط، بصوت */
+  const decisionLines = (): string[] => {
+    const out: string[] = [];
+    for (const t of data.transfers.filter((x) => x.status === "PENDING"))
+      out.push(`تحويل ${t.code} من ${t.fromName} لـ${t.toName} مستني اعتمادك`);
+    for (const t of data.transfers.filter((x) => x.status === "RECEIVED_DIFF"))
+      out.push(`تحويل ${t.code} وصل بفرق من ${t.fromName} لـ${t.toName}`);
+    const late = data.cakes.filter((c) => c.status !== "DELIVERED" && c.status !== "CANCELLED" && new Date(c.pickupAt).getTime() < Date.now());
+    if (late.length) out.push(`${ar(late.length)} طلب تورتة متأخر عن ميعاده في ${late[0].branchName}`);
+    if (data.owner.wastePct > data.wasteLimitBps / 100)
+      out.push(`الهالك ${pct(data.owner.wastePct, 1)} فوق الحد ${pct(data.wasteLimitBps / 100)}`);
+    const exp = data.inventory.find((i) => i.expiresAt && new Date(i.expiresAt).getTime() < Date.now() + 18 * 3600_000 && !i.isIngredient);
+    if (exp) out.push(`${exp.itemName} صلاحيته بتخلص الليلة في ${exp.branchName}`);
+    const plan = data.ops.forecast.filter((f) => f.suggestedBatches !== null && f.suggestedBatches > 0);
+    if (plan.length) out.push(`خطة بكرة: ${plan.slice(0, 2).map((f) => `${ar(f.suggestedBatches!)} تشغيلة ${f.productName}`).join("، ")}`);
+    const reorder = data.ops.reorder[0];
+    if (reorder && reorder.coverDays < 5) out.push(`${reorder.name} يكفي ${ar(Math.round(reorder.coverDays))} أيام بس`);
+    const urgent = data.messages.filter((m) => m.status !== "DONE" && m.priority === "URGENT");
+    if (urgent.length) out.push(`${ar(urgent.length)} رسالة عاجلة مستنية: «${urgent[0].title}»`);
+    return out;
+  };
+
+  const shops = data.branches.filter((b) => b.kind === "SHOP");
+  const factoryBranch = data.branches.find((b) => b.kind === "FACTORY");
+  /** نقص الفروع الحقيقي: صنف تحت الحد في فرع بعينه، مش مجموع يخبي فرع فاضي */
+  const branchShortages = () => shops.flatMap((b) => data.products
+    .filter((prod) => (prod.stockByBranch[b.id] ?? 0) < prod.minStockQtyMilli)
+    .map((prod) => ({ branch: b, prod, have: prod.stockByBranch[b.id] ?? 0 })));
+  const cakeTime = (iso: string) => new Date(iso).toLocaleTimeString("ar-EG", { hour: "numeric", minute: "2-digit", timeZone: "Africa/Cairo" });
+  const prepQueue = () => data.cakes
+    .filter((c) => c.status === "NEW" || c.status === "PREP")
+    .sort((a, b) => a.pickupAt.localeCompare(b.pickupAt));
+  /** اللي مستني تصرف المصنع هو — تورت ونقص وصلاحية وخامات، من غير فلوس إدارة */
+  const factoryDecisionLines = (): string[] => {
+    const out: string[] = [];
+    const late = prepQueue().filter((c) => new Date(c.pickupAt).getTime() < Date.now());
+    if (late.length) out.push(`${ar(late.length)} تورتة متأخرة عن ميعادها، أولها ${late[0].customerName} في ${late[0].branchName}`);
+    const dueToday = prepQueue().filter((c) => new Date(c.pickupAt).getTime() >= Date.now()
+      && new Date(c.pickupAt).toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" }) === new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" }));
+    if (dueToday.length) out.push(`${ar(dueToday.length)} تورتة تسليمها النهاردة لسه للتحضير، أقربها ${dueToday[0].customerName} الساعة ${cakeTime(dueToday[0].pickupAt)} في ${dueToday[0].branchName}`);
+    const short = branchShortages();
+    if (short.length) out.push(`${ar(short.length)} صنف تحت الحد في الفروع، أولهم ${short[0].prod.name} في ${short[0].branch.name}`);
+    const exp = data.inventory.filter((i) => i.expiresAt && new Date(i.expiresAt).getTime() < Date.now() + 18 * 3600_000)
+      .sort((a, b) => String(a.expiresAt).localeCompare(String(b.expiresAt)))[0];
+    if (exp) out.push(`${exp.itemName} صلاحيته بتخلص الليلة في ${exp.branchName}`);
+    const reorder = data.ops.reorder[0];
+    if (reorder && reorder.coverDays < 5) out.push(`${reorder.name} يكفي ${ar(Math.round(reorder.coverDays))} أيام بس — اطلب من بدري`);
+    if (data.owner.wastePct > data.wasteLimitBps / 100)
+      out.push(`هالك الفترة ${pct(data.owner.wastePct, 1)} فوق الحد ${pct(data.wasteLimitBps / 100)}`);
+    const diff = data.transfers.filter((t) => t.status === "RECEIVED_DIFF");
+    if (diff.length) out.push(`${ar(diff.length)} تحويل وصل بفرق ومستني المدير يقفله`);
+    const urgent = data.messages.filter((m) => m.status !== "DONE" && m.priority === "URGENT");
+    if (urgent.length) out.push(`${ar(urgent.length)} رسالة عاجلة مستنية: «${urgent[0].title}»`);
+    return out;
+  };
+
+  /** اللي مستني تصرف الكاشير هو — تورت ومعلقات ونقص واستلام ورسايل، من غير هامش ولا درج */
+  const cashierDecisionLines = (): string[] => {
+    const out: string[] = [];
+    const mine = data.cakes.filter((c) => c.branchId === data.user.branchId && c.status !== "DELIVERED" && c.status !== "CANCELLED");
+    const late = mine.filter((c) => new Date(c.pickupAt).getTime() < Date.now());
+    if (late.length) out.push(`${ar(late.length)} تورتة متأخرة عن ميعادها، أولها ${late[0].customerName}`);
+    const ready = mine.filter((c) => c.status === "READY");
+    if (ready.length) out.push(`${ar(ready.length)} تورتة جاهزة للاستلام، أولها ${ready[0].customerName} وباقيها ${egp(Math.max(0, ready[0].totalPiasters - ready[0].depositPiasters - ready[0].collectedPiasters))} جنيه`);
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
+    const dueToday = mine.filter((c) => c.status !== "READY" && new Date(c.pickupAt).getTime() >= Date.now()
+      && new Date(c.pickupAt).toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" }) === today)
+      .sort((a, b) => a.pickupAt.localeCompare(b.pickupAt));
+    if (dueToday.length) out.push(`${ar(dueToday.length)} تورتة تسليمها النهاردة لسه بتتحضّر، أقربها ${dueToday[0].customerName} الساعة ${cakeTime(dueToday[0].pickupAt)}`);
+    const arriving = data.transfers.filter((t) => t.status === "IN_TRANSIT" && t.toBranchId === data.user.branchId);
+    if (arriving.length) out.push(`${ar(arriving.length)} تحويل وصل فرعك ومستني تأكيد الاستلام: ${arriving.map((t) => t.code).join("، ")}`);
+    const short = branchShortages().filter((x) => x.branch.id === data.user.branchId);
+    if (short.length) out.push(`${ar(short.length)} صنف تحت الحد في فرعك، أولهم ${short[0].prod.name} باقي ${qtyLabel(short[0].have, short[0].prod.sellBy)} — اطلب تحويل`);
+    const exp = data.inventory.filter((i) => !i.isIngredient && i.expiresAt && new Date(i.expiresAt).getTime() < Date.now() + 18 * 3600_000)
+      .sort((a, b) => String(a.expiresAt).localeCompare(String(b.expiresAt)))[0];
+    if (exp) out.push(`${exp.itemName} صلاحيته بتخلص الليلة — بيّعه أو سجّله هالك بسبب`);
+    if (data.heldInvoices.length) out.push(`${ar(data.heldInvoices.length)} فاتورة معلقة باسمك مستنية تكملها`);
+    const urgent = data.messages.filter((m) => m.status !== "DONE" && m.priority === "URGENT");
+    if (urgent.length) out.push(`${ar(urgent.length)} رسالة عاجلة مستنية: «${urgent[0].title}»`);
+    if (!data.shifts.some((x) => x.status === "OPEN" && x.userId === data.user.id))
+      out.push("مفيش وردية مفتوحة باسمك — افتح وردية قبل ما تبيع");
+    return out;
+  };
+
+  /* ---------- إجابات الأسئلة، مقيدة بالدور ووضع الزبون ---------- */
+  const answerQuery = (topic: string, q?: string): string => {
+    const myDay = isCashier ? data.branchDay.filter((b) => b.branchId === data.user.branchId) : data.branchDay;
+    const sales = myDay.reduce((a, b) => a + b.salesPiasters, 0);
+    const inv = myDay.reduce((a, b) => a + b.invoices, 0);
+    if (customer && !customerSafe(topic) && topic !== "cakes" && topic !== "messages")
+      return "دي مش بتتقال والزبون واقف. اقفل وضع زبون واقف الأول.";
+    switch (topic) {
+      case "decisions": {
+        if (isCashier) {
+          const d = cashierDecisionLines();
+          return d.length
+            ? `عندك ${ar(d.length)} حاجة مستنية تصرفك: ${d.slice(0, 4).join("؛ ")}.${d.length > 4 ? ` ولسه ${ar(d.length - 4)} غيرهم.` : ""}`
+            : "مفيش حاجة مستنية تصرفك في فرعك. الدنيا ماشية.";
+        }
+        if (isFactory) {
+          const d = factoryDecisionLines();
+          return d.length
+            ? `عندك ${ar(d.length)} حاجة مستنية تصرفك: ${d.slice(0, 4).join("؛ ")}.${d.length > 4 ? ` ولسه ${ar(d.length - 4)} غيرهم.` : ""}`
+            : "مفيش حاجة مستنية تصرفك في المصنع. الدنيا ماشية.";
+        }
+        const d = decisionLines();
+        return d.length
+          ? `عندك ${ar(d.length)} قرار مستني: ${d.slice(0, 4).join("؛ ")}.${d.length > 4 ? ` ولسه ${ar(d.length - 4)} في البسيط.` : ""}`
+          : "مفيش حاجة مستنية قرارك. الدنيا نضيفة.";
+      }
+      case "briefing": {
+        if (isCashier) {
+          const branch = data.branches.find((b) => b.id === data.user.branchId);
+          const yest = myDay[0]?.yesterdayPiasters ?? 0;
+          const targetPct = branch?.targetPiasters ? (sales / branch.targetPiasters) * 100 : 0;
+          const mine = data.cakes.filter((c) => c.branchId === data.user.branchId && c.status !== "DELIVERED" && c.status !== "CANCELLED");
+          const ready = mine.filter((c) => c.status === "READY").length;
+          const d = cashierDecisionLines();
+          return `النهاردة في فرعك: بيع ${egp(sales)} جنيه في ${ar(inv)} فاتورة${yest ? `، ${sales >= yest ? "أعلى" : "أقل"} من امبارح بـ${pct(Math.abs((sales - yest) / yest * 100), 1)}` : ""}، و${pct(targetPct)} من هدف اليوم. تورت مفتوحة ${ar(mine.length)} منهم ${ar(ready)} جاهز، ومعلقات باسمك ${ar(data.heldInvoices.length)}، وهالك فرعك ${pct(myDay[0]?.wastePct ?? 0, 1)} وحدّه ${pct(data.wasteLimitBps / 100)}.${d.length ? ` أول حاجة محتاجة تصرفك: ${d[0]}.` : " مفيش حاجة مستعجلة."}`;
+        }
+        if (isFactory) {
+          const today = new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
+          const runs = data.production.filter((x) => new Date(x.createdAt).toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" }) === today);
+          const queue = prepQueue();
+          const short = branchShortages();
+          const pending = data.transfers.filter((t) => t.status === "PENDING").length;
+          const transit = data.transfers.filter((t) => t.status === "IN_TRANSIT").length;
+          const d = factoryDecisionLines();
+          return `النهاردة في المصنع: ${ar(runs.length)} تشغيلة اتسجلت، وهالك الفترة ${pct(data.owner.wastePct, 1)} وحدّه ${pct(data.wasteLimitBps / 100)}. تورت للتحضير ${ar(queue.length)}${queue.length ? `، أقربها ${queue[0].customerName} الساعة ${cakeTime(queue[0].pickupAt)} في ${queue[0].branchName}` : ""}. ${short.length ? `${ar(short.length)} صنف تحت الحد في الفروع.` : "مفيش صنف تحت الحد في الفروع."} تحويلات مستنية اعتماد المدير ${ar(pending)}، وفي الطريق ${ar(transit)}.${d.length ? ` أول حاجة محتاجة تصرفك: ${d[0]}.` : " مفيش حاجة مستعجلة."}`;
+        }
+        const yest = data.branchDay.reduce((a, b) => a + b.yesterdayPiasters, 0);
+        const m = data.owner.monthSalesPiasters
+          ? ((data.owner.monthSalesPiasters - data.owner.monthCostPiasters) / data.owner.monthSalesPiasters) * 100 : 0;
+        const best = [...data.owner.rows].sort((a, b) => b.salesPiasters - a.salesPiasters)[0];
+        const d = decisionLines();
+        const openM = data.messages.filter((x) => x.status !== "DONE").length;
+        return `${sales ? `بيعنا النهاردة ${egp(sales)} جنيه في ${ar(inv)} فاتورة${yest ? `، ${sales >= yest ? "أعلى" : "أقل"} من امبارح بـ${pct(Math.abs((sales - yest) / yest * 100), 1)}` : ""}` : `لسه مفيش بيع النهاردة، وامبارح بيعنا ${egp(yest)} جنيه`}. هامش الفترة ${pct(m, 1)}، والأدراج فيها ${egp(data.owner.drawerCashPiasters)} جنيه.${best ? ` أحسن فرع ${best.branchName} بـ${pct(best.targetPct)} من الهدف.` : ""} ${d.length ? `مستني قرارك ${ar(d.length)}، أولهم: ${d[0]}.` : "مفيش قرارات مستنية."}${openM ? ` ورسايل مفتوحة ${ar(openM)}.` : ""}`;
+      }
+      case "expenses": {
+        const top = data.expenses.slice(0, 3);
+        return `مصروفات الفترة ${egp(data.owner.monthExpensesPiasters)} جنيه.${top.length ? ` آخرها: ${top.map((e) => `${e.category} ${egp(e.amountPiasters)} جنيه`).join("، ")}.` : ""}`;
+      }
+      case "weakest-branch": {
+        const rows = [...data.owner.rows].sort((a, b) => a.salesPiasters - b.salesPiasters);
+        return rows.length ? `أضعف فرع في الفترة ${rows[0].branchName}: ${egp(rows[0].salesPiasters)} جنيه، ${pct(rows[0].targetPct)} من الهدف، هامش ${pct(rows[0].marginPct)} وهالك ${pct(rows[0].wastePct, 1)}.` : "لسه مفيش بيانات فروع.";
+      }
+      case "yesterday": {
+        const yest = isCashier ? (myDay[0]?.yesterdayPiasters ?? 0)
+          : data.branchDay.reduce((a, b) => a + b.yesterdayPiasters, 0);
+        return isCashier
+          ? `بيع فرعك امبارح ${egp(yest)} جنيه، والنهاردة لحد دلوقتي ${egp(sales)} جنيه في ${ar(inv)} فاتورة.`
+          : `بيعنا امبارح ${egp(yest)} جنيه، والنهاردة لحد دلوقتي ${egp(sales)} جنيه.`;
+      }
+      case "suppliers": {
+        const due = data.ops.supplierBalances.filter((x) => x.duePiasters > 0)
+          .sort((a, b) => b.duePiasters - a.duePiasters);
+        const total = due.reduce((a, x) => a + x.duePiasters, 0);
+        return due.length
+          ? `علينا للموردين ${egp(total)} جنيه. أكبرهم: ${due.slice(0, 3).map((x) => `${x.name} ${egp(x.duePiasters)} جنيه`).join("، ")}.`
+          : "مفيش مستحقات موردين مفتوحة. حساباتهم خالصة.";
+      }
+      case "sales": return isCashier
+        ? `بيع فرعك النهاردة ${egp(sales)} جنيه في ${ar(inv)} فاتورة.`
+        : `بيعنا النهاردة ${egp(sales)} جنيه في ${ar(inv)} فاتورة.`;
+      case "margin": {
+        const m = data.owner.monthSalesPiasters
+          ? ((data.owner.monthSalesPiasters - data.owner.monthCostPiasters) / data.owner.monthSalesPiasters) * 100 : 0;
+        return `هامش الشهر ${pct(m, 1)}، مبيعات ${egp(data.owner.monthSalesPiasters)} جنيه، وبيع النهاردة ${egp(sales)} جنيه.`;
+      }
+      case "best-branch": {
+        const rows = [...data.owner.rows].sort((a, b) => b.salesPiasters - a.salesPiasters);
+        return rows.length ? `أحسن فرع ${rows[0].branchName}: ${egp(rows[0].salesPiasters)} جنيه، ${pct(rows[0].targetPct)} من الهدف.` : "لسه مفيش بيانات فروع.";
+      }
+      case "target": {
+        if (isCashier) {
+          const branch = data.branches.find((b) => b.id === data.user.branchId);
+          const targetPct = branch?.targetPiasters ? (sales / branch.targetPiasters) * 100 : 0;
+          const left = Math.max(0, (branch?.targetPiasters ?? 0) - sales);
+          return `فرعك ${pct(targetPct)} من هدف اليوم — بيع ${egp(sales)} جنيه من ${egp(branch?.targetPiasters ?? 0)}${left ? `، ولسه ${egp(left)} جنيه على الهدف` : "، الهدف اتحقق"}.`;
+        }
+        return data.owner.rows.length
+          ? data.owner.rows.map((r) => `${r.branchName} ${pct(r.targetPct)} من الهدف`).join("، ") + "."
+          : "لسه مفيش أهداف مسجلة.";
+      }
+      case "waste": {
+        if (isCashier) return `هالك فرعك ${pct(myDay[0]?.wastePct ?? 0, 1)} وحدّه ${pct(data.wasteLimitBps / 100)}.`;
+        const rows = isFactory
+          ? shops.map((b) => `${b.name} ${pct(data.branchDay.find((x) => x.branchId === b.id)?.wastePct ?? 0, 1)}`)
+          : data.owner.rows.map((r) => `${r.branchName} ${pct(r.wastePct, 1)}`);
+        return `الهالك ${pct(data.owner.wastePct, 1)} وحدّه ${pct(data.wasteLimitBps / 100)}.${rows.length ? ` كل فرع: ${rows.join("، ")}.` : ""}`;
+      }
+      case "branch-needs": {
+        const scope = isCashier ? shops.filter((b) => b.id === data.user.branchId) : shops;
+        const short = branchShortages().filter((x) => scope.some((b) => b.id === x.branch.id));
+        const tomorrow = data.ops.forecast.flatMap((f) => f.branchNeed
+          .filter((n) => n.needQtyMilli > 0 && scope.some((b) => b.id === n.branchId))
+          .map((n) => ({ f, n }))).slice(0, 3);
+        if (!short.length && !tomorrow.length)
+          return isCashier ? "فرعك مش ناقصه حاجة دلوقتي — كله فوق الحد ويكفي بكرة." : "الفروع مش ناقصها حاجة دلوقتي — كله فوق الحد ويكفي توقّع بكرة.";
+        return `${short.length ? `تحت الحد دلوقتي: ${short.slice(0, 4).map((x) => `${x.prod.name} في ${x.branch.name} باقي ${qtyLabel(x.have, x.prod.sellBy)} والحد ${qtyLabel(x.prod.minStockQtyMilli, x.prod.sellBy)}`).join("، ")}${short.length > 4 ? `، ولسه ${ar(short.length - 4)} غيرهم` : ""}. ` : ""}${tomorrow.length ? `${short.length ? "وبكرة" : "بكرة"} ناقص: ${tomorrow.map(({ f, n }) => `${f.productName} ${qtyLabel(n.needQtyMilli, f.sellBy)} في ${n.branchName}`).join("، ")}.` : ""}`.trim();
+      }
+      case "expiry": {
+        const soon = data.inventory
+          .filter((i) => i.expiresAt && new Date(i.expiresAt).getTime() < Date.now() + 86400_000 && (isFactory || !i.isIngredient))
+          .sort((a, b) => String(a.expiresAt).localeCompare(String(b.expiresAt)));
+        const nearestIng = isFactory ? data.inventory
+          .filter((i) => i.isIngredient && i.expiresAt)
+          .sort((a, b) => String(a.expiresAt).localeCompare(String(b.expiresAt)))[0] : undefined;
+        const ingDays = nearestIng?.expiresAt ? Math.ceil((new Date(nearestIng.expiresAt).getTime() - Date.now()) / 86400_000) : null;
+        const ingLine = nearestIng && ingDays !== null && ingDays > 1
+          ? ` وأقرب خامة تنتهي ${nearestIng.itemName} بعد ${ar(ingDays)} أيام.` : "";
+        if (soon.length)
+          return `صلاحيتها بتخلص النهاردة: ${soon.slice(0, 3).map((i) => `${i.itemName} (${qtyLabel(i.qtyMilli, i.sellBy)}) في ${i.branchName}`).join("، ")}.${ingLine}`;
+        const nearest = data.inventory
+          .filter((i) => i.expiresAt && (isFactory || !i.isIngredient))
+          .sort((a, b) => String(a.expiresAt).localeCompare(String(b.expiresAt)))[0];
+        if (nearest?.expiresAt) {
+          const days = Math.ceil((new Date(nearest.expiresAt).getTime() - Date.now()) / 86400_000);
+          return `مفيش حاجة صلاحيتها بتخلص النهاردة. أقرب حاجة ${nearest.itemName} في ${nearest.branchName} تنتهي بعد ${ar(days)} ${days === 1 ? "يوم" : "أيام"}.${ingLine}`;
+        }
+        return `مفيش حاجة قربت صلاحيتها تخلص النهاردة.${ingLine}`;
+      }
+      case "reorder": {
+        const low = data.ops.reorder.filter((r) => r.coverDays < 7).slice(0, 3);
+        if (!low.length) return "الخامات مكفية الأسبوع ده.";
+        const expOf = (name: string) => {
+          const batch = data.inventory.filter((i) => i.isIngredient && i.expiresAt && i.itemName.includes(name))
+            .sort((a, b) => String(a.expiresAt).localeCompare(String(b.expiresAt)))[0];
+          if (!batch?.expiresAt) return "";
+          const days = Math.ceil((new Date(batch.expiresAt).getTime() - Date.now()) / 86400_000);
+          return days > 0 ? ` وأقرب تشغيلة منه تنتهي بعد ${ar(days)} أيام` : " وفيه تشغيلة منه انتهت — اعزلها";
+        };
+        return `خامات قربت تخلص من المخزن: ${low.map((r) => `${r.name} يكفي ${ar(Math.round(r.coverDays))} يوم${expOf(r.name)}`).join("، ")}. اطلب من بدري.`;
+      }
+      case "price": case "stock": {
+        const m = q ? findProduct(q) : { kind: "none" as const, all: [] };
+        if (m.all.length) return m.all.slice(0, 3).map((p) => topic === "price"
+          ? `${p.name}: ${egp(p.pricePiasters)} جنيه ${p.sellBy === "WEIGHT" ? "الكيلو" : p.sellBy === "BOX" ? "العلبة" : "القطعة"}.`
+          : `باقي ${p.name} ${qtyLabel(branchStock(p), p.sellBy)} ${isCashier ? "في فرعك" : "في كل الفروع"}.`).join(" ");
+        if (topic === "price") return `مش لاقي صنف اسمه ${q ?? ""}.`;
+        const short = branchShortages().filter((x) => !isCashier || x.branch.id === data.user.branchId);
+        if (short.length)
+          return `تحت الحد دلوقتي: ${short.slice(0, 4).map((x) => `${x.prod.name} في ${x.branch.name} باقي ${qtyLabel(x.have, x.prod.sellBy)}`).join("، ")}${short.length > 4 ? `، ولسه ${ar(short.length - 4)} غيرهم` : ""}.`;
+        const lowIng = isFactory ? data.ops.reorder.filter((r) => r.coverDays < 7)[0] : undefined;
+        return lowIng
+          ? `أصناف الفروع فوق الحد، بس ${lowIng.name} في المصنع يكفي ${ar(Math.round(lowIng.coverDays))} يوم بس.`
+          : "المخزون فوق الحد الأدنى في كل فرع.";
+      }
+      case "cakes": {
+        const mine = isCashier ? data.cakes.filter((c) => c.branchId === data.user.branchId) : data.cakes;
+        const openC = mine.filter((c) => c.status !== "DELIVERED" && c.status !== "CANCELLED");
+        const ready = openC.filter((c) => c.status === "READY").length;
+        if (customer) {
+          const today = new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
+          const due = openC.filter((c) => new Date(c.pickupAt).toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" }) === today).length;
+          return `${ar(openC.length)} طلب تورتة مفتوح، منهم ${ar(due)} تسليمها النهاردة و${ar(ready)} جاهز للاستلام.`;
+        }
+        if (isFactory) {
+          const queue = prepQueue();
+          return `${ar(openC.length)} طلب تورتة مفتوح، منهم ${ar(queue.length)} لسه للتحضير. جاهز للاستلام ${ar(ready)}.${queue.length ? ` طابور التحضير: ${queue.slice(0, 3).map((c) => `${c.customerName} (${c.description}) تسليمها ${cakeTime(c.pickupAt)} في ${c.branchName}`).join("، ")}${queue.length > 3 ? `، ولسه ${ar(queue.length - 3)} بعدها` : ""}.` : ""}`;
+        }
+        const late = openC.filter((c) => new Date(c.pickupAt).getTime() < Date.now());
+        const dep = openC.reduce((a, c) => a + Math.max(0, c.depositPiasters - c.collectedPiasters), 0);
+        const bal = openC.reduce((a, c) => a + Math.max(0, c.totalPiasters - c.depositPiasters - c.collectedPiasters), 0);
+        if (isCashier) {
+          const today = new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
+          const due = openC.filter((c) => new Date(c.pickupAt).toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" }) === today)
+            .sort((a, b) => a.pickupAt.localeCompare(b.pickupAt));
+          const dueLine = due.length
+            ? `تسليمها النهاردة: ${due.slice(0, 3).map((c) => `${c.customerName} الساعة ${cakeTime(c.pickupAt)} (${c.status === "READY" ? "جاهزة" : "لسه بتتحضّر"}، باقي ${egp(Math.max(0, c.totalPiasters - c.depositPiasters - c.collectedPiasters))} جنيه)`).join("، ")}${due.length > 3 ? `، ولسه ${ar(due.length - 3)} بعدها` : ""}. `
+            : "مفيش تورت تسليمها النهاردة. ";
+          return `${ar(openC.length)} طلب تورتة مفتوح في فرعك، منهم ${ar(ready)} جاهز${late.length ? ` و${ar(late.length)} متأخر عن ميعاده: ${late.slice(0, 3).map((c) => c.customerName).join("، ")}` : ""}. ${dueLine}عربونات ${egp(dep)} جنيه التزام، وباقي ${egp(bal)} عند الاستلام.`;
+        }
+        return `${ar(openC.length)} طلب تورتة مفتوح، منهم ${ar(ready)} جاهز${late.length ? ` و${ar(late.length)} متأخر عن ميعاده: ${late.slice(0, 3).map((c) => `${c.customerName} (${c.branchName})`).join("، ")}` : ""}، عربونات ${egp(dep)} جنيه التزام، وباقي ${egp(bal)} عند الاستلام.`;
+      }
+      case "transfers": {
+        if (isCashier) {
+          const arriving = data.transfers.filter((t) => t.status === "IN_TRANSIT" && t.toBranchId === data.user.branchId);
+          const pendingMine = data.transfers.filter((t) => t.status === "PENDING");
+          const diffMine = data.transfers.filter((t) => t.status === "RECEIVED_DIFF");
+          if (!arriving.length && !pendingMine.length && !diffMine.length) return "مفيش تحويلات مستنية ولا في الطريق لفرعك.";
+          return `${arriving.length ? `${ar(arriving.length)} تحويل في الطريق لفرعك ومستني تأكيد استلامك: ${arriving.map((t) => `${t.code} من ${t.fromName}`).join("، ")}. ` : ""}${pendingMine.length ? `${ar(pendingMine.length)} تحويل مستني اعتماد المدير: ${pendingMine.map((t) => `${t.code} من ${t.fromName} لـ${t.toName}`).join("؛ ")}. ` : ""}${diffMine.length ? `${ar(diffMine.length)} وصل بفرق ومستني المدير يقفله: ${diffMine.map((t) => t.code).join("، ")}.` : ""}`.trim();
+        }
+        const pending = data.transfers.filter((t) => t.status === "PENDING");
+        const diff = data.transfers.filter((t) => t.status === "RECEIVED_DIFF");
+        const transit = data.transfers.filter((t) => t.status === "IN_TRANSIT");
+        if (!pending.length && !diff.length && !transit.length) return "مفيش تحويلات مستنية ولا في الطريق.";
+        return `${pending.length ? `${ar(pending.length)} تحويل مستني ${isFactory || isCashier ? "اعتماد المدير" : "اعتمادك"}: ${pending.map((t) => `${t.code} من ${t.fromName} لـ${t.toName}`).join("؛ ")}. ` : ""}${diff.length ? `${ar(diff.length)} وصل بفرق ومستني ${isFactory || isCashier ? "المدير يقفله" : "تقفله"}: ${diff.map((t) => t.code).join("، ")}. ` : ""}${transit.length ? `${ar(transit.length)} تحويل في الطريق: ${transit.map((t) => `${t.code} لـ${t.toName}`).join("، ")}.` : ""}`.trim();
+      }
+      case "shift": {
+        const openS = data.shifts.filter((s) => s.status === "OPEN");
+        if (isCashier) {
+          const open = openS.some((s) => s.userId === data.user.id);
+          if (q === "drawer") return customer
+            ? `رقم الدرج ما بيتقالش والزبون واقف. ${open ? "ورديتك مفتوحة." : "مفيش وردية مفتوحة باسمك."}`
+            : `رقم الدرج ما بيبانش قبل العدّ الأعمى آخر اليوم — ده مقصود عشان العدّ يبقى نضيف. ${open ? "ورديتك مفتوحة." : "مفيش وردية مفتوحة باسمك — افتح وردية من شاشة الورديات."}`;
+          return open
+            ? "ورديتك مفتوحة. العدّ الأعمى آخر اليوم في شاشة الورديات."
+            : "مفيش وردية مفتوحة باسمك — افتح وردية من شاشة الورديات.";
+        }
+        return openS.length
+          ? `${ar(openS.length)} وردية لسه ما اتقفلتش: ${openS.map((s) => `${s.userName} في ${s.branchName}`).join("، ")}. المتوقع في الأدراج ${egp(data.owner.drawerCashPiasters)} جنيه بنفس حساب القفل.`
+          : "كل الورديات مقفولة. مفيش درج مفتوح.";
+      }
+      case "forecast": {
+        const o = data.ops;
+        if (!o.ready) return `لسه بنجمّع بيانات — خطة بكرة بتشتغل بعد سبع أيام بيع كاملة، وعندنا ${ar(o.activeDays)}.`;
+        if (isCashier) {
+          const need = o.forecast.filter((f) => f.branchNeed[0]?.needQtyMilli > 0).slice(0, 3);
+          return need.length ? `بكرة فرعك ناقصه: ${need.map((f) => `${f.productName} ${qtyLabel(f.branchNeed[0].needQtyMilli, f.sellBy)}`).join("، ")}. اطلب تحويل من بدري.` : "مخزون فرعك يكفي توقّع بكرة.";
+        }
+        const top = o.forecast.filter((f) => f.suggestedBatches !== null && f.suggestedBatches > 0).slice(0, 3);
+        const err = o.wapePct != null ? ` خطأ التوقّع الفعلي ${pct(o.wapePct, 1)}.` : "";
+        const deficits = o.forecast.filter((f) => f.branchNeed.some((b) => b.needQtyMilli > 0)).slice(0, 3);
+        const deficitLine = deficits.length
+          ? ` وبكرة ناقص: ${deficits.map((f) => `${f.productName} ${qtyLabel(Math.max(...f.branchNeed.map((b) => b.needQtyMilli)), f.sellBy)}${f.recipeId ? "" : " (مفيش وصفة إنتاج ليها — تجهيز من المخزون)"}`).join("، ")}.` : "";
+        if (top.length) return `خطة بكرة: ${top.map((f) => `${ar(f.suggestedBatches!)} تشغيلة ${f.productName}`).join("، ")}.${deficitLine}${err}`;
+        if (o.transferSuggestions.length)
+          return `مفيش تشغيلات إنتاج مقترحة بكرة، بس في تحويلات بدل إنتاج: ${o.transferSuggestions.slice(0, 3).map((t) => `${t.productName} ${qtyLabel(t.qtyMilli, t.sellBy)} من ${t.fromBranchName} لـ${t.toBranchName}`).join("، ")}.${deficitLine}${err}`;
+        if (deficits.length)
+          return `مفيش تشغيلات مقترحة.${deficitLine} راجع خطة بكرة.${err}`;
+        return `المخزون الحالي يكفي توقّع بكرة — مفيش إنتاج مقترح.${err}`;
+      }
+      case "messages": {
+        const openM = data.messages.filter((m) => m.status !== "DONE");
+        if (!openM.length) return "مفيش رسايل مفتوحة.";
+        return customer
+          ? `عندك ${ar(openM.length)} رسالة مفتوحة.`
+          : `عندك ${ar(openM.length)} رسالة مفتوحة، أحدثهم: «${openM[0].title}».`;
+      }
+      case "held": {
+        const held = data.heldInvoices;
+        if (!held.length) return "مفيش فواتير معلقة باسمك.";
+        if (customer) return `عندك ${ar(held.length)} فاتورة معلقة.`;
+        return `عندك ${ar(held.length)} فاتورة معلقة: ${held.slice(0, 3).map((h) => `${h.label} (${ar(h.items)} صنف${h.discountBps ? `، خصم ${ar(h.discountBps / 100)}٪` : ""})`).join("، ")}${held.length > 3 ? `، ولسه ${ar(held.length - 3)} غيرها` : ""}. قول «رجع المعلقة» أو كمّلها من الكاشير.`;
+      }
+      case "discount": {
+        const cap = role === "OWNER" ? 50 : role === "ADMIN" ? 15 : 5;
+        return isCashier
+          ? `حد الخصم بتاعك ${ar(cap)}٪ من غير مدير. فوق كده محتاج رقم المدير، ولازم يكون بدّل رقمه المؤقت والنت شغال.`
+          : `حد الخصم لدورك ${ar(cap)}٪.`;
+      }
+      case "returns": {
+        const count = myDay.reduce((a, b) => a + b.returnsTodayCount, 0);
+        const value = myDay.reduce((a, b) => a + b.returnsTodayPiasters, 0);
+        return count
+          ? `مرتجعات النهاردة ${ar(count)} عملية رجوع، قيمتها ${egp(value)} جنيه بعد الخصم.`
+          : "مفيش مرتجعات النهاردة لحد دلوقتي.";
+      }
+      default: return "";
+    }
+  };
+
+  /* ---------- تحضير التنفيذ: حسم الغموض وتفصيل القراءة الراجعة ---------- */
+  const prepare = (v: VoiceIntent): { resolved?: Resolved; choices?: Choice[]; blocked?: string } => {
+    if (v.kind === "pos-add") {
+      const items: Resolved["posItems"] = [];
+      for (let i = 0; i < v.items.length; i++) {
+        const it = v.items[i]; const m = findProduct(it.productQuery);
+        if (m.kind === "none") return { blocked: `مش لاقي صنف اسمه «${it.productQuery}». قول الاسم زي ما هو في الكاشير.` };
+        if (m.kind === "ambiguous") return {
+          choices: m.all.map((p) => ({
+            label: p.name, sub: `${egp(p.pricePiasters)} ج · باقي ${qtyLabel(branchStock(p), p.sellBy)}`,
+            run: () => {
+              const items2: VoiceItem[] = v.items.map((x, j) => j === i ? { ...x, productQuery: p.name } : x);
+              present({ ...v, items: items2, productQuery: items2[0].productQuery, qtyMilli: items2[0].qtyMilli });
+            },
+          })),
+        };
+        const prod = m.all[0];
+        const unitOk = !it.unit || (prod.sellBy === "WEIGHT" && (it.unit === "kg" || it.unit === "g"))
+          || (prod.sellBy === "PIECE" && it.unit === "piece") || (prod.sellBy === "BOX" && it.unit === "box");
+        if (!unitOk) return { blocked: L(
+          `${prod.name} بيتباع ${prod.sellBy === "WEIGHT" ? "بالكيلو" : prod.sellBy === "BOX" ? "بالعلبة" : "بالقطعة"} — قول الكمية ${prod.sellBy === "WEIGHT" ? "بالكيلو أو الجرام" : prod.sellBy === "BOX" ? "بالعلبة" : "بالقطعة"} عشان ما أخمّنش.`,
+          `${prod.name} is sold by ${prod.sellBy === "WEIGHT" ? "weight" : prod.sellBy === "BOX" ? "the box" : "the piece"} — say the quantity that way so I do not guess.`) };
+        items.push({ productId: prod.id, name: prod.name, qtyMilli: it.qtyMilli });
+      }
+      const total = items.reduce((a, x) => {
+        const p = data.products.find((y) => y.id === x.productId)!;
+        return a + Math.round((p.pricePiasters * x.qtyMilli) / 1000);
+      }, 0);
+      const warn = isCashier ? items.filter((x) => {
+        const p = data.products.find((y) => y.id === x.productId)!;
+        return branchStock(p) < x.qtyMilli;
+      }).map((x) => {
+        const p = data.products.find((y) => y.id === x.productId)!;
+        return `تنبيه: باقي ${x.name} في فرعك ${qtyLabel(branchStock(p), p.sellBy)} بس.`;
+      }).join(" ") : "";
+      return {
+        resolved: {
+          posItems: items,
+          detail: `${items.map((x) => {
+            const p = data.products.find((y) => y.id === x.productId)!;
+            return `${qtyLabel(x.qtyMilli, p.sellBy)} ${x.name}`;
+          }).join(L(" و", " and "))} — ${L("الإجمالي", "Total")} ${egp(total)} ${L("جنيه", "EGP")}.${warn ? " " + warn : ""}`,
+        },
+      };
+    }
+    if (v.kind === "production") {
+      const recipes = data.recipes.map((r) => ({ ...r, name: r.productName }));
+      const m = match(recipes, v.productQuery);
+      if (m.kind === "none") return {
+        choices: recipes.slice(0, 4).map((r) => ({
+          label: r.productName, sub: L("وصفة إنتاج", "Production recipe"),
+          run: () => present({ ...v, productQuery: r.productName }),
+        })),
+        blocked: `مش لاقي وصفة «${v.productQuery}» — اختار من الوصفات:`,
+      };
+      if (m.kind === "ambiguous") return {
+        choices: m.all.map((r) => ({
+          label: r.productName, sub: L("وصفة إنتاج", "Production recipe"),
+          run: () => present({ ...v, productQuery: r.productName }),
+        })),
+      };
+      const r = m.all[0];
+      const factory = data.branches.find((b) => b.kind === "FACTORY") ?? data.branches[0];
+      const short = r.lines.filter((ln) => ln.stockQtyMilli < ln.qtyMilli * v.batches)
+        .map((ln) => ln.name);
+      return {
+        resolved: {
+          recipeId: r.id,
+          detail: `${ar(v.batches)} تشغيلة ${r.productName} في ${factory?.name ?? "المصنع"} — المتوقع ${qtyLabel(r.yieldQtyMilli * v.batches, r.sellBy)}.${short.length ? ` تنبيه: خامات ناقصة: ${short.join("، ")}.` : ""}`,
+        },
+      };
+    }
+    if (v.kind === "transfer-approve") {
+      let pending = data.transfers.filter((t) => t.status === "PENDING");
+      if (v.branchQuery) {
+        const q = normName(v.branchQuery);
+        const f = pending.filter((t) => normName(t.fromName).includes(q) || normName(t.toName).includes(q));
+        if (f.length) pending = f;
+      }
+      if (!pending.length) return { blocked: "مفيش تحويل مستني اعتماد دلوقتي." };
+      const detailOf = (t: Snapshot["transfers"][number]) =>
+        `تحويل ${t.code} من ${t.fromName} لـ${t.toName}: ${t.lines.map((ln) => `${qtyLabel(ln.qtyMilli, ln.sellBy)} ${ln.productName}`).join("، ")}.`;
+      if (pending.length > 1) return {
+        choices: pending.slice(0, 4).map((t) => ({
+          label: `${t.code} · ${t.fromName} ← ${t.toName}`,
+          sub: t.lines.map((ln) => `${qtyLabel(ln.qtyMilli, ln.sellBy)} ${ln.productName}`).join("، "),
+          run: () => { setChoices([]); setResolved({ transferId: t.id, detail: detailOf(t) }); setAnswer(""); },
+        })),
+      };
+      return { resolved: { transferId: pending[0].id, detail: detailOf(pending[0]) } };
+    }
+    if (v.kind === "cake-advance") {
+      let cands = data.cakes.filter((c) => c.status === "NEW" || c.status === "PREP")
+        .filter((c) => isFactory || !isCashier || c.branchId === data.user.branchId)
+        .sort((a, b) => a.pickupAt.localeCompare(b.pickupAt));
+      if (v.nameQuery) {
+        const q = normName(v.nameQuery);
+        const f = cands.filter((c) => normName(c.customerName).includes(q) || normName(c.description).includes(q));
+        if (f.length) cands = f;
+      }
+      if (!cands.length) return { blocked: "مفيش طلب تورتة مستني تحضير دلوقتي." };
+      const detailOf = (c: Snapshot["cakes"][number]) =>
+        `طلب ${c.code} بتاع ${c.customerName} (${c.branchName}) — ${CAKE_NEXT_LABEL[c.status] ?? "يتقدم خطوة"}.`;
+      if (cands.length > 1) return {
+        choices: cands.slice(0, 4).map((c) => ({
+          label: `${c.customerName} · ${c.code}`,
+          sub: `${c.branchName} — ${CAKE_NEXT_LABEL[c.status] ?? ""}`,
+          run: () => { setChoices([]); setResolved({ cakeId: c.id, detail: detailOf(c) }); setAnswer(""); },
+        })),
+      };
+      return { resolved: { cakeId: cands[0].id, detail: detailOf(cands[0]) } };
+    }
+    if (v.kind === "transfer-create") {
+      const m = findProduct(v.productQuery);
+      if (m.kind === "none") return { blocked: `مش لاقي صنف اسمه «${v.productQuery}».` };
+      if (m.kind === "ambiguous") return {
+        choices: m.all.map((prod) => ({
+          label: prod.name, sub: L("صنف التحويل", "Transfer item"),
+          run: () => present({ ...v, productQuery: prod.name }),
+        })),
+      };
+      const prod = m.all[0];
+      const from = isCashier ? factoryBranch : (factoryBranch ?? data.branches[0]);
+      const targets = isCashier ? shops.filter((b) => b.id === data.user.branchId) : shops;
+      let target = targets.length === 1 ? targets[0] : undefined;
+      if (!target && v.branchQuery) {
+        const bm = match(targets, v.branchQuery);
+        if (bm.kind === "ambiguous") return {
+          choices: bm.all.map((b) => ({
+            label: b.name, sub: L("فرع الوصول", "Destination branch"),
+            run: () => present({ ...v, branchQuery: b.name }),
+          })),
+        };
+        if (bm.kind === "one") target = bm.all[0];
+      }
+      if (!target) return {
+        choices: targets.map((b) => ({
+          label: b.name, sub: L("حوّل لفرع ده", "Transfer to this branch"),
+          run: () => present({ ...v, branchQuery: b.name }),
+        })),
+        blocked: "تحوّل لأنهي فرع؟ اختار:",
+      };
+      const have = prod.stockByBranch[from?.id ?? ""] ?? 0;
+      const warn = have < v.qtyMilli ? ` تنبيه: باقي ${prod.name} في ${from?.name ?? "المصنع"} ${qtyLabel(have, prod.sellBy)} بس.` : "";
+      return {
+        resolved: {
+          productId: prod.id, qtyMilli: v.qtyMilli, branchId: target.id,
+          detail: `تحويل ${qtyLabel(v.qtyMilli, prod.sellBy)} ${prod.name} من ${from?.name ?? "المصنع"} لـ${target.name} — هيستنى اعتماد المدير قبل ما يتحرك.${warn}`,
+        },
+      };
+    }
+    if (v.kind === "message-send") {
+      if (v.scope === "all") {
+        if (role !== "OWNER" && role !== "ADMIN") return { blocked: "الإعلان العام من المالك أو المدير بس — ابعت لفرعك." };
+        return { resolved: { detail: `إعلان للكل: «${v.text}»` } };
+      }
+      const target = v.scope === "factory"
+        ? data.branches.find((b) => b.kind === "FACTORY")
+        : data.branches.filter((b) => b.kind === "SHOP")
+            .find((b) => v.branchQuery && normName(b.name).includes(normName(v.branchQuery)));
+      if (target && isCashier && target.id !== data.user.branchId && target.kind !== "FACTORY")
+        return { blocked: L("تقدر تبعت لفرعك أو للمصنع بس.", "You can message your branch or the factory only.") };
+      if (!target) return {
+        choices: (isCashier
+          ? data.branches.filter((b) => b.id === data.user.branchId || b.kind === "FACTORY")
+          : data.branches.filter((b) => b.kind === "SHOP")).map((b) => ({
+          label: b.name, sub: L("ابعت لفرع ده", "Send to this branch"),
+          run: () => present({ ...v, branchQuery: b.name, scope: b.kind === "FACTORY" ? "factory" as const : "branch" as const }),
+        })),
+        blocked: L("ابعت لأنهي فرع؟ اختار:", "Send to which branch? Pick:"),
+      };
+      return { resolved: { detail: `رسالة لـ${target.name}: «${v.text}»`, branchId: target.id } };
+    }
+    if (v.kind === "transfer-receive") {
+      const arriving = data.transfers.filter((t) => t.status === "IN_TRANSIT"
+        && (!isCashier || t.toBranchId === data.user.branchId));
+      if (!arriving.length) return { blocked: L("مفيش تحويل في الطريق لفرعك مستني استلام دلوقتي.", "No transfer is on its way to your branch right now.") };
+      const detailOf = (t: Snapshot["transfers"][number]) =>
+        `استلام تحويل ${t.code} من ${t.fromName} لـ${t.toName} مطابق: ${t.lines.map((ln) => `${qtyLabel(ln.qtyMilli, ln.sellBy)} ${ln.productName}`).join("، ")}. لو وصل ناقص، أكّد الاستلام بالفرق من شاشة الفروع باللمس.`;
+      if (arriving.length > 1) return {
+        choices: arriving.slice(0, 4).map((t) => ({
+          label: `${t.code} · من ${t.fromName}`,
+          sub: t.lines.map((ln) => `${qtyLabel(ln.qtyMilli, ln.sellBy)} ${ln.productName}`).join("، "),
+          run: () => { setChoices([]); setResolved({ transferId: t.id, detail: detailOf(t) }); setAnswer(""); },
+        })),
+      };
+      return { resolved: { transferId: arriving[0].id, detail: detailOf(arriving[0]) } };
+    }
+    if (v.kind === "waste-record") {
+      const m = findProduct(v.productQuery);
+      if (m.kind === "none") return { blocked: L(`مش لاقي صنف اسمه «${v.productQuery}».`, `No item named “${v.productQuery}”.`) };
+      if (m.kind === "ambiguous") return {
+        choices: m.all.map((prod) => ({
+          label: prod.name, sub: L("صنف الهالك", "Waste item"),
+          run: () => present({ ...v, productQuery: prod.name }),
+        })),
+      };
+      const prod = m.all[0];
+      const unitOk = !v.unit || (prod.sellBy === "WEIGHT" && (v.unit === "kg" || v.unit === "g"))
+        || (prod.sellBy === "PIECE" && v.unit === "piece") || (prod.sellBy === "BOX" && v.unit === "box");
+      if (!unitOk) return { blocked: L(`${prod.name} بيتباع ${prod.sellBy === "WEIGHT" ? "بالكيلو" : prod.sellBy === "BOX" ? "بالعلبة" : "بالقطعة"} — قول كمية الهالك بنفس الوحدة.`,
+        `${prod.name} is sold by ${prod.sellBy === "WEIGHT" ? "weight" : prod.sellBy === "BOX" ? "the box" : "the piece"} — say the waste quantity in that unit.`) };
+      const have = branchStock(prod);
+      const warn = isCashier && have < v.qtyMilli ? ` تنبيه: باقي ${prod.name} في فرعك ${qtyLabel(have, prod.sellBy)} بس.` : "";
+      return { resolved: { productId: prod.id, qtyMilli: v.qtyMilli,
+        detail: `تسجيل هالك ${qtyLabel(v.qtyMilli, prod.sellBy)} ${prod.name} في فرعك — السبب: ${v.reason}.${warn}` } };
+    }
+    if (v.kind === "cake-deliver") {
+      let cands = data.cakes.filter((c) => c.status === "READY")
+        .filter((c) => !isCashier || c.branchId === data.user.branchId)
+        .sort((a, b) => a.pickupAt.localeCompare(b.pickupAt));
+      if (v.nameQuery) {
+        const q = normName(v.nameQuery);
+        const f = cands.filter((c) => normName(c.customerName).includes(q) || normName(c.description).includes(q));
+        if (f.length) cands = f;
+      }
+      if (!cands.length) return { blocked: L("مفيش تورتة جاهزة للاستلام في فرعك دلوقتي — التسليم بعد ما تبقى جاهزة.", "No cake is ready for pickup at your branch right now.") };
+      const balanceOf = (c: Snapshot["cakes"][number]) => Math.max(0, c.totalPiasters - c.depositPiasters - c.collectedPiasters);
+      const detailOf = (c: Snapshot["cakes"][number]) =>
+        `تسليم طلب ${c.code} بتاع ${c.customerName} (${c.description}) وقبض الباقي ${egp(balanceOf(c))} جنيه.`;
+      if (cands.length > 1) return {
+        choices: cands.slice(0, 4).map((c) => ({
+          label: `${c.customerName} · ${c.code}`,
+          sub: `${c.description} — باقي ${egp(balanceOf(c))} ج`,
+          run: () => { setChoices([]); setResolved({ cakeId: c.id, detail: detailOf(c) }); setAnswer(""); },
+        })),
+      };
+      return { resolved: { cakeId: cands[0].id, detail: detailOf(cands[0]) } };
+    }
+    if (v.kind === "pos-hold") return { resolved: { detail: L("تعليق الفاتورة الحالية وبدء واحدة جديدة؟ المعلقة بتفضل باسمك.", "Hold the current invoice and start a new one? It stays under your name.") } };
+    if (v.kind === "pos-recall") {
+      const held = data.heldInvoices;
+      if (!held.length) return { blocked: L("مفيش فواتير معلقة باسمك.", "You have no held invoices.") };
+      if (held.length > 1) return {
+        choices: held.slice(0, 4).map((h) => ({
+          label: h.label, sub: `${ar(h.items)} صنف${h.discountBps ? ` · خصم ${ar(h.discountBps / 100)}٪` : ""}`,
+          run: () => { setChoices([]); setResolved({ heldId: h.id, detail: `استرجاع ${h.label} (${ar(h.items)} صنف) للكاشير؟` }); setAnswer(""); },
+        })),
+      };
+      return { resolved: { heldId: held[0].id, detail: `استرجاع ${held[0].label} (${ar(held[0].items)} صنف) للكاشير؟` } };
+    }
+    if (v.kind === "pos-remove") {
+      const m = findProduct(v.productQuery);
+      if (m.kind === "none") return { blocked: L(`مش لاقي صنف اسمه «${v.productQuery}».`, `No item named “${v.productQuery}”.`) };
+      if (m.kind === "ambiguous") return {
+        choices: m.all.map((prod) => ({
+          label: prod.name, sub: L("شيل من الفاتورة", "Remove from invoice"),
+          run: () => present({ ...v, productQuery: prod.name }),
+        })),
+      };
+      return { resolved: { productId: m.all[0].id, detail: `شيل ${m.all[0].name} من الفاتورة الحالية؟` } };
+    }
+    if (v.kind === "pos-discount") {
+      const cap = role === "OWNER" ? 50 : role === "ADMIN" ? 15 : 5;
+      return { resolved: { detail: `خصم ${ar(v.pct)}٪ على الفاتورة الحالية؟${v.pct > cap ? ` ده فوق حدّك ${ar(cap)}٪ — إتمام البيع هيحتاج رقم المدير.` : ""}` } };
+    }
+    if (v.kind === "navigate") {
+      const roles = SCREEN_ROLES[v.screen];
+      if (roles && !roles.includes(role)) return { blocked: "الشاشة دي مش من صلاحيات دورك." };
+      return { resolved: { detail: v.readback } };
+    }
+    return {};
+  };
+
+  const present = (v: VoiceIntent) => {
+    // التنقّل خطوة قابلة للرجوع — تأكيدها بيخلي الصوت أبطأ من ضغطة أيقونة
+    if (v.kind === "navigate") {
+      const roles = SCREEN_ROLES[v.screen];
+      if (roles && !roles.includes(role)) { setAnswer("الشاشة دي مش من صلاحيات دورك."); return; }
+      go(v.screen); notify(v.readback); close(false); return; // من غير فوكس: Enter اللي نفّذ ما يرجعش يفتح اللوح
+    }
+    // أمر داخلي والزبون واقف: ما يتعرضش على الشاشة أصلًا، مش بس ما يتقالش
+    const internalKind = v.kind === "production" || v.kind === "transfer-approve" || v.kind === "transfer-create" || v.kind === "cake-advance" || v.kind === "message-send" || v.kind === "transfer-receive" || v.kind === "waste-record" || v.kind === "cake-deliver";
+    if (customer && internalKind) {
+      setIntent(null); setResolved(null); setChoices([]);
+      setAnswer("ده شغل داخلي والزبون واقف. اقفل وضع زبون واقف الأول.");
+      return;
+    }
+    setIntent(v); setPin(""); setChoices([]); setResolved(null); setAnswer("");
+    const p = prepare(v);
+    if (p.blocked && !p.choices?.length) { setIntent(null); setAnswer(p.blocked); lastAnswerRef.current = p.blocked; return; }
+    if (p.blocked) setAnswer(p.blocked);
+    if (p.choices?.length) {
+      setChoices(p.choices);
+      if (!p.blocked) setAnswer(L("قصدك أنهي واحد؟ قول الأول أو التاني، أو اختار:", "Which one? Say first or second, or pick:"));
+      speak(L("قصدك أنهي واحد؟ قول الأول أو التاني.", "Which one? Say first or second."), en, relisten);
+      return;
+    }
+    setResolved(p.resolved ?? null);
+    lastIntentRef.current = v;
+    // قراءة راجعة بالتفصيل، وبعدها سمع تاني للتأكيد بالصوت (الـPIN لمس بس)
+    speak(p.resolved?.detail ?? v.readback, en, relisten);
+    setTimeout(() => { if ("needsPin" in v && v.needsPin) pinRef.current?.focus(); }, 80);
+  };
+
+  const roleRefusal = (v: VoiceIntent) => isFactory
+    ? L("دي مش من شغل المصنع. اسألني عن الهالك، خطة بكرة، احتياج الفروع، التورت للتحضير، أو سجّل إنتاج.",
+        "That is not factory work. Ask me about waste, tomorrow's plan, branch needs, cakes to prepare, or record production.")
+    : isCashier
+      ? (v.kind === "production" ? L("الإنتاج من المصنع. اسألني عن باقي صنف أو التورت أو ورديتك.", "Production is the factory's job. Ask me about remaining stock, cakes, or your shift.")
+        : v.kind === "transfer-approve" ? L("اعتماد التحويل من المدير أو المالك. طلبك مستني اعتمادهم.", "Transfer approval is for the manager or owner. Your request is awaiting them.")
+        : v.kind === "cake-deliver" || v.kind === "transfer-receive" ? L("دي مش من صلاحيات دورك.", "That is not part of your role.")
+        : L("دي من بيانات الإدارة. اسألني عن بيع فرعك، باقي صنف، التورت، المعلقات، أو الرسايل.", "That is management data. Ask me about your branch sales, remaining stock, cakes, held invoices, or messages."))
+      : "الأمر ده مش متاح لدورك.";
+
+  const handle = (raw: string) => {
+    const trimmed = raw.trim(); if (!trimmed) return;
+    setText(trimmed);
+    // اختيار بالصوت: «الأول / التاني / ٢» بدل لمس الاختيارات وإيديه وسخة
+    if (choices.length) {
+      const ord: Record<string, number> = { "الأول": 0, "الاول": 0, "أول": 0, "first": 0, "١": 0, "1": 0,
+        "التاني": 1, "الثاني": 1, "تاني": 1, "second": 1, "٢": 1, "2": 1,
+        "التالت": 2, "الثالث": 2, "third": 2, "٣": 2, "3": 2,
+        "الرابع": 3, "fourth": 3, "٤": 3, "4": 3 };
+      const key = trimmed.replace(/[؟?.!]/g, "").trim().toLowerCase();
+      if (key in ord && choices[ord[key]]) { choices[ord[key]].run(); return; }
+    }
+    // الفعلي وسبب الهالك بالصوت أثناء تأكيد إنتاج: «الفعلي ٤٨» / «السبب فرن سخن»
+    if (intent?.kind === "production") {
+      const act = trimmed.match(/(?:الفعلي|فعلي|actual)\s*([\d٠-٩]+(?:[.,٫][\d٠-٩]+)?)/i);
+      const why = trimmed.match(/(?:السبب|سبب الهالك|because|reason)\s+(.+)/i);
+      if (act || why) {
+        if (act) setActualText(act[1].replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace("٫", "."));
+        if (why) setWasteReason(why[1].trim());
+        const msg = L("تمام، اتسجل. أكّد برقمك السري.", "Got it. Confirm with your PIN.");
+        setAnswer(msg); speak(msg, en); pinRef.current?.focus(); return;
+      }
+    }
+    // سؤال مركّب يتجاوب مركّب: «بيعنا كام والهامش كام؟» إجابتين مش واحدة
+    const parts = trimmed.split(/\s+و(?=[\u0600-\u06FF])|\s+and\s+/i).map((s) => s.trim()).filter(Boolean);
+    if (parts.length > 1) {
+      const topics = parts.map((s) => parseVoice(s, { lastIntent: lastIntentRef.current }))
+        .filter((x) => x.kind === "query") as Extract<VoiceIntent, { kind: "query" }>[];
+      const uniq = [...new Map(topics.map((x) => [`${x.topic}:${x.productQuery ?? ""}`, x])).values()];
+      if (uniq.length > 1 && uniq.every((x) => roleCan(role, x))) {
+        setIntent(null); setResolved(null); setChoices([]);
+        const a = uniq.map((x) => answerQuery(x.topic, x.productQuery)).join(" ");
+        setAnswer(a); lastAnswerRef.current = a;
+        lastAnswerSafeRef.current = uniq.every((x) => customerSafe(x.topic));
+        if (!(customer && !lastAnswerSafeRef.current)) speak(a, en);
+        return;
+      }
+    }
+    const v = parseVoice(trimmed, { lastIntent: lastIntentRef.current });
+    if (v.kind === "control") {
+      if (v.action === "cancel") {
+        setIntent(null); setResolved(null); setChoices([]); setPin(""); stopSpeak(); lastIntentRef.current = null;
+        setAnswer(v.readback); lastAnswerRef.current = v.readback; return;
+      }
+      if (v.action === "undo") {
+        if (intent) { setIntent(null); setResolved(null); setChoices([]); setPin(""); lastIntentRef.current = null; setAnswer("اتلغى الأمر قبل ما يتنفذ."); return; }
+        if (lastAddedRef.current) {
+          const added = lastAddedRef.current; lastAddedRef.current = null;
+          posAction({ type: "undo-add", items: added.items });
+          go("pos"); setOpen(false);
+          notify(L(`اتشالت ${added.name} من الفاتورة`, `Removed ${added.name} from the invoice`)); return;
+        }
+        setAnswer("مفيش حاجة أتراجع عنها."); return;
+      }
+      if (v.action === "repeat") {
+        const last = lastAnswerRef.current || resolved?.detail || "";
+        if (!last) { setAnswer("لسه ما قلتش حاجة أكررها."); return; }
+        if (customer && !lastAnswerSafeRef.current) { setAnswer("مش هكرر أرقام داخلية والزبون واقف."); return; }
+        setAnswer(last); speak(last, en); return;
+      }
+      if (v.action === "help") {
+        const list = (VOICE_EXAMPLES_BY_ROLE[role] ?? VOICE_EXAMPLES_BY_ROLE.OWNER)
+          .map((e) => `«${en ? e.commandEn : e.command}»`).join("، ");
+        setAnswer(en ? `Try: ${list}. Say “cancel” or “undo” anytime.`
+          : `جرّب: ${list}. وقول «إلغاء» أو «تراجع» في أي وقت.`);
+        return;
+      }
+      if (v.action === "customer-on" || v.action === "customer-off") {
+        const on = v.action === "customer-on";
+        setCustomer(on); if (on) { setAnswer(""); lastAnswerRef.current = ""; setIntent(null); setResolved(null); setChoices([]); setPin(""); }
+        setAnswer(v.readback); speak(v.readback, en); return;
+      }
+      if (v.action === "confirm") {
+        if (choices.length) { setAnswer("اختار الأول من الاختيارات اللي تحت."); return; }
+        if (!intent) { setAnswer("مفيش أمر مستني تأكيد. قول أمرك الأول."); return; }
+        if ("needsPin" in intent && intent.needsPin) {
+          setAnswer("التأكيد الصوتي ما بيغنيش عن الرقم السري — اكتبه واضغط أكّد.");
+          pinRef.current?.focus(); return;
+        }
+        void confirm(); return;
+      }
+    }
+    if (!roleCan(role, v)) {
+      setIntent(null); setResolved(null); setChoices([]);
+      const msg = roleRefusal(v); setAnswer(msg); lastAnswerRef.current = msg; return;
+    }
+    if (v.kind === "query") {
+      setIntent(null); setResolved(null); setChoices([]);
+      const a = answerQuery(v.topic, v.productQuery);
+      setAnswer(a); lastAnswerRef.current = a; lastAnswerSafeRef.current = customerSafe(v.topic) || v.topic === "cakes" || v.topic === "messages";
+      if (!(customer && !customerSafe(v.topic) && v.topic !== "cakes" && v.topic !== "messages")) speak(a, en);
+      return;
+    }
+    if (v.kind === "clarify") {
+      setIntent(null); setResolved(null);
+      const clarifyMsg = en
+        ? (v.code === "bare-product" ? "Add it to the invoice, or ask how much is left? Pick below."
+          : v.code === "large-qty" ? "That is a large quantity — grams or kilos for real? Pick below."
+          : v.code === "zero-qty" ? "Quantity is zero — say a quantity above zero."
+          : "I need a bit more detail — pick below or say it again with the item and quantity.")
+        : v.readback;
+      setAnswer(clarifyMsg); lastAnswerRef.current = clarifyMsg;
+      if (v.code === "missing-product" && /تنتج|وصفة/.test(v.readback)) {
+        setChoices(data.recipes.slice(0, 4).map((r) => ({
+          label: r.productName, sub: L("انتج تشغيلة", "Produce one batch"),
+          run: () => handle(`انتج تشغيلة ${r.productName}`),
+        })));
+      } else {
+        setChoices(v.options.map((o) => ({
+          label: en ? o.replace(/^ضيف /, "Add ").replace(/^باقي /, "Remaining ").replace(/ كام$/, " — how much is left?") : o,
+          run: () => handle(o),
+        })));
+      }
+      speak(clarifyMsg, en, relisten); return;
+    }
+    if (v.kind === "unknown") {
+      setIntent(null); setResolved(null); setChoices([]);
+      const msg = !v.readback.startsWith("مش فاهم")
+        ? L(v.readback, "There is no previous order to repeat. Say the item and quantity first.")
+        : isFactory
+        ? L("مش فاهم الأمر. جرّب: انتج تشغيلة بسبوسة، أو ننتج إيه بكرة، أو الفروع ناقصها إيه، أو الهالك كام.",
+            "I did not understand. Try: produce a batch of basbousa, what should we produce tomorrow, what do the branches need, or what is the waste.")
+        : isCashier
+          ? L("مش فاهم الأمر. جرّب: ضيف نص كيلو كنافة، أو باقي البسبوسة كام، أو المعلقات إيه، أو التورت اللي تسليمها النهاردة إيه.",
+              "I did not understand. Try: add half a kilo kunafa, how much basbousa is left, what held invoices do I have, or which cakes are due today.")
+          : "مش فاهم الأمر. جرّب: كلمني عن النهاردة، أو إيه اللي مستني قراري، أو بيعنا كام والهامش كام، أو اعتمد التحويل اللي مستني.";
+      setAnswer(msg); lastAnswerRef.current = msg; return;
+    }
+    present(v);
+  };
+
+  /* ---------- ميكروفون: نتيجة نهائية بس، بدائل، أخطاء مفهومة ---------- */
+  const listen = () => {
+    const w = window as unknown as { SpeechRecognition?: new () => SR; webkitSpeechRecognition?: new () => SR };
+    const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!Ctor) { setMicError(L("المتصفح ده ما فيهوش تعرّف صوت — اكتب الأمر تحت.", "This browser has no speech recognition — type the command below.")); inputRef.current?.focus(); return; }
+    if (!window.isSecureContext) { setMicError(L("الميكروفون محتاج اتصال آمن — اكتب الأمر تحت.", "Microphone needs a secure connection — type below.")); return; }
+    try { recRef.current?.abort(); } catch { /* */ }
+    const rec = new Ctor();
+    rec.lang = recLang === "en" ? "en-US" : "ar-EG";
+    rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 3;
+    rec.onresult = (e) => {
+      const result = e.results[e.results.length - 1];
+      const alts = Array.from({ length: result.length }, (_, i) => result[i].transcript);
+      setText(alts[0] ?? "");
+      if (!result.isFinal) return; // المؤقت للعرض بس — التنفيذ من النهائي
+      voiceDrivenRef.current = true;
+      setMicError("");
+      // لو أول بديل مش مفهوم، جرّب البدائل قبل ما نقول مش فاهم
+      const best = alts.find((a) => parseVoice(a, { lastIntent: lastIntentRef.current }).kind !== "unknown") ?? alts[0];
+      if (best) handle(best);
+    };
+    rec.onerror = (e) => {
+      setListening(false);
+      if (e.error === "aborted") return;
+      const msg = e.error === "not-allowed" || e.error === "service-not-allowed"
+        ? L("الميكروفون مقفول للموقع ده. افتح إذن الميكروفون من المتصفح، أو اكتب الأمر تحت.", "Microphone is blocked for this site. Allow it in the browser, or type below.")
+        : e.error === "no-speech"
+          ? L("ما سمعتش حاجة. قرّب من الميكروفون وجرّب تاني، أو اكتب الأمر.", "I heard nothing. Move closer and retry, or type the command.")
+          : e.error === "audio-capture"
+            ? L("مفيش ميكروفون شغال على الجهاز — اكتب الأمر تحت.", "No working microphone on this device — type below.")
+            : L("الصوت وقف. جرّب تاني أو اكتب الأمر تحت.", "Voice stopped. Retry or type below.");
+      setMicError(msg); setAnswer(msg);
+    };
+    rec.onend = () => setListening(false);
+    recRef.current = rec;
+    try { setListening(true); rec.start(); }
+    catch { setListening(false); setMicError(L("الصوت مش جاهز دلوقتي — اكتب الأمر تحت.", "Voice is not ready — type below.")); }
+  };
+
+  const confirm = async () => {
+    if (!intent || busy || choices.length) return;
+    setBusy(true);
+    try {
+      let stepUpToken: string | undefined;
+      if ("needsPin" in intent && intent.needsPin) {
+        const action = intent.kind === "production" ? "production"
+          : intent.kind === "transfer-approve" ? "transfer-approve"
+          : intent.kind === "transfer-receive" ? "transfer-receive"
+          : intent.kind === "waste-record" ? "waste-record"
+          : intent.kind === "cake-deliver" ? "cake-deliver" : "cake-advance";
+        const ok = await verifyPinAction(pin, action);
+        if (!ok.ok) { notify(ok.error, true); setPin(""); pinRef.current?.focus(); return; }
+        stepUpToken = ok.token;
+      }
+      if (intent.kind === "navigate") { go(intent.screen); notify(intent.readback); setOpen(false); }
+      else if (intent.kind === "pos-add") {
+        if (!resolved?.posItems?.length) { notify("اختار الصنف الأول", true); return; }
+        go("pos");
+        for (const x of resolved.posItems) posAdd(x.productId, x.qtyMilli);
+        lastAddedRef.current = { name: resolved.posItems.map((x) => x.name).join(" و"),
+          items: resolved.posItems.map((x) => ({ productId: x.productId, qtyMilli: x.qtyMilli })) };
+        notify(L(`اتضافت ${lastAddedRef.current.name} للفاتورة — البيع بيتم من الشاشة`, `Added ${lastAddedRef.current.name} to the invoice — checkout stays on screen`));
+        setOpen(false);
+      } else if (intent.kind === "production") {
+        if (!resolved?.recipeId) { notify("اختار الوصفة الأول", true); return; }
+        const factory = data.branches.find((b) => b.kind === "FACTORY") ?? data.branches[0];
+        const r = data.recipes.find((x) => x.id === resolved.recipeId)!;
+        const expected = r.yieldQtyMilli * intent.batches;
+        const actualQtyMilli = actualText.trim() ? Math.round(parseFloat(actualText.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))) * 1000) : expected;
+        if (!Number.isFinite(actualQtyMilli) || actualQtyMilli <= 0) { notify(L("اكتب الناتج الفعلي اللي طلع", "Enter the actual output"), true); return; }
+        if (actualQtyMilli < expected && !wasteReason.trim()) { notify(L("الناتج أقل من المتوقع — اكتب سبب الهالك", "Output below expected — enter the waste reason"), true); return; }
+        const res = await productionAction({
+          recipeId: r.id, branchId: factory.id, batchCount: intent.batches,
+          actualQtyMilli, wasteReason: wasteReason.trim() || undefined, stepUpToken,
+        });
+        if (!res.ok) { notify(res.error, true); return; }
+        notify(res.message ?? "اتسجل الإنتاج"); refresh();
+      } else if (intent.kind === "transfer-approve") {
+        if (!resolved?.transferId) { notify("اختار التحويل الأول", true); return; }
+        const res = await transferApproveAction(resolved.transferId, stepUpToken);
+        if (!res.ok) { notify(res.error, true); return; }
+        notify("اتعتمد التحويل"); refresh();
+      } else if (intent.kind === "transfer-create") {
+        if (!resolved?.productId || !resolved.branchId || !resolved.qtyMilli) { notify("اختار الصنف والفرع الأول", true); return; }
+        const from = factoryBranch ?? data.branches[0];
+        const res = await transferCreateAction({
+          fromBranchId: from.id, toBranchId: resolved.branchId,
+          lines: [{ productId: resolved.productId, qtyMilli: resolved.qtyMilli }],
+        });
+        if (!res.ok) { notify(res.error, true); return; }
+        notify(res.message ?? "اتعمل التحويل ومستني اعتماد المدير"); refresh();
+      } else if (intent.kind === "message-send") {
+        const res = await messageCreateAction({
+          kind: intent.scope === "all" ? "ANNOUNCE" : "TASK", priority: "NORMAL",
+          title: intent.text.slice(0, 80), body: intent.text,
+          branchId: intent.scope === "all" ? undefined : resolved?.branchId,
+        });
+        if (!res.ok) { notify(res.error, true); return; }
+        notify("اتبعتت الرسالة جوه السيستم"); refresh();
+      } else if (intent.kind === "transfer-receive") {
+        if (!resolved?.transferId) { notify(L("اختار التحويل الأول", "Pick the transfer first"), true); return; }
+        const res = await transferReceiveAction(resolved.transferId, undefined, stepUpToken);
+        if (!res.ok) { notify(res.error, true); return; }
+        notify(res.message ?? "اتستلم التحويل"); refresh();
+      } else if (intent.kind === "waste-record") {
+        if (!resolved?.productId || !resolved.qtyMilli || !data.user.branchId) { notify(L("اختار الصنف الأول", "Pick the item first"), true); return; }
+        const res = await wasteAction({ branchId: data.user.branchId, productId: resolved.productId, qtyMilli: resolved.qtyMilli, reason: intent.reason, stepUpToken });
+        if (!res.ok) { notify(res.error, true); return; }
+        notify(res.message ?? "اتسجل الهالك"); refresh();
+      } else if (intent.kind === "cake-deliver") {
+        if (!resolved?.cakeId) { notify(L("اختار الطلب الأول", "Pick the order first"), true); return; }
+        const res = await cakeCollectAction(resolved.cakeId, stepUpToken);
+        if (!res.ok) { notify(res.error, true); return; }
+        notify(res.message ?? "اتسلّم واتقبض الباقي"); refresh();
+      } else if (intent.kind === "pos-hold") {
+        posAction({ type: "hold" }); go("pos"); setOpen(false);
+      } else if (intent.kind === "pos-recall") {
+        if (!resolved?.heldId) { notify(L("اختار المعلقة الأول", "Pick the held invoice first"), true); return; }
+        posAction({ type: "recall", heldId: resolved.heldId }); go("pos"); setOpen(false);
+      } else if (intent.kind === "pos-remove") {
+        if (!resolved?.productId) { notify(L("اختار الصنف الأول", "Pick the item first"), true); return; }
+        posAction({ type: "remove", productId: resolved.productId }); go("pos"); setOpen(false);
+      } else if (intent.kind === "pos-discount") {
+        posAction({ type: "discount", pct: intent.pct }); go("pos"); setOpen(false);
+      } else if (intent.kind === "cake-advance") {
+        if (!resolved?.cakeId) { notify("اختار الطلب الأول", true); return; }
+        const res = await cakeAdvanceAction(resolved.cakeId, stepUpToken);
+        if (!res.ok) { notify(res.error, true); return; }
+        notify("اتقدم طلب التورتة"); refresh();
+      }
+      setIntent(null); setResolved(null); setText(""); setPin("");
+    } catch (e) { notify(e instanceof Error ? e.message : "حصل خطأ", true); }
+    finally { setBusy(false); }
+  };
+
+  const toggle = () => {
+    const next = !open; setOpen(next); openRef.current = next;
+    if (next) setTimeout(() => { if (supported && !micError) listen(); else inputRef.current?.focus(); }, 80);
+    else { voiceDrivenRef.current = false; recRef.current?.stop(); stopSpeak(); }
+  };
+  const actionable = intent && intent.kind !== "query" && intent.kind !== "unknown" && intent.kind !== "clarify" && intent.kind !== "control";
+  const needsPin = Boolean(actionable && intent && "needsPin" in intent && intent.needsPin);
+  const status = listening ? L("الصوت بيسمعك… اتكلم", "Listening… speak now")
+    : choices.length ? L("اختار واحد من اللي تحت", "Pick one below")
+    : actionable ? L("راجع وأكّد، أو قول إلغاء", "Review and confirm, or say cancel")
+    : answer ? "" : L("دوس واتكلم", "Tap and speak");
+  const examples = VOICE_EXAMPLES_BY_ROLE[role] ?? VOICE_EXAMPLES_BY_ROLE.OWNER;
+
+  /* ١٦ الصوت: لوح كبير من فوق الشمال — اسمع / أكد برقم سري / بيعمل إيه */
+  return <div className="relative">
+    <button ref={triggerRef} onClick={toggle} aria-label={L("اتكلم", "Speak")} title={L("اتكلم", "Speak")}
+      aria-expanded={open} aria-haspopup="dialog"
+      className="flex items-center gap-3 h-[58px] px-7 rounded-[16px] text-[19px] font-bold shadow-[0_3px_0_rgb(62_18_32)] bg-accent text-onaccent hover:bg-accentlight focus-visible:outline-4 focus-visible:outline-offset-2">
+      <Mic size={21} /> {L("اتكلم", "Speak")}
+    </button>
+    {open && <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={L("الصوت", "Voice")}
+      className="fixed inset-x-3 top-[150px] sm:top-[96px] lg:absolute lg:inset-x-auto lg:end-0 lg:top-[72px] z-30 w-auto lg:w-[1500px] max-w-none lg:max-w-[calc(100vw-130px)] max-h-[calc(100dvh-170px)] sm:max-h-[calc(100dvh-120px)] lg:max-h-[calc(100vh-120px)] overflow-y-auto scroll-thin bg-porcelain text-ink rounded-[32px] shadow-[0_24px_64px_rgb(60_30_40/.28)] p-4 sm:p-6">
+      <div className="flex flex-wrap items-center px-3 pb-5 gap-x-4 gap-y-3">
+        <span className="text-[24px] font-bold whitespace-nowrap">{L("الصوت", "Voice")}<span className="hidden sm:inline">{L(" — في كل صفحة، فوق على الشمال", " — on every page, top corner")}</span></span>
+        <div className="ms-auto flex items-center gap-2" role="group" aria-label={L("لغة الكلام", "Speech language")}>
+          {(["ar", "en"] as const).map((lng) => (
+            <button key={lng} aria-pressed={recLang === lng}
+              onClick={() => { setRecLang(lng); recRef.current?.stop(); }}
+              className={`min-h-[52px] px-4 sm:px-5 rounded-[14px] text-[17px] font-bold whitespace-nowrap shrink-0 ${recLang === lng ? "bg-accent text-onaccent" : "bg-panel2 text-grey"}`}>
+              {lng === "ar" ? "مصري" : "English"}
+            </button>))}
+          <button aria-label={L("اقفل", "Close")} onClick={() => close()}
+            className="w-[52px] h-[52px] shrink-0 grid place-items-center rounded-[14px] bg-panel2 text-grey hover:text-ink"><X size={24} /></button>
+        </div>
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)_minmax(0,0.95fr)] gap-6 items-start">
+        {/* اسمع */}
+        <section className="bg-panel rounded-[28px] px-9 py-9 flex flex-col items-center text-center">
+          <p aria-live="polite" className="text-[19px] font-semibold text-grey min-h-[28px]">
+            {supported ? status : L("المتصفح ده ما فيهوش تعرّف صوت — اكتب الأمر", "No speech recognition here — type the command")}</p>
+          <button onClick={listening ? () => recRef.current?.stop() : listen} disabled={!supported}
+            aria-label={listening ? L("وقف السمع", "Stop listening") : L("اضغط واتكلم", "Tap and speak")}
+            aria-pressed={listening}
+            className={`mt-5 w-[112px] h-[112px] rounded-full shadow-[0_4px_0_rgb(62_18_32)] grid place-items-center text-onaccent disabled:opacity-40 bg-accent focus-visible:outline-4 focus-visible:outline-offset-4 ${listening ? "ring-8 ring-pinksoft animate-pulse" : ""}`}>
+            {/* وهو بيسمع الأيقونة ميكروفون مفتوح نابض — علامة الكتم بتقول للعامل «مقفول» وهو شغال */}
+            <Mic size={56} /></button>
+          {micError && <p role="alert" className="mt-6 text-[18px] font-semibold text-danger">{micError}</p>}
+          {(text || answer || (intent && intent.kind !== "query")) &&
+            <p aria-live="polite" className="mt-8 text-[32px] leading-snug font-bold">{answer || (text ? `«${text}»` : intent?.readback ?? "")}</p>}
+          <div className="mt-auto pt-9 w-full">
+            <div className="flex items-center gap-3">
+              <input ref={inputRef} value={text} onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && handle(text)}
+                placeholder={L("أو اكتب الأمر…", "Or type the command…")} aria-label={L("اكتب الأمر", "Type the command")}
+                className="flex-1 min-w-0 h-[64px] px-6 rounded-[18px] bg-panel2 outline-none text-[19px] font-medium placeholder:text-faint focus-visible:ring-4" />
+              <button onClick={() => handle(text)} className="min-h-[64px] px-7 rounded-[18px] bg-accent text-onaccent text-[18px] font-bold shrink-0 shadow-[0_3px_0_rgb(62_18_32)]">{L("نفذ", "Go")}</button>
+            </div>
+            <p className="text-grey text-[17px] mt-4">{L("قول «إلغاء» أو «تراجع» في أي وقت. الصوت بيتنفذ من مكانك.", "Say “cancel” or “undo” anytime.")}</p>
+          </div>
+        </section>
+
+        {/* تأكيد قبل التنفيذ — غامق برقم سري */}
+        <section className="bg-[#24181d] text-[#fff7f3] rounded-[28px] px-9 py-9 flex flex-col">
+          <span className="self-start px-5 py-2 rounded-full bg-white/12 text-[17px] font-semibold">{L("تأكيد قبل التنفيذ", "Confirm before it runs")}</span>
+          {choices.length ? <>
+            <p className="mt-8 text-[30px] font-bold leading-snug">{answer || L("قصدك أنهي واحد؟", "Which one?")}</p>
+            <div className="flex flex-col gap-3 mt-6">
+              {choices.map((c) => (
+                <button key={c.label} onClick={c.run}
+                  className="text-start min-h-[72px] rounded-[18px] bg-[#f3eae4] text-ink px-6 py-4 hover:bg-white focus-visible:outline-4">
+                  <span className="block text-[21px] font-bold leading-snug">{c.label}</span>
+                  {c.sub && <span className="block mt-1 text-[16px] text-grey">{c.sub}</span>}
+                </button>))}
+              <button onClick={() => handle(L("إلغاء", "cancel"))}
+                className="min-h-[64px] rounded-[18px] bg-white/12 text-white font-bold text-[19px]">{L("إلغاء", "Cancel")}</button>
+            </div>
+          </> : actionable && intent ? <>
+            <p aria-live="polite" className="mt-8 text-[36px] font-bold leading-snug">{resolved?.detail ?? intent.readback}</p>
+            <p className="text-[20px] text-[#c9afa6] mt-3">
+              {needsPin ? L("أكد برقمك السري؟ الرقم لمرة واحدة وللعملية دي بس.", "Confirm with your PIN — one time, this action only.")
+                : L("أكد على الشاشة قبل ما يتنفذ.", "Confirm on screen before it runs.")}</p>
+            {intent.kind === "production" && resolved?.recipeId && (() => {
+              const r = data.recipes.find((x) => x.id === resolved.recipeId);
+              const expected = r ? r.yieldQtyMilli * intent.batches : 0;
+              return <div className="mt-6 flex flex-col gap-3">
+                <label className="text-[18px] font-semibold">{L(`الناتج الفعلي اللي طلع فعلًا (المتوقع ${qtyLabel(expected, r?.sellBy ?? "WEIGHT")}) — عدّله لو مختلف`, "Actual output — edit if it differs")}
+                  <input value={actualText} onChange={(e) => setActualText(e.target.value)} inputMode="decimal"
+                    placeholder={String(expected / 1000)} aria-label={L("الناتج الفعلي", "Actual output")}
+                    className="mt-2 h-[64px] w-full px-6 rounded-[18px] bg-[#f3eae4] text-ink outline-none text-[24px] font-bold placeholder:text-faint focus-visible:ring-4" /></label>
+                <input value={wasteReason} onChange={(e) => setWasteReason(e.target.value)}
+                  placeholder={L("سبب الهالك لو الناتج أقل…", "Waste reason if output is lower…")} aria-label={L("سبب الهالك", "Waste reason")}
+                  className="h-[64px] w-full px-6 rounded-[18px] bg-[#f3eae4] text-ink outline-none text-[19px] placeholder:text-faint focus-visible:ring-4" />
+              </div>; })()}
+            {needsPin &&
+              <input ref={pinRef} value={pin} autoComplete="off" maxLength={8}
+                onChange={(e) => setPin(e.target.value.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/\D/g, ""))}
+                onKeyDown={(e) => e.key === "Enter" && pin.length >= 4 && void confirm()}
+                inputMode="numeric" type="password" placeholder="••••" aria-label={L("الرقم السري", "PIN")}
+                className="mt-7 h-[76px] w-full px-6 rounded-[18px] bg-[#f3eae4] text-ink outline-none text-[26px] font-bold text-center tracking-[.4em] placeholder:text-faint focus-visible:ring-4" />}
+            <div className="flex gap-3 mt-6">
+              <button onClick={() => void confirm()} disabled={busy || (needsPin && pin.length < 4)}
+                className="flex-1 min-h-[72px] rounded-[18px] bg-white text-brand font-bold text-[21px] inline-flex items-center justify-center gap-2.5 disabled:opacity-40 focus-visible:outline-4">
+                <Check size={24} /> {busy ? L("بيتنفذ…", "Working…") : L("أكّد", "Confirm")}</button>
+              <button onClick={() => handle(L("إلغاء", "cancel"))} disabled={busy}
+                className="flex-1 min-h-[72px] rounded-[18px] bg-[#f3eae4] text-ink font-bold text-[21px] disabled:opacity-40">{L("إلغاء", "Cancel")}</button>
+            </div>
+          </> : <>
+            <p className="mt-8 text-[30px] font-bold leading-[1.5]">
+              {answer ? L("جاوبتك من السيستم.", "Answered from the system.") : L("قول أمرك، وهقراه عليك بالتفصيل قبل أي تنفيذ.", "Say it — I'll read it back in detail before anything runs.")}</p>
+            <p className="text-[20px] text-[#c9afa6] mt-3">{L("أي فلوس أو اعتماد بيحتاج رقمك السري لمرة واحدة.", "Money and approvals need your one-time PIN.")}</p>
+          </>}
+          <p className="mt-auto pt-9 text-[18px] text-[#c9afa6]">{L("مفيش بيع ولا تنفيذ بصوت لوحده — تأكيد على الشاشة دايمًا.", "No sale or execution by voice alone — always confirm on screen.")}</p>
+        </section>
+
+        {/* بيعمل إيه بالصوت + زبون واقف */}
+        <section className="bg-panel rounded-[28px] px-8 py-7 flex flex-col">
+          <h2 className="text-[28px] font-bold">{L("بيعمل إيه بالصوت؟", "What can voice do?")}</h2>
+          <div className="flex flex-col gap-2.5 mt-5">
+            {examples.map((e) => {
+              const cmd = en ? e.commandEn : e.command;
+              return <button key={e.label} onClick={() => handle(cmd)}
+                className="text-start min-h-[56px] rounded-[20px] bg-panel2 px-6 py-3 hover:text-accent focus-visible:outline-4">
+                <span className="block text-[20px] font-bold leading-snug">{en ? e.labelEn : e.label}</span>
+                <span className="block mt-1 text-[16px] text-grey">«{cmd}»</span>
+              </button>;
+            })}
+          </div>
+          {isCashier && <div className="pt-5">
+            <div className="rounded-[20px] bg-brand text-white px-6 py-6 flex items-center gap-5">
+              <div className="flex-1 min-w-0">
+                <b className="text-[22px] block leading-snug">{L("وضع زبون واقف", "Customer present")}</b>
+                <span className="block mt-2 text-[17px] text-white/80">{L("الأرقام الداخلية ما تتقالش بصوت ولا تظهر.", "Internal numbers are neither spoken nor shown.")}</span>
+              </div>
+              <button role="switch" aria-checked={customer} aria-label={L("وضع زبون واقف", "Customer present")}
+                onClick={() => { const on = !customer; setCustomer(on); if (on) { setAnswer(""); lastAnswerRef.current = ""; setIntent(null); setResolved(null); setChoices([]); setPin(""); stopSpeak(); } }}
+                className="min-h-[60px] px-6 rounded-[14px] bg-white text-brand font-bold text-[18px] shrink-0 focus-visible:outline-4">
+                {customer ? L("شغّال", "On") : L("مقفول", "Off")}</button>
+            </div>
+          </div>}
+        </section>
+      </div>
+    </div>}
+  </div>;
 }

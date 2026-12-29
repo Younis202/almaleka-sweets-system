@@ -278,6 +278,9 @@ model CakeOrder {
   createdById      String?
   createdBy        User?    @relation(fields: [createdById], references: [id])
   deliveredAt      DateTime?
+  refundPiasters   Int      @default(0) // عربون اترد عند الإلغاء
+  cancelReason     String?
+  cancelledAt      DateTime?
   createdAt        DateTime @default(now())
 
   @@index([status, pickupAt])
@@ -418,6 +421,19 @@ model Supplier {
   active    Boolean    @default(true)
   createdAt DateTime   @default(now())
   purchases Purchase[]
+  payments  SupplierPayment[]
+}
+
+model SupplierPayment {
+  id             String   @id @default(cuid())
+  supplierId     String
+  supplier       Supplier @relation(fields: [supplierId], references: [id])
+  amountPiasters Int
+  method         String   @default("CASH") // CASH | BANK
+  note           String?
+  createdById    String?
+  createdAt      DateTime @default(now())
+  @@index([supplierId, createdAt])
 }
 
 model Purchase {
@@ -517,4 +533,26 @@ model WorkMessage {
   createdAt    DateTime  @default(now())
   @@index([status, priority, createdAt])
   @@index([branchId, createdAt])
+}
+
+// فاتورة أوفلاين مسمومة/مرفوضة: بتتسجل هنا لمراجعة بشرية بدل ما تقفل
+// سلسلة الطابور أو تفضل تلف في جهاز الكاشير للأبد.
+model SyncDeadLetter {
+  id             String    @id @default(cuid())
+  idempotencyKey String    @unique
+  userId         String
+  branchId       String?
+  deviceKeyId    String?
+  queueHash      String?
+  payloadJson    String
+  error          String
+  status         String    @default("OPEN") // OPEN | RESOLVED | DISCARDED
+  attempts       Int       @default(1)
+  firstSeenAt    DateTime  @default(now())
+  lastSeenAt     DateTime  @default(now())
+  resolvedById   String?
+  resolvedAt     DateTime?
+  resolutionNote String?
+  @@index([status, firstSeenAt])
+  @@index([userId, status])
 }
