@@ -100,3 +100,21 @@ h1,h2,h3,p,span,div{overflow-wrap:break-word}
 @media (max-width:640px){
   body{font-size:16px}
 }
+
+/* ===== كثافة يونس الحية: ١٠٠٪ تحس ٨٥–٩٠٪ تخطيطًا، والكتابة تكبر نسبيًا =====
+   --spacing هو وحدة Tailwind: تصغيره يقلّص الحشو والفجوات والهوامش والأحجام الرقمية
+   كلها متزامنة، بينما النصوص بالبكسل تفضل وتكبر — عكس زوم المتصفح اللي بيصغّر الكتابة. */
+@media (min-width:1024px){
+  :root{--spacing:.214rem}
+  body{font-size:18.5px}
+  .text-\[16px\]{font-size:18px}.text-\[17px\]{font-size:19px}
+  .text-\[18px\]{font-size:20px}.text-\[19px\]{font-size:20.5px}.text-\[20px\]{font-size:21.5px}
+  tbody td{padding-block:.78rem} thead th{padding-block:.72rem}
+  button,input,select{min-height:46px}
+}
+@media (min-width:1600px){
+  :root{--spacing:.205rem}
+}
+@media (max-width:1023px){
+  :root{--spacing:.23rem}
+}

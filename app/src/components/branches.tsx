@@ -101,7 +101,6 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
               <p className="mt-3 text-grey text-[17px] leading-relaxed">
                 {arriving ? "اتعتمد واتحرّك — أكّد الاستلام لما يوصل" : "مفيش تحويلات في الطريق دلوقتي"}
               </p>
-              <p className="mt-6 text-grey text-[17px] leading-relaxed">طلبك بيروح للمدير يعتمده، وبعدين البضاعة بتتحرك من المصنع.</p>
             </Panel>
             <Panel className="px-8 py-7">
               <h2 className="text-[28px] font-bold leading-snug">محتاج متابعة في فرعك</h2>
@@ -109,7 +108,6 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
               <p className="mt-3 text-grey text-[17px] leading-relaxed">
                 {ar(openCakes)} طلب تورتة مفتوح · {shift ? "ورديتك مفتوحة" : "مفيش وردية مفتوحة باسمك"}
               </p>
-              <p className="mt-6 text-grey text-[17px] leading-relaxed">اللي تحت الحد اطلب له تحويل من المصنع قبل ما يخلص.</p>
             </Panel>
             </>); })()}
         </>) : shops.map((b) => {

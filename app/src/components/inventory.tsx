@@ -92,7 +92,6 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
       <Panel className="min-h-0">
         <div className="px-8 pt-7 pb-5 shrink-0">
           <h2 className="text-[28px] font-bold leading-snug">التشغيلات — الأقرب انتهاءً الأول</h2>
-          <div className="text-[17px] text-grey mt-2">البيع والتحويل من الأقرب انتهاءً دايمًا (FEFO)</div>
           <div className="flex flex-wrap items-center gap-3 mt-5">
             {(isCashier ? [["products", "منتجات فرعك"]] as const : [["products", "منتجات"], ["ingredients", "خامات المصنع"]] as const).map(([k, label]) => (
               <button key={k} onClick={() => setKind(k)}
@@ -172,7 +171,6 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
           {data.user.role !== "CASHIER" && (<>
           <div>
             <h2 className="text-[28px] font-bold leading-snug">شراء خامات للمصنع</h2>
-            <div className="text-[17px] text-grey mt-2">شراء الخامة بيحدّث سعرها في الوصفات</div>
           </div>
           <BigField label="الخامة">
             <select value={ingredientId} onChange={(e) => setIngredientId(e.target.value)} className={`${bigInput} cursor-pointer`}>
@@ -251,7 +249,6 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
           {isFactory && (<>
           <div className="pt-3">
             <h2 className="text-[28px] font-bold leading-snug">مصروف المصنع</h2>
-            <div className="text-[17px] text-grey mt-2">نقل وصيانة وتشغيل — بيتسجل على المصنع وبيتدقق</div>
           </div>
           <div className="grid grid-cols-2 gap-4">
             <BigField label="النوع">

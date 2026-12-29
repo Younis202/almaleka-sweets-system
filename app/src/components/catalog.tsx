@@ -40,7 +40,6 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
     <Panel className="min-h-0">
       <div className="px-6 sm:px-8 pt-7 pb-5 shrink-0">
         <h2 className="text-[28px] font-bold leading-snug">الكتالوج والموردون</h2>
-        <p className="mt-2.5 text-[17px] leading-relaxed text-[#8A6E66]">إنشاء ودفع من هنا — كل عملية بتتسجل في التدقيق والمحاسبة</p>
         <div className="flex flex-wrap gap-3 mt-5">
           {tabs.map(([k, label]) => (
             <button key={k} onClick={() => setTab(k)} aria-pressed={tab === k}

@@ -29,7 +29,6 @@ const CORE: Record<string, string> = {
   "باع النهاردة": "sold today", "وفي الفترة": "and this period",
   "الرقم السري لاعتماد التحويل": "PIN to approve the transfer",
   "أكّد الاعتماد": "Confirm approval",
-  "الاعتماد بيحرّك البضاعة وبيتسجل باسمك.": "Approval moves the goods and is recorded under your name.",
   "مستني اعتمادك": "waiting for your approval",
   "وصل بفرق": "arrived with a difference",
   "اسألني عن: كلمني عن النهاردة، إيه اللي مستني قراري، بيعنا كام، خطة بكرة، الهالك، أحسن أو أضعف فرع، المصروفات، الموردين، التورت، أو الدرج.":

@@ -197,7 +197,6 @@ export default function Cakes({ data, branchId, notify }: {
       <Panel className="min-h-0">
         <div className="px-8 pt-7 pb-5 shrink-0">
           <h2 className="text-[28px] font-bold leading-snug">طابور التحضير</h2>
-          <div className="text-[17px] text-grey mt-2">الأقرب للتسليم الأول — التسليم وقبض الباقي من الفرع</div>
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 pb-7 flex flex-col gap-4">
           {open.filter((o) => o.status === "NEW" || o.status === "PREP")
@@ -226,7 +225,6 @@ export default function Cakes({ data, branchId, notify }: {
       <Panel className="min-h-0">
         <div className="px-8 pt-7 pb-5 shrink-0">
           <h2 className="text-[28px] font-bold leading-snug">طلب تورتة جديد</h2>
-          <div className="text-[17px] text-grey mt-2">العربون التزام على المحل لحد التسليم</div>
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 pb-7 flex flex-col gap-5">
           <BigField label="اسم العميل">

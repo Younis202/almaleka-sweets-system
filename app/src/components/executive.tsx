@@ -218,7 +218,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
             <p role="status" className="text-[clamp(24px,1.9vw,36px)] font-bold leading-snug">
               {ans || (best
                 ? `${best.branchName} الأول: ${egp(best.salesPiasters)} ج، ${pct(best.targetPct)} من الهدف.`
-                : "اسألني عن شغلك، وأنا أجاوبك من السيستم.")}
+                : "")}
             </p>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-0 mt-4 text-[18px] text-white/80">
               <span>اسأل عن:</span>
@@ -263,7 +263,6 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
                       className="h-[58px] w-[220px] rounded-[16px] bg-panel px-5 text-[20px] font-bold text-center tracking-[.3em] outline-none focus:ring-[3px] focus:ring-accentlight/50 placeholder:tracking-normal placeholder:text-faint"/>
                     <button disabled={busy||approvePin.length<4} onClick={()=>approveTransfer(d.transferId!)}
                       className="min-h-[58px] px-7 rounded-[16px] bg-accent text-onaccent font-bold text-[18px] shadow-[0_3px_0_rgb(62_18_32)] disabled:opacity-40">أكّد الاعتماد</button>
-                    <span className="text-[17px] text-grey">الاعتماد بيحرّك البضاعة وبيتسجل باسمك.</span>
                   </div>)}
               </div>))
             : <p className="text-[19px] text-grey py-4">مفيش حاجة مستنية قرارك.</p>}
@@ -382,7 +381,6 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
               <span className="text-[19px] font-medium leading-relaxed">{r}</span>
             </li>))}
         </ol>
-        <p className="text-grey text-[17px]">أنواع الرسالة: إعلان · مهمة · طلب · تنبيه · ملحوظة</p>
 
         <h2 className="text-[28px] font-bold mt-10">رسالة جديدة</h2>
         <div className="flex flex-col gap-5 mt-6">

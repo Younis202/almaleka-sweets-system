@@ -20,11 +20,11 @@ function BigField({ label, children }: { label: string; children: React.ReactNod
     </label>
   );
 }
-function PanelTitle({ title, sub }: { title: string; sub: string }) {
+function PanelTitle({ title, sub }: { title: string; sub?: string }) {
   return (
     <div className="px-8 pt-7 pb-5 shrink-0">
-      <h2 className="text-[28px] font-bold leading-snug">{title}</h2>
-      <div className="text-[17px] text-grey mt-2">{sub}</div>
+      <h2 className="text-[25px] font-bold leading-snug">{title}</h2>
+      {sub && <div className="text-[17px] text-grey mt-2">{sub}</div>}
     </div>
   );
 }
@@ -70,7 +70,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
   return (
     <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-3">
       <Panel className="min-h-0">
-        <PanelTitle title="ميزان المراجعة" sub="قيود متوازنة لوحدها من أحداث حقيقية" />
+        <PanelTitle title="ميزان المراجعة" />
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 flex flex-col gap-4">
           <div className={`flex items-center gap-5 rounded-[22px] px-7 py-6 shrink-0 ${balanced ? "bg-accent text-onaccent shadow-[0_4px_16px_rgb(62_18_32/.28)]" : "bg-panel2"}`}>
             <div className="flex-1 min-w-0">
@@ -120,7 +120,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
       </Panel>
 
       <Panel className="min-h-0">
-        <PanelTitle title="الفاتورة الإلكترونية — ETA" sub="غير مهيأة بصراحة لحد ما تكتمل وتتختبر" />
+        <PanelTitle title="الفاتورة الإلكترونية — ETA" />
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 pb-7 flex flex-col gap-5">
           <div className="rounded-[22px] bg-panel2 px-7 py-6 shrink-0">
             <div className={`text-[26px] font-bold leading-snug ${eta.status === "غير مهيأة" ? "text-warn" : "text-accent"}`}>{eta.status}</div>
@@ -165,7 +165,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
       </Panel>
 
       <Panel className="min-h-0">
-        <PanelTitle title="الأجهزة — جاهزة على التوصيل" sub="أجهزة جاهزة وبديل يدوي، الشغل ما بيقفش" />
+        <PanelTitle title="الأجهزة — جاهزة على التوصيل" />
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 pb-7 flex flex-col gap-4">
           {DEFAULT_DEVICES.map((d, idx) => (
             <div key={d.kind} className="flex items-center gap-5 rounded-[22px] bg-panel2 px-7 py-6 shrink-0">

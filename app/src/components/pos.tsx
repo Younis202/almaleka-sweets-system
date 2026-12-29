@@ -543,7 +543,6 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
               )}
               <button onClick={() => setDone(null)} className="flex-1 h-[64px] bg-white/10 text-[20px] font-bold rounded-[18px]">فاتورة جديدة</button>
             </div>
-            <p className="pt-5 text-grey text-[16px] leading-relaxed">إيصال ٨٠مم على طابعة الكاشير، والدرج بيفتح مع الكاش.</p>
           </div>
         ) : (
           <>
@@ -552,7 +551,6 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                 <div className="space-y-4 pb-2">
                   <div className="bg-white/10 rounded-[24px] px-7 py-7">
                     <div className="text-[22px] font-bold">ابدأ البيع</div>
-                    <p className="mt-2.5 text-grey text-[17px] leading-relaxed">دوس على صنف، أو امسح باركود، أو قول «اتكلم».</p>
                   </div>
                   {data.user.role !== "CASHIER" && <div className="grid grid-cols-2 gap-4">
                     <div className="bg-white/10 rounded-[24px] px-6 py-6">

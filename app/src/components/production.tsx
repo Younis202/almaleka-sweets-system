@@ -179,7 +179,6 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
         <Panel className="flex-[1.15] min-h-0">
           <div className="px-8 pt-7 pb-4 shrink-0">
             <h2 className="text-[26px] font-bold">الوصفات وتكلفتها</h2>
-            {isFactory && <p className="mt-2 text-grey text-[16px] leading-relaxed">الرقم اللي على الطرف: الهالك المتوقع لكل وصفة</p>}
           </div>
           <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 pb-7 space-y-3.5">
             {data.recipes.map((x) => {

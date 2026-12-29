@@ -164,17 +164,16 @@ export default function Shell({ data }: { data: Snapshot }) {
           <span className="text-[20px] text-white/85">{data.user.name}</span>
         </span>
         <span className="mt-4 sm:mt-14 block">
-          <span className="block text-[clamp(36px,6vw,110px)] font-bold leading-[1.15]">البسيط</span>
+          <span className="block text-[clamp(34px,4.6vw,82px)] font-bold leading-[1.15]">البسيط</span>
           <span className="block text-[20px] sm:text-[25px] text-white/85 mt-3 sm:mt-8 leading-relaxed">اسأل، وشوف اللي مستني قرارك بس.</span>
         </span>
         <span className="mt-auto block rounded-[28px] bg-black/20 px-6 sm:px-10 py-4 sm:py-9">
           <span className="block text-[18px] sm:text-[20px] text-white/80">مبيعات الفترة{data.demoData?" · بيانات تجريبية للعرض":""}</span>
-          <span className="block text-[clamp(34px,4vw,76px)] font-bold leading-tight mt-2 sm:mt-4 whitespace-nowrap">{egp(data.owner.monthSalesPiasters)} <span className="text-[32px]">ج</span></span>
+          <span className="block text-[clamp(32px,3.4vw,62px)] font-bold leading-tight mt-2 sm:mt-4 whitespace-nowrap">{egp(data.owner.monthSalesPiasters)} <span className="text-[32px]">ج</span></span>
           <span className="hidden sm:block h-[14px] rounded-full bg-white/25 mt-7 overflow-hidden" role="progressbar" aria-label="تقدم مبيعات الفترة من الهدف" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100}>
             <span className="block h-full rounded-full bg-white" style={{width:`${progress}%`}}/>
           </span>
-          <span className="mt-4 sm:mt-7 hidden min-[480px]:flex items-center justify-between rounded-full bg-white px-8 h-[56px] sm:h-[68px] text-brand text-[20px] sm:text-[22px] font-semibold">
-            <span>أحسن فرع؟</span><MicIcon size={28}/></span>
+
         </span>
       </button>
       <button onClick={()=>setEntry("full")} aria-label="ادخل بكل حاجة"
@@ -183,7 +182,7 @@ export default function Shell({ data }: { data: Snapshot }) {
           <span>{data.todayLabel}</span><span className="text-grey">كل الفروع</span>
         </span>
         <span className="mt-4 sm:mt-14 block">
-          <span className="block text-[clamp(36px,6vw,110px)] font-bold leading-[1.15]">كل حاجة</span>
+          <span className="block text-[clamp(34px,4.6vw,82px)] font-bold leading-[1.15]">كل حاجة</span>
           <span className="block text-[20px] sm:text-[25px] text-grey mt-3 sm:mt-8 leading-relaxed">الكاشير والإنتاج والفروع والمخزون والمراسلات.</span>
         </span>
         <span className="mt-auto block rounded-[28px] bg-panel shadow-[0_2px_14px_rgb(60_30_35/.08)] p-3 sm:p-7">
@@ -226,15 +225,15 @@ export default function Shell({ data }: { data: Snapshot }) {
   return (
     <div data-theme={dark?"dark":"light"} data-density={touch?"touch":"ops"} className="h-screen overflow-hidden flex bg-porcelain text-ink">
       {/* ريل: أيقونات كبيرة في مربعات فاتحة، النشط مارون، شمس واحدة + خروج */}
-      <nav aria-label="الشاشات" className="shrink-0 min-h-0 w-[76px] sm:w-[88px] xl:w-[104px] bg-rail flex flex-col items-center py-6 px-4 gap-3 overflow-y-auto scroll-thin">
+      <nav aria-label="الشاشات" className="shrink-0 min-h-0 w-[72px] sm:w-[82px] xl:w-[90px] bg-rail flex flex-col items-center py-6 px-4 gap-3 overflow-y-auto scroll-thin">
         <div className="flex flex-col items-center gap-3">
         {nav.map((n) => {
           const active = screen === n.id;
           return (
             <button key={n.id} title={n.label} aria-label={n.label} aria-current={active}
               onClick={() => setScreen(n.id)}
-              className={`w-[52px] h-[52px] sm:w-[58px] sm:h-[58px] xl:w-[64px] xl:h-[64px] rounded-[20px] grid place-items-center shrink-0 focus-visible:outline-4 focus-visible:outline-offset-2 ${active ? "bg-accent text-onaccent shadow-[0_3px_0_rgb(62_18_32)]" : "bg-panel2 text-grey hover:text-ink"}`}>
-              <n.icon size={30} strokeWidth={2} />
+              className={`w-[52px] h-[52px] sm:w-[58px] sm:h-[58px] xl:w-[58px] xl:h-[58px] rounded-[20px] grid place-items-center shrink-0 focus-visible:outline-4 focus-visible:outline-offset-2 ${active ? "bg-accent text-onaccent shadow-[0_3px_0_rgb(62_18_32)]" : "bg-panel2 text-grey hover:text-ink"}`}>
+              <n.icon size={27} strokeWidth={2} />
             </button>
           );
         })}
@@ -242,16 +241,16 @@ export default function Shell({ data }: { data: Snapshot }) {
         <div className="mt-auto flex flex-col items-center gap-3 pt-4">
           <LanguageToggle rail />
           <button title={theme==="dark"?"الوضع الفاتح":"الوضع الغامق"} aria-label="تبديل الثيم" onClick={toggleTheme}
-            className="w-[52px] h-[52px] sm:w-[58px] sm:h-[58px] xl:w-[64px] xl:h-[64px] rounded-[20px] grid place-items-center bg-panel2 text-grey hover:text-ink shrink-0">
+            className="w-[52px] h-[52px] sm:w-[58px] sm:h-[58px] xl:w-[58px] xl:h-[58px] rounded-[20px] grid place-items-center bg-panel2 text-grey hover:text-ink shrink-0">
             <Sun size={29}/></button>
           <button title="خروج" aria-label="خروج" onClick={() => void logout()}
-            className="w-[52px] h-[52px] sm:w-[58px] sm:h-[58px] xl:w-[64px] xl:h-[64px] rounded-[20px] grid place-items-center bg-panel2 text-grey hover:text-danger shrink-0">
+            className="w-[52px] h-[52px] sm:w-[58px] sm:h-[58px] xl:w-[58px] xl:h-[58px] rounded-[20px] grid place-items-center bg-panel2 text-grey hover:text-danger shrink-0">
             <LogOut size={29}/></button>
         </div>
       </nav>
       <div className="flex-1 min-w-0 min-h-0 flex flex-col px-4 sm:px-6 xl:px-10 pt-5 xl:pt-7 pb-5 xl:pb-7">
       <header className="shrink-0 flex items-center gap-4 xl:gap-8 relative pb-4 xl:pb-6 flex-wrap">
-        <h1 className="text-[clamp(30px,2.4vw,42px)] font-bold leading-tight">{title}</h1>
+        <h1 className="text-[clamp(28px,2.1vw,36px)] font-bold leading-tight">{title}</h1>
         {data.demoData && <span className="text-[17px] font-semibold text-grey whitespace-nowrap">بيانات تجريبية للعرض</span>}
         {screen!=="pos" && <label className="flex order-3 basis-full min-[1400px]:order-none min-[1400px]:basis-auto min-[1400px]:absolute min-[1400px]:left-1/2 min-[1400px]:-translate-x-1/2 items-center gap-3 rounded-full px-8 h-[58px] min-[1400px]:h-[62px] w-full min-[1400px]:w-[540px] min-[1400px]:max-w-[42vw] bg-panel shadow-[0_2px_10px_rgb(60_30_35/.07)]">
           <Search size={21} className="text-faint shrink-0" />
@@ -474,7 +473,6 @@ function FactoryToday({ data, go }: { data: Snapshot; go: (s: Screen) => void })
               );
             })}
           </div>
-          <p className="text-[17px] text-grey mt-5">هالك كل فرع من حركاته وفرق تحويلاته، كنسبة من مبيعاته.</p>
         </section>
 
         <section className="bg-panel rounded-[32px] px-8 py-8">
@@ -495,7 +493,6 @@ function FactoryToday({ data, go }: { data: Snapshot; go: (s: Screen) => void })
               </div>
             ))}
           </div>
-          <p className="text-[17px] text-grey mt-5">شراء الخامات من شاشة المخزون، وبيحدّث سعرها في الوصفات.</p>
         </section>
       </div>
     </div>
@@ -653,7 +650,6 @@ function CashierToday({ data, day, setDay, go }: {
             ))}
             {low.length === 0 && <p className="text-[18px] text-grey">كله فوق الحد الأدنى في فرعك.</p>}
           </div>
-          <p className="text-[17px] text-grey mt-5">اللي تحت الحد اطلب له تحويل من المصنع قبل ما يخلص.</p>
         </section>
 
         <section className="bg-panel rounded-[32px] px-8 py-8">

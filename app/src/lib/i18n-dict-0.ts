@@ -96,6 +96,8 @@ export const dict0: Record<string, string> = {
   "المستخدم مش مربوط بفرع": "User isn't linked to a branch",
   "المستلم أقل من الإجمالي": "Received is less than the total",
   "المصنع": "Factory",
+  "المدير": "Manager",
+  "دخول تجريبي": "Demo sign-in",
   "المعدود في الدرج": "Counted in the drawer",
   "المنتهي مش متاح للبيع": "Expired items aren't available for sale",
   "الميزان بيقرأ دلوقتي": "Scale is reading now",

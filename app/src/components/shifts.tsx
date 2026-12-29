@@ -52,7 +52,6 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
       <Panel className="min-h-0">
         <div className="px-8 pt-7 pb-5 shrink-0">
           <h2 className="text-[28px] font-bold leading-snug">الورديات</h2>
-          <div className="text-[17px] text-grey mt-2">كل درج باين لوحده — المفتوحة الأول</div>
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 flex flex-col gap-4">
@@ -153,7 +152,6 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
 
           <div className="pt-3">
             <h2 className="text-[28px] font-bold leading-snug">فتح وردية</h2>
-            <div className="text-[17px] text-grey mt-2">الفرع والكاشير وعهدة الدرج</div>
           </div>
           <BigField label="الفرع">
             <select value={branchId} onChange={(e) => setBranchId(e.target.value)} disabled={isCashier} className={`${bigInput} cursor-pointer`}>

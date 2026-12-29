@@ -25,11 +25,11 @@ function BigField({ label, children }: { label: string; children: React.ReactNod
     </label>
   );
 }
-function PanelTitle({ title, sub }: { title: string; sub: string }) {
+function PanelTitle({ title, sub }: { title: string; sub?: string }) {
   return (
     <div className="px-8 pt-7 pb-5 shrink-0">
-      <h2 className="text-[28px] font-bold leading-snug">{title}</h2>
-      <div className="text-[17px] text-grey mt-2">{sub}</div>
+      <h2 className="text-[25px] font-bold leading-snug">{title}</h2>
+      {sub && <div className="text-[17px] text-grey mt-2">{sub}</div>}
     </div>
   );
 }
@@ -80,8 +80,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
     <div className="flex-1 min-h-0 overflow-y-auto scroll-thin pe-1">
     <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 xl:min-h-[calc(100vh-220px)]">
       <Panel className="min-h-0">
-        <PanelTitle title="المستخدمون والصلاحيات"
-          sub={`${ar(data.users.filter((u) => u.active).length)} نشط — ${isOwner ? "كل دور بحدوده باين" : "إنت تدير الكاشير والمصنع، والمالك والمديرين من المالك"}`} />
+        <PanelTitle title="المستخدمون والصلاحيات" />
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 flex flex-col gap-4">
           {users.map((u) => {
             const hero = u.id === ownerId;
@@ -193,7 +192,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
       </Panel>
 
       <Panel className="min-h-0">
-        <PanelTitle title="أسعار الأصناف وأهداف الفروع" sub="أسعار وأهداف في مكان واحد" />
+        <PanelTitle title="أسعار الأصناف وأهداف الفروع" />
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 flex flex-col gap-4">
           {data.products.map((p) => (
             <div key={p.id} className="flex items-center gap-5 rounded-[22px] bg-panel2 px-7 py-6 shrink-0">
@@ -236,7 +235,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
       </Panel>
 
       <Panel className="min-h-0">
-        <PanelTitle title="الخصوصية والتدقيق" sub="خصوصية وتدقيق بصراحة" />
+        <PanelTitle title="الخصوصية والتدقيق" />
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 pb-7 flex flex-col gap-4">
           <div className="flex items-center gap-5 rounded-[22px] bg-panel2 px-7 py-6 shrink-0">
             <div className="flex-1 min-w-0">
