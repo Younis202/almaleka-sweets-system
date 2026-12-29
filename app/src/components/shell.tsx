@@ -51,7 +51,7 @@ function ChipSelect({ value, options, onChange, label }: {
   return (
     <span className="relative inline-block">
       <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}
-        className="rounded-full h-[58px] ps-7 pe-12 text-[19px] font-semibold outline-none cursor-pointer bg-panel shadow-[0_2px_10px_rgb(60_30_35/.07)]">
+        className="rounded-full h-[58px] ps-7 pe-12 text-[19px] font-semibold outline-none cursor-pointer bg-panel ds-elev-card">
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
       <ChevronDown size={19} className="absolute end-3 top-1/2 -translate-y-1/2 text-grey pointer-events-none" />
@@ -153,9 +153,9 @@ export default function Shell({ data }: { data: Snapshot }) {
         <VoiceControl data={data} dark={theme==="dark"} go={(x)=>{ if (nav.some((n)=>n.id===x)) { setScreen(x as Screen); setEntry("full"); } else notify("الشاشة دي مش من صلاحياتك", true); }} posAdd={(productId,qtyMilli)=>{ setVoiceAdd({productId,qtyMilli,nonce:Date.now()}); setScreen("pos"); setEntry("full"); }} posAction={(a)=>{ posAction(a); setScreen("pos"); setEntry("full"); }} notify={notify} refresh={()=>router.refresh()} />
         <LanguageToggle />
         <button title={theme==="dark"?"الوضع الفاتح":"الوضع الغامق"} aria-label="تبديل الثيم" onClick={toggleTheme}
-          className="h-[54px] w-[54px] rounded-full grid place-items-center bg-panel text-grey shadow-[0_2px_10px_rgb(60_30_35/.12)] hover:text-ink"><Sun size={24}/></button>
+          className="h-[54px] w-[54px] rounded-full grid place-items-center bg-panel text-grey ds-elev-card hover:text-ink"><Sun size={24}/></button>
         <button title="خروج" aria-label="خروج" onClick={() => void logout()}
-          className="h-[54px] w-[54px] rounded-full grid place-items-center bg-panel text-grey shadow-[0_2px_10px_rgb(60_30_35/.12)] hover:text-danger"><LogOut size={24}/></button>
+          className="h-[54px] w-[54px] rounded-full grid place-items-center bg-panel text-grey ds-elev-card hover:text-danger"><LogOut size={24}/></button>
       </div>
       <button onClick={()=>setEntry("simple")} aria-label="ادخل بالبسيط"
         className="bg-brand text-white text-start px-6 sm:px-10 2xl:px-16 py-5 sm:py-8 2xl:py-12 flex flex-col hover:brightness-110 focus-visible:outline-4 focus-visible:-outline-offset-4">
@@ -185,7 +185,7 @@ export default function Shell({ data }: { data: Snapshot }) {
           <span className="block text-[clamp(34px,4.6vw,82px)] font-bold leading-[1.15]">كل حاجة</span>
           <span className="block text-[20px] sm:text-[25px] text-grey mt-3 sm:mt-8 leading-relaxed">الكاشير والإنتاج والفروع والمخزون والمراسلات.</span>
         </span>
-        <span className="mt-auto block rounded-[28px] bg-panel shadow-[0_2px_14px_rgb(60_30_35/.08)] p-3 sm:p-7">
+        <span className="mt-auto block rounded-[28px] bg-panel ds-elev-panel p-3 sm:p-7">
           <span className="grid grid-cols-3 gap-2 sm:gap-4">
             {[[ "فواتير اليوم", ar(inv) ],[ "مبيعات اليوم", `${egp(todaySales)} ج` ],[ "مستني قرارك", ar(decisions) ]].map(([l,v])=>(
               <span key={l} className="block rounded-[20px] bg-panel2 px-3 sm:px-6 py-1.5 sm:py-6">
@@ -205,7 +205,7 @@ export default function Shell({ data }: { data: Snapshot }) {
           </span>
         </span>
       </button>
-      {toast && <div role="status" className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-40 px-7 py-4 rounded-full bg-panel shadow-[0_6px_24px_rgb(60_30_35/.18)] text-[17px] font-bold whitespace-nowrap ${toast.error ? "text-danger" : "text-success"}`}>{toast.msg}</div>}
+      {toast && <div role="status" className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-40 px-7 py-4 rounded-full bg-panel ds-elev-pop text-[17px] font-bold whitespace-nowrap ${toast.error ? "text-danger" : "text-success"}`}>{toast.msg}</div>}
     </div>); }
   if (entry === "simple") return (
     <div data-theme={theme} className="relative">
@@ -215,9 +215,9 @@ export default function Shell({ data }: { data: Snapshot }) {
           <VoiceControl data={data} dark={theme==="dark"} go={(x)=>{ if (nav.some((n)=>n.id===x)) { setScreen(x as Screen); setEntry("full"); } else notify("الشاشة دي مش من صلاحياتك", true); }} posAdd={(productId,qtyMilli)=>{ setVoiceAdd({productId,qtyMilli,nonce:Date.now()}); setScreen("pos"); setEntry("full"); }} posAction={(a)=>{ posAction(a); setScreen("pos"); setEntry("full"); }} notify={notify} refresh={()=>router.refresh()} />
           <LanguageToggle />
           <button title={theme==="dark"?"الوضع الفاتح":"الوضع الغامق"} aria-label="تبديل الثيم" onClick={toggleTheme}
-            className="h-[54px] w-[54px] rounded-full grid place-items-center bg-panel text-grey shadow-[0_2px_10px_rgb(60_30_35/.12)] hover:text-ink"><Sun size={24}/></button>
+            className="h-[54px] w-[54px] rounded-full grid place-items-center bg-panel text-grey ds-elev-card hover:text-ink"><Sun size={24}/></button>
           <button title="خروج" aria-label="خروج" onClick={() => void logout()}
-            className="h-[54px] w-[54px] rounded-full grid place-items-center bg-panel text-grey shadow-[0_2px_10px_rgb(60_30_35/.12)] hover:text-danger"><LogOut size={24}/></button>
+            className="h-[54px] w-[54px] rounded-full grid place-items-center bg-panel text-grey ds-elev-card hover:text-danger"><LogOut size={24}/></button>
         </>} />
       {toast && <div role="status" className={`fixed bottom-6 start-6 text-[17px] font-bold ${toast.error?"text-danger":"text-success"}`}>{toast.msg}</div>}
     </div>);
@@ -232,7 +232,7 @@ export default function Shell({ data }: { data: Snapshot }) {
           return (
             <button key={n.id} title={n.label} aria-label={n.label} aria-current={active}
               onClick={() => setScreen(n.id)}
-              className={`w-[52px] h-[52px] sm:w-[58px] sm:h-[58px] xl:w-[58px] xl:h-[58px] rounded-[20px] grid place-items-center shrink-0 focus-visible:outline-4 focus-visible:outline-offset-2 ${active ? "bg-accent text-onaccent shadow-[0_3px_0_rgb(62_18_32)]" : "bg-panel2 text-grey hover:text-ink"}`}>
+              className={`w-[52px] h-[52px] sm:w-[58px] sm:h-[58px] xl:w-[58px] xl:h-[58px] rounded-[20px] grid place-items-center shrink-0 focus-visible:outline-4 focus-visible:outline-offset-2 ${active ? "bg-accent text-onaccent ds-press" : "bg-panel2 text-grey hover:text-ink"}`}>
               <n.icon size={27} strokeWidth={2} />
             </button>
           );
@@ -252,7 +252,7 @@ export default function Shell({ data }: { data: Snapshot }) {
       <header className="shrink-0 flex items-center gap-4 xl:gap-8 relative pb-4 xl:pb-6 flex-wrap">
         <h1 className="text-[clamp(28px,2.1vw,36px)] font-bold leading-tight">{title}</h1>
         {data.demoData && <span className="text-[17px] font-semibold text-grey whitespace-nowrap">بيانات تجريبية للعرض</span>}
-        {screen!=="pos" && <label className="flex order-3 basis-full min-[1400px]:order-none min-[1400px]:basis-auto min-[1400px]:absolute min-[1400px]:left-1/2 min-[1400px]:-translate-x-1/2 items-center gap-3 rounded-full px-8 h-[58px] min-[1400px]:h-[62px] w-full min-[1400px]:w-[540px] min-[1400px]:max-w-[42vw] bg-panel shadow-[0_2px_10px_rgb(60_30_35/.07)]">
+        {screen!=="pos" && <label className="flex order-3 basis-full min-[1400px]:order-none min-[1400px]:basis-auto min-[1400px]:absolute min-[1400px]:left-1/2 min-[1400px]:-translate-x-1/2 items-center gap-3 rounded-full px-8 h-[58px] min-[1400px]:h-[62px] w-full min-[1400px]:w-[540px] min-[1400px]:max-w-[42vw] bg-panel ds-elev-card">
           <Search size={21} className="text-faint shrink-0" />
           <input value={searchQ} onChange={(e) => setSearchQ(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && goSearch()}
@@ -279,7 +279,7 @@ export default function Shell({ data }: { data: Snapshot }) {
         </main>
       </div>
       {toast && (
-        <div role="status" className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-40 px-7 py-4 rounded-full bg-panel shadow-[0_6px_24px_rgb(60_30_35/.18)] text-[17px] font-bold whitespace-nowrap ${toast.error ? "text-danger" : "text-success"}`}>
+        <div role="status" className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-40 px-7 py-4 rounded-full bg-panel ds-elev-pop text-[17px] font-bold whitespace-nowrap ${toast.error ? "text-danger" : "text-success"}`}>
           {toast.msg}
         </div>
       )}
@@ -409,7 +409,7 @@ function FactoryToday({ data, go }: { data: Snapshot; go: (s: Screen) => void })
                 </div>
                 <button onClick={() => go(a.screen)}
                   className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[18px] shrink-0 ${a.primary
-                    ? "bg-accent text-onaccent shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight"
+                    ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
                     : "bg-panel text-ink hover:text-accent"}`}>{a.action}</button>
               </div>
             ))}
@@ -607,7 +607,7 @@ function CashierToday({ data, day, setDay, go }: {
                 </div>
                 <button onClick={() => go(a.screen)}
                   className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[18px] shrink-0 ${a.primary
-                    ? "bg-accent text-onaccent shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight"
+                    ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
                     : "bg-panel text-ink hover:text-accent"}`}>{a.action}</button>
               </div>
             ))}
@@ -796,7 +796,7 @@ function Today({ data, branchId, setBranchId, day, setDay, go }: {
                 </div>
                 <button onClick={() => go(a.screen)}
                   className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[18px] shrink-0 ${a.primary
-                    ? "bg-accent text-onaccent shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight"
+                    ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
                     : "bg-panel text-ink hover:text-accent"}`}>{a.action}</button>
               </div>
             ))}
@@ -943,7 +943,7 @@ function Owner({ data, go }: { data: Snapshot; go: (s: Screen) => void }) {
             {o.daily.map((v, i) => (
               <span key={i} className="flex-1 rounded-t-[10px]"
                 style={{ height: `${Math.max(6, (v / maxDaily) * 100)}%`,
-                  background: v >= pinkFrom ? "#e8b7c2" : "#7d2c42" }} />
+                  background: v >= pinkFrom ? "var(--c-pink)" : "var(--c-accentlight)" }} />
             ))}
           </div>
           <div className="flex justify-between text-[16px] text-grey mt-4">
@@ -1006,7 +1006,7 @@ function Owner({ data, go }: { data: Snapshot; go: (s: Screen) => void }) {
                 </div>
                 <button onClick={() => go(a.screen)}
                   className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[18px] shrink-0 ${a.primary
-                    ? "bg-accent text-onaccent shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight"
+                    ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
                     : "bg-ink text-porcelain hover:opacity-90"}`}>{a.action}</button>
               </div>
             ))}

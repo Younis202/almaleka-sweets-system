@@ -167,7 +167,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
           className="min-h-[54px] px-6 rounded-[16px] bg-panel font-bold text-[17px] inline-flex items-center gap-2 hover:text-accent"><Check size={19}/> شفتها</button>}
         {m.status!=="DONE" && <button disabled={busy} onClick={()=>run(()=>messageDoneAction(m.id))}
           className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[17px] inline-flex items-center gap-2 ${primary
-            ? "bg-accent text-onaccent shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight"
+            ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
             : "bg-panel hover:text-accent"}`}><CheckCheck size={19}/> خلصت</button>}
       </div>
     </article>);
@@ -251,7 +251,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
                       else { onSwitch("full"); go(d.screen); } }}
                     aria-expanded={d.transferId ? approveId===d.transferId : undefined}
                     className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[18px] shrink-0 ${i===0
-                      ? "bg-accent text-onaccent shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight"
+                      ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
                       : "bg-panel hover:text-accent"}`}>{d.action}</button>
                 </div>
                 {d.transferId && approveId===d.transferId && (
@@ -262,7 +262,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
                       placeholder="الرقم السري" aria-label="الرقم السري لاعتماد التحويل"
                       className="h-[58px] w-[220px] rounded-[16px] bg-panel px-5 text-[20px] font-bold text-center tracking-[.3em] outline-none focus:ring-[3px] focus:ring-accentlight/50 placeholder:tracking-normal placeholder:text-faint"/>
                     <button disabled={busy||approvePin.length<4} onClick={()=>approveTransfer(d.transferId!)}
-                      className="min-h-[58px] px-7 rounded-[16px] bg-accent text-onaccent font-bold text-[18px] shadow-[0_3px_0_rgb(62_18_32)] disabled:opacity-40">أكّد الاعتماد</button>
+                      className="min-h-[58px] px-7 rounded-[16px] bg-accent text-onaccent font-bold text-[18px] ds-press disabled:opacity-40">أكّد الاعتماد</button>
                   </div>)}
               </div>))
             : <p className="text-[19px] text-grey py-4">مفيش حاجة مستنية قرارك.</p>}
@@ -304,7 +304,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
     <article key={m.id}
       className={`max-w-[86%] rounded-[26px] px-8 py-7 shrink-0 ${acked
         ? "bg-brand text-white self-end"
-        : done ? "bg-panel2 self-start opacity-80" : "bg-panel shadow-[0_2px_14px_rgb(60_30_35/.07)] self-start"}`}>
+        : done ? "bg-panel2 self-start opacity-80" : "bg-panel ds-elev-panel self-start"}`}>
       <b className="text-[25px] leading-snug block">{m.title}</b>
       <p className={`text-[19px] mt-3 leading-relaxed ${acked?"text-white/90":"text-grey"}`}>{m.body}</p>
       <div className="flex flex-wrap items-center gap-2.5 mt-5">
@@ -322,11 +322,11 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
       <div className="flex gap-2.5 mt-5">
         {m.status==="OPEN" && <button disabled={busy} onClick={()=>run(()=>messageAckAction(m.id))}
           className="min-h-[50px] px-6 rounded-full bg-panel2 font-bold text-[17px] inline-flex items-center gap-2 hover:text-accent"><Check size={19}/> شفتها</button>}
-        {acked && <span className="min-h-[50px] px-6 rounded-full bg-[#dcead9] text-[#2f5d3a] font-bold text-[17px] inline-flex items-center gap-2"><Check size={19}/> شفتها</span>}
+        {acked && <span className="min-h-[50px] px-6 rounded-full bg-successsoft text-successdeep font-bold text-[17px] inline-flex items-center gap-2"><Check size={19}/> شفتها</span>}
         {m.status!=="DONE" && canDone(m) && <button disabled={busy} onClick={()=>run(()=>messageDoneAction(m.id))}
           className={`min-h-[50px] px-7 rounded-full font-bold text-[17px] inline-flex items-center gap-2 ${acked
             ? "bg-white/85 text-brand hover:bg-white"
-            : "bg-accent text-onaccent shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight"}`}><CheckCheck size={19}/> خلصت</button>}
+            : "bg-accent text-onaccent ds-press hover:bg-accentlight"}`}><CheckCheck size={19}/> خلصت</button>}
         {done && <span className="min-h-[50px] px-6 rounded-full bg-panel font-bold text-[17px] text-success inline-flex items-center gap-2"><CheckCheck size={19}/> اتقفلت</span>}
       </div>
     </article>);};
@@ -342,7 +342,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
             return (
             <button key={c} onClick={()=>setChannel(c)} aria-pressed={active}
               className={`text-start px-6 lg:px-7 py-5 lg:py-6 rounded-[22px] shrink-0 min-w-[210px] lg:min-w-0 ${active
-                ? "bg-brand text-white shadow-[0_3px_0_rgb(62_18_32)]"
+                ? "bg-brand text-white ds-press"
                 : "bg-panel2 hover:text-accent"}`}>
               <span className="block text-[24px] font-bold leading-snug">{label}</span>
               <span className={`block mt-2.5 text-[17px] ${active?"text-white/75":"text-grey"}`}>
@@ -409,7 +409,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
               className="w-full rounded-[18px] bg-panel2 px-5 py-4 text-[18px] font-medium outline-none resize-none focus:ring-[3px] focus:ring-accentlight/50 placeholder:text-faint"/>
           </label>
           <button disabled={busy} onClick={send}
-            className="min-h-[64px] rounded-[18px] bg-accent text-onaccent font-bold text-[19px] shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight inline-flex items-center justify-center gap-2.5">
+            className="min-h-[64px] rounded-[18px] bg-accent text-onaccent font-bold text-[19px] ds-press hover:bg-accentlight inline-flex items-center justify-center gap-2.5">
             <Send size={22}/> ابعت جوه السيستم</button>
         </div>
       </aside>

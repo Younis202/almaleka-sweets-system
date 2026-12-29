@@ -96,7 +96,7 @@ export default function Cakes({ data, branchId, notify }: {
           <div className="flex flex-wrap gap-3 mt-5">
             {FILTERS.map((f) => (
               <button key={f} onClick={() => setFilter(f)}
-                className={`h-[52px] px-6 rounded-full text-[18px] ${filter === f ? "bg-accent text-onaccent font-bold shadow-[0_2px_8px_rgb(62_18_32/.25)]" : "bg-panel2 text-grey font-medium hover:text-ink"}`}>
+                className={`h-[52px] px-6 rounded-full text-[18px] ${filter === f ? "bg-accent text-onaccent font-bold ds-elev-accent" : "bg-panel2 text-grey font-medium hover:text-ink"}`}>
                 {FILTER_LABEL[f]}
                 {!["الكل","DELIVERED","CANCELLED"].includes(f) && scoped.filter((c) => f === "LATE" ? isLate(c) : c.status === f).length > 0 && <span className={filter === f ? "text-onaccent/75" : "text-faint"}> {ar(scoped.filter((c) => f === "LATE" ? isLate(c) : c.status === f).length)}</span>}
               </button>
@@ -113,7 +113,7 @@ export default function Cakes({ data, branchId, notify }: {
             return (
               <div key={o.id} className="shrink-0">
               <div
-                className={`flex items-center gap-5 rounded-[22px] px-7 py-6 ${hero ? "bg-accent text-onaccent shadow-[0_4px_16px_rgb(62_18_32/.28)]" : "bg-panel2"}`}>
+                className={`flex items-center gap-5 rounded-[22px] px-7 py-6 ${hero ? "bg-accent text-onaccent ds-elev-hero" : "bg-panel2"}`}>
                 <div className="flex-1 min-w-0">
                   <div className="text-[23px] font-bold leading-snug">{o.customerName} — {o.description}</div>
                   <div className={`facts compact mt-4 ${hero ? "on-accent" : "in-row"}`} style={{gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))"}}>
@@ -133,7 +133,7 @@ export default function Cakes({ data, branchId, notify }: {
                   <span className="flex flex-col gap-2.5 shrink-0">
                   <button disabled={pending}
                     onClick={() => o.status === "READY" ? run(() => cakeCollectAction(o.id)) : setAdvanceId(o.id)}
-                    className={`h-[60px] px-7 rounded-[18px] text-[19px] font-bold whitespace-nowrap shrink-0 disabled:opacity-45 ${hero ? "bg-panel text-accent shadow-[0_2px_8px_rgb(62_18_32/.25)]" : "bg-panel text-accent hover:bg-pinksoft"}`}>
+                    className={`h-[60px] px-7 rounded-[18px] text-[19px] font-bold whitespace-nowrap shrink-0 disabled:opacity-45 ${hero ? "bg-panel text-accent ds-elev-accent" : "bg-panel text-accent hover:bg-pinksoft"}`}>
                     {st.action}
                   </button>
                   {!isFactory && (
@@ -162,7 +162,7 @@ export default function Cakes({ data, branchId, notify }: {
                     <button disabled={pending || !cancelReason.trim()}
                       onClick={() => run(() => cakeCancelAction(o.id, { refundPiasters: Math.round(parseNum(refund) * 100), reason: cancelReason }),
                         () => { setCancelId(null); setCancelReason(""); })}
-                      className="h-[64px] px-8 rounded-[18px] bg-accent text-onaccent text-[19px] font-bold shadow-[0_3px_0_rgb(62_18_32)] disabled:opacity-45 whitespace-nowrap">
+                      className="h-[64px] px-8 rounded-[18px] bg-accent text-onaccent text-[19px] font-bold ds-press disabled:opacity-45 whitespace-nowrap">
                       أكّد الإلغاء والرد</button>
                   </div>
                 </div>
@@ -205,7 +205,7 @@ export default function Cakes({ data, branchId, notify }: {
           {open.filter((o) => o.status === "NEW" || o.status === "PREP")
             .sort((a, b) => new Date(a.pickupAt).getTime() - new Date(b.pickupAt).getTime())
             .map((o, i) => (
-            <div key={o.id} className={`rounded-[22px] px-7 py-6 shrink-0 ${i === 0 ? "bg-accent text-onaccent shadow-[0_4px_16px_rgb(62_18_32/.28)]" : "bg-panel2"}`}>
+            <div key={o.id} className={`rounded-[22px] px-7 py-6 shrink-0 ${i === 0 ? "bg-accent text-onaccent ds-elev-hero" : "bg-panel2"}`}>
               <div className="text-[22px] font-bold leading-snug">{o.description}</div>
               <div className={`facts compact mt-4 ${i === 0 ? "on-accent" : "in-row"}`} style={{gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))"}}>
                 <div className="fact"><span>الحالة</span><b>{o.status === "NEW" ? "جديد لسه ما بدأش" : "بيتحضّر"}</b></div>
@@ -259,7 +259,7 @@ export default function Cakes({ data, branchId, notify }: {
             </BigField>
           </div>
           <button onClick={submit} disabled={pending || !form.customerName || !form.pickupAt || !form.total}
-            className="h-[68px] rounded-[18px] bg-accent text-onaccent text-[21px] font-bold shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight disabled:opacity-45 disabled:shadow-none shrink-0">
+            className="h-[68px] rounded-[18px] bg-accent text-onaccent text-[21px] font-bold ds-press hover:bg-accentlight disabled:opacity-45 disabled:shadow-none shrink-0">
             {pending ? "بيسجّل…" : "سجّل الطلب"}
           </button>
         </div>

@@ -87,7 +87,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
             const editing = editId === u.id;
             return (
               <div key={u.id}
-                className={`rounded-[22px] px-7 py-6 shrink-0 ${hero ? "bg-accent text-onaccent shadow-[0_4px_16px_rgb(62_18_32/.28)]" : "bg-panel2"}`}>
+                className={`rounded-[22px] px-7 py-6 shrink-0 ${hero ? "bg-accent text-onaccent ds-elev-hero" : "bg-panel2"}`}>
                 <div className="flex items-center gap-5">
                   <div className="flex-1 min-w-0">
                     <div className="text-[23px] font-bold leading-snug">{u.name}</div>
@@ -100,7 +100,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
                   </div>
                   {canManageUser(data.user.role, u.role) ? (
                   <button disabled={pending} onClick={() => { setEditId(editing ? null : u.id); setResetPin(""); }}
-                    className={`h-[56px] px-7 rounded-[16px] text-[18px] font-bold whitespace-nowrap shrink-0 disabled:opacity-45 ${hero ? "bg-panel text-accent shadow-[0_2px_8px_rgb(62_18_32/.25)]" : "bg-panel text-accent hover:bg-pinksoft"}`}>
+                    className={`h-[56px] px-7 rounded-[16px] text-[18px] font-bold whitespace-nowrap shrink-0 disabled:opacity-45 ${hero ? "bg-panel text-accent ds-elev-accent" : "bg-panel text-accent hover:bg-pinksoft"}`}>
                     {editing ? "اقفل" : "عدّل"}
                   </button>
                   ) : (
@@ -228,7 +228,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
         </div>
         <div className="shrink-0 px-8 py-6">
           <button onClick={savePrices} disabled={pending || !pricesDirty}
-            className="w-full h-[68px] rounded-[18px] bg-accent text-onaccent text-[21px] font-bold shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight disabled:opacity-45 disabled:shadow-none">
+            className="w-full h-[68px] rounded-[18px] bg-accent text-onaccent text-[21px] font-bold ds-press hover:bg-accentlight disabled:opacity-45 disabled:shadow-none">
             {pending ? "بيحفظ…" : "احفظ الأسعار والأهداف"}
           </button>
         </div>

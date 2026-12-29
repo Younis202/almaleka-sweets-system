@@ -1104,11 +1104,11 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
   return <div className="relative">
     <button ref={triggerRef} onClick={toggle} aria-label={L("اتكلم", "Speak")} title={L("اتكلم", "Speak")}
       aria-expanded={open} aria-haspopup="dialog"
-      className="flex items-center gap-3 h-[54px] ps-2 pe-6 rounded-full text-[19px] font-bold bg-white text-brand shadow-[0_3px_14px_rgb(60_30_35/.22)] ring-1 ring-black/5 hover:bg-pinksoft focus-visible:outline-4 focus-visible:outline-offset-2">
+      className="flex items-center gap-3 h-[54px] ps-2 pe-6 rounded-full text-[19px] font-bold bg-white text-brand ds-elev-pop ring-1 ring-black/5 hover:bg-pinksoft focus-visible:outline-4 focus-visible:outline-offset-2">
       <span className="w-[42px] h-[42px] rounded-full bg-accent text-onaccent grid place-items-center shrink-0"><Mic size={21} /></span> {L("اتكلم", "Speak")}
     </button>
     {open && <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={L("الصوت", "Voice")}
-      className="fixed inset-x-3 top-[150px] sm:top-[96px] lg:inset-x-auto lg:left-1/2 lg:-translate-x-1/2 lg:top-[92px] z-40 w-auto lg:w-[1160px] max-w-none lg:max-w-[calc(100vw-48px)] max-h-[calc(100dvh-170px)] sm:max-h-[calc(100dvh-120px)] lg:max-h-[calc(100vh-120px)] overflow-y-auto scroll-thin bg-porcelain text-ink rounded-[32px] shadow-[0_24px_64px_rgb(60_30_40/.28)] p-4 sm:p-6">
+      className="fixed inset-x-3 top-[150px] sm:top-[96px] lg:inset-x-auto lg:left-1/2 lg:-translate-x-1/2 lg:top-[92px] z-40 w-auto lg:w-[1160px] max-w-none lg:max-w-[calc(100vw-48px)] max-h-[calc(100dvh-170px)] sm:max-h-[calc(100dvh-120px)] lg:max-h-[calc(100vh-120px)] overflow-y-auto scroll-thin bg-porcelain text-ink rounded-[32px] ds-elev-modal p-4 sm:p-6">
       <div className="flex flex-wrap items-center px-3 pb-5 gap-x-4 gap-y-3">
         <span className="text-[24px] font-bold whitespace-nowrap">{L("الصوت", "Voice")}</span>
         <div className="ms-auto flex items-center gap-2" role="group" aria-label={L("لغة الكلام", "Speech language")}>
@@ -1130,7 +1130,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
           <button onClick={listening ? () => recRef.current?.stop() : listen} disabled={!supported}
             aria-label={listening ? L("وقف السمع", "Stop listening") : L("اضغط واتكلم", "Tap and speak")}
             aria-pressed={listening}
-            className={`mt-5 w-[92px] h-[92px] rounded-full shadow-[0_4px_0_rgb(62_18_32)] grid place-items-center text-onaccent disabled:opacity-40 bg-accent focus-visible:outline-4 focus-visible:outline-offset-4 ${listening ? "ring-8 ring-pinksoft animate-pulse" : ""}`}>
+            className={`mt-5 w-[92px] h-[92px] rounded-full ds-press-lg grid place-items-center text-onaccent disabled:opacity-40 bg-accent focus-visible:outline-4 focus-visible:outline-offset-4 ${listening ? "ring-8 ring-pinksoft animate-pulse" : ""}`}>
             {/* وهو بيسمع الأيقونة ميكروفون مفتوح نابض — علامة الكتم بتقول للعامل «مقفول» وهو شغال */}
             <Mic size={56} /></button>
           {micError && <p role="alert" className="mt-6 text-[18px] font-semibold text-danger">{micError}</p>}
@@ -1147,21 +1147,21 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
                 onKeyDown={(e) => e.key === "Enter" && handle(text)}
                 placeholder={L("أو اكتب الأمر…", "Or type the command…")} aria-label={L("اكتب الأمر", "Type the command")}
                 className="flex-1 min-w-0 h-[64px] px-6 rounded-[18px] bg-panel2 outline-none text-[19px] font-medium placeholder:text-faint focus-visible:ring-4" />
-              <button onClick={() => handle(text)} className="min-h-[64px] px-7 rounded-[18px] bg-accent text-onaccent text-[18px] font-bold shrink-0 shadow-[0_3px_0_rgb(62_18_32)]">{L("نفذ", "Go")}</button>
+              <button onClick={() => handle(text)} className="min-h-[64px] px-7 rounded-[18px] bg-accent text-onaccent text-[18px] font-bold shrink-0 ds-press">{L("نفذ", "Go")}</button>
             </div>
             
           </div>
         </section>
 
         {/* التأكيد الغامق يظهر وقت التنفيذ بس — غير كده أمثلة شغل */}
-        {(choices.length > 0 || actionable) ? <section className="bg-[#24181d] text-[#fff7f3] rounded-[28px] px-8 py-8 flex flex-col">
+        {(choices.length > 0 || actionable) ? <section className="bg-night text-nighttext rounded-[28px] px-8 py-8 flex flex-col">
           <span className="self-start px-5 py-2 rounded-full bg-white/12 text-[17px] font-semibold">{L("تأكيد قبل التنفيذ", "Confirm before it runs")}</span>
           {choices.length ? <>
             <p className="mt-8 text-[30px] font-bold leading-snug">{answer || L("قصدك أنهي واحد؟", "Which one?")}</p>
             <div className="flex flex-col gap-3 mt-6">
               {choices.map((c) => (
                 <button key={c.label} onClick={c.run}
-                  className="text-start min-h-[72px] rounded-[18px] bg-[#f3eae4] text-ink px-6 py-4 hover:bg-white focus-visible:outline-4">
+                  className="text-start min-h-[72px] rounded-[18px] bg-panel2 text-ink px-6 py-4 hover:bg-white focus-visible:outline-4">
                   <span className="block text-[21px] font-bold leading-snug">{c.label}</span>
                   {c.sub && <span className="block mt-1 text-[16px] text-grey">{c.sub}</span>}
                 </button>))}
@@ -1170,7 +1170,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
             </div>
           </> : actionable && intent ? <>
             <p aria-live="polite" className="mt-8 text-[36px] font-bold leading-snug">{resolved?.detail ?? intent.readback}</p>
-            <p className="text-[20px] text-[#c9afa6] mt-3">
+            <p className="text-[20px] text-nightgrey mt-3">
               {needsPin ? L("أكد برقمك السري؟ الرقم لمرة واحدة وللعملية دي بس.", "Confirm with your PIN — one time, this action only.")
                 : L("أكد على الشاشة قبل ما يتنفذ.", "Confirm on screen before it runs.")}</p>
             {intent.kind === "production" && resolved?.recipeId && (() => {
@@ -1180,23 +1180,23 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
                 <label className="text-[18px] font-semibold">{L(`الناتج الفعلي اللي طلع فعلًا (المتوقع ${qtyLabel(expected, r?.sellBy ?? "WEIGHT")}) — عدّله لو مختلف`, "Actual output — edit if it differs")}
                   <input value={actualText} onChange={(e) => setActualText(e.target.value)} inputMode="decimal"
                     placeholder={String(expected / 1000)} aria-label={L("الناتج الفعلي", "Actual output")}
-                    className="mt-2 h-[64px] w-full px-6 rounded-[18px] bg-[#f3eae4] text-ink outline-none text-[24px] font-bold placeholder:text-faint focus-visible:ring-4" /></label>
+                    className="mt-2 h-[64px] w-full px-6 rounded-[18px] bg-panel2 text-ink outline-none text-[24px] font-bold placeholder:text-faint focus-visible:ring-4" /></label>
                 <input value={wasteReason} onChange={(e) => setWasteReason(e.target.value)}
                   placeholder={L("سبب الهالك لو الناتج أقل…", "Waste reason if output is lower…")} aria-label={L("سبب الهالك", "Waste reason")}
-                  className="h-[64px] w-full px-6 rounded-[18px] bg-[#f3eae4] text-ink outline-none text-[19px] placeholder:text-faint focus-visible:ring-4" />
+                  className="h-[64px] w-full px-6 rounded-[18px] bg-panel2 text-ink outline-none text-[19px] placeholder:text-faint focus-visible:ring-4" />
               </div>; })()}
             {needsPin &&
               <input ref={pinRef} value={pin} autoComplete="off" maxLength={8}
                 onChange={(e) => setPin(e.target.value.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/\D/g, ""))}
                 onKeyDown={(e) => e.key === "Enter" && pin.length >= 4 && void confirm()}
                 inputMode="numeric" type="password" placeholder="••••" aria-label={L("الرقم السري", "PIN")}
-                className="mt-7 h-[76px] w-full px-6 rounded-[18px] bg-[#f3eae4] text-ink outline-none text-[26px] font-bold text-center tracking-[.4em] placeholder:text-faint focus-visible:ring-4" />}
+                className="mt-7 h-[76px] w-full px-6 rounded-[18px] bg-panel2 text-ink outline-none text-[26px] font-bold text-center tracking-[.4em] placeholder:text-faint focus-visible:ring-4" />}
             <div className="flex gap-3 mt-6">
               <button onClick={() => void confirm()} disabled={busy || (needsPin && pin.length < 4)}
                 className="flex-1 min-h-[72px] rounded-[18px] bg-white text-brand font-bold text-[21px] inline-flex items-center justify-center gap-2.5 disabled:opacity-40 focus-visible:outline-4">
                 <Check size={24} /> {busy ? L("بيتنفذ…", "Working…") : L("أكّد", "Confirm")}</button>
               <button onClick={() => handle(L("إلغاء", "cancel"))} disabled={busy}
-                className="flex-1 min-h-[72px] rounded-[18px] bg-[#f3eae4] text-ink font-bold text-[21px] disabled:opacity-40">{L("إلغاء", "Cancel")}</button>
+                className="flex-1 min-h-[72px] rounded-[18px] bg-panel2 text-ink font-bold text-[21px] disabled:opacity-40">{L("إلغاء", "Cancel")}</button>
             </div>
           </> : null}
         </section> : <section className="bg-panel rounded-[28px] px-8 py-7 flex flex-col">

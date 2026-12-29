@@ -20,7 +20,8 @@
     "db:bootstrap": "prisma generate && prisma generate --config prisma.config.postgres.ts && tsx scripts/bootstrap-owner.ts",
     "db:schema-twin": "node scripts/check-schema-twin.mjs",
     "db:generate": "prisma generate && prisma generate --config prisma.config.postgres.ts",
-    "db:verify-seed": "node scripts/verify-seed.mjs"
+    "db:verify-seed": "node scripts/verify-seed.mjs",
+    "design:check": "node scripts/check-design-system.mjs"
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans": "^5.3.1",

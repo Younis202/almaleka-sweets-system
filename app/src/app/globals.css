@@ -7,7 +7,7 @@
  --c-accent:#641F31;--c-accentlight:#7d2c42;--c-brand:#641F31;--c-pink:#96566a;--c-pinksoft:#f3e2e7;
  --c-gold:#a07d4f;--c-danger:#b23a2e;--c-warn:#855712;--c-info:#46657f;--c-success:#2f7a4d;
  --c-night:#24181d;--c-nightline:#453239;--c-nighttext:#fff7f3;--c-nightgrey:#c9afa6;
- --c-rail:#F7F2ED;--c-chart:#641F31;--c-onaccent:#ffffff;
+ --c-rail:#F7F2ED;--c-chart:#641F31;--c-onaccent:#ffffff;--c-successsoft:#dce8d8;--c-successdeep:#2f5d3a;--c-warnsoft:#f3e3c2;--c-warndeep:#5c4310;
 }
 [data-theme="dark"]{
  --c-porcelain:#24181d;--c-slab:#2e2126;--c-panel:#2e2126;--c-panel2:#3a2b31;
@@ -15,7 +15,7 @@
  --c-accent:#8a2f47;--c-accentlight:#a34a62;--c-brand:#641f31;--c-pink:#e8b7c2;--c-pinksoft:#3d262e;
  --c-gold:#b39468;--c-danger:#e0685a;--c-warn:#d9a44a;--c-info:#8fb0cc;--c-success:#4cc07a;
  --c-night:#141619;--c-nightline:#2c2f33;--c-nighttext:#f2f3f4;--c-nightgrey:#9aa1a8;
- --c-rail:#24181d;--c-chart:#e8b7c2;--c-onaccent:#ffffff;
+ --c-rail:#24181d;--c-chart:#e8b7c2;--c-onaccent:#ffffff;--c-successsoft:#2c4234;--c-successdeep:#a8d8b8;--c-warnsoft:#4a3a1c;--c-warndeep:#ecd3a0;
 }
 @theme inline{
  --color-porcelain:var(--c-porcelain);--color-slab:var(--c-slab);--color-panel:var(--c-panel);
@@ -25,7 +25,7 @@
  --color-gold:var(--c-gold);--color-danger:var(--c-danger);--color-warn:var(--c-warn);--color-info:var(--c-info);
  --color-success:var(--c-success);--color-night:var(--c-night);--color-nightline:var(--c-nightline);
  --color-nighttext:var(--c-nighttext);--color-nightgrey:var(--c-nightgrey);--color-rail:var(--c-rail);
- --color-onaccent:var(--c-onaccent);
+ --color-onaccent:var(--c-onaccent);--color-successsoft:var(--c-successsoft);--color-successdeep:var(--c-successdeep);--color-warnsoft:var(--c-warnsoft);--color-warndeep:var(--c-warndeep);
  --font-sans:"IBM Plex Sans Arabic",system-ui,sans-serif;
 }
 html,body{height:100%}
@@ -151,3 +151,42 @@ summary{list-style:none}summary::-webkit-details-marker{display:none}
 .facts.compact .fact{padding:9px 13px;border-radius:14px}
 .facts.compact .fact span{font-size:16px;margin-bottom:4px}
 .facts.compact .fact b{font-size:19px}
+
+/* ===== مرجعية الملكة التصميمية — كل عنصر HTML له هوية واحدة =====
+   التخصيص بالمكان والحالة فوق المرجع، ممنوع قيم مرمية: راديوس/ظل/لون/خط
+   من التوكنز دي بس، وفحص design:check بيقفل الباب على العك. */
+:root{
+ --r-tile:14px;--r-control:16px;--r-row:18px;--r-nav:20px;--r-card:22px;--r-hero:26px;--r-dialog:28px;--r-panel:32px;--r-pill:999px;
+ --shadow-press:0 3px 0 rgb(62 18 32);--shadow-press-lg:0 4px 0 rgb(62 18 32);
+ --shadow-press-soft:0 3px 0 rgb(62 18 32/.22);--shadow-press-dark:0 3px 0 rgb(0 0 0/.35);
+ --shadow-panel:0 2px 14px rgb(60 30 35/.07);--shadow-card:0 2px 10px rgb(60 30 35/.09);
+ --shadow-accent:0 2px 8px rgb(62 18 32/.25);--shadow-hero:0 5px 20px rgb(62 18 32/.29);
+ --shadow-pop:0 6px 24px rgb(60 30 35/.18);--shadow-modal:0 22px 58px rgb(40 15 25/.32);
+ --c-strip-1:#c98a4b;--c-strip-2:#e3c07a;--c-strip-3:#b5763f;--c-strip-4:#8a9a5b;--c-strip-5:#dd9a52;
+ --c-strip-6:#9a6a55;--c-strip-7:#641f31;--c-strip-8:#d9b98c;--c-strip-9:#6b4a3f;
+}
+.ds-press{box-shadow:var(--shadow-press)}.ds-press-lg{box-shadow:var(--shadow-press-lg)}
+.ds-press-soft{box-shadow:var(--shadow-press-soft)}.ds-press-dark{box-shadow:var(--shadow-press-dark)}
+.ds-elev-panel{box-shadow:var(--shadow-panel)}.ds-elev-card{box-shadow:var(--shadow-card)}
+.ds-elev-accent{box-shadow:var(--shadow-accent)}.ds-elev-hero{box-shadow:var(--shadow-hero)}
+.ds-elev-pop{box-shadow:var(--shadow-pop)}.ds-elev-modal{box-shadow:var(--shadow-modal)}
+/* عناصر النص والبنية */
+h1,h2,h3,h4{font-weight:700;line-height:1.35;color:inherit}
+p{line-height:1.7} b,strong{font-weight:700} small{font-size:16px;color:var(--c-grey)}
+a{color:var(--c-accent);font-weight:700;text-decoration:none} a:hover{text-decoration:underline}
+ul,ol{list-style:none;margin:0;padding:0} li{min-width:0}
+dl,dt,dd{margin:0} dt{color:var(--c-grey);font-weight:600} dd{font-weight:700}
+hr{border:0;height:1px;background:var(--c-hairline)}
+img,svg{display:block;max-width:100%} i{font-style:normal}
+/* عناصر الإدخال: حقل دافي بلا حدود قلم، تركيز مارون واحد */
+label{color:inherit} fieldset{border:0;margin:0;padding:0} legend{font-weight:700}
+input,select,textarea{background:var(--c-panel2);color:var(--c-ink);border-radius:var(--r-control)}
+textarea{line-height:1.65;resize:vertical} select{cursor:pointer}
+input[type="checkbox"],input[type="radio"]{accent-color:var(--c-accent);width:24px;height:24px;min-height:24px}
+progress{appearance:none;height:14px;border-radius:var(--r-pill);overflow:hidden;background:var(--c-panel2)}
+progress::-webkit-progress-bar{background:var(--c-panel2)} progress::-webkit-progress-value{background:var(--c-accent);border-radius:var(--r-pill)}
+/* جداول وقوائم قابلة للطي */
+table{border-collapse:separate;border-spacing:0;width:100%}
+th{font-weight:600;color:var(--c-grey);text-align:start} td{vertical-align:middle}
+details>summary{cursor:pointer;font-weight:700;color:var(--c-accent)}
+details>summary:focus-visible{outline:3px solid var(--c-accentlight);outline-offset:2px}

@@ -95,7 +95,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
           <div className="flex flex-wrap items-center gap-3 mt-5">
             {(isCashier ? [["products", "منتجات فرعك"]] as const : [["products", "منتجات"], ["ingredients", "خامات المصنع"]] as const).map(([k, label]) => (
               <button key={k} onClick={() => setKind(k)}
-                className={`h-[52px] px-6 rounded-full text-[18px] ${kind === k ? "bg-accent text-onaccent font-bold shadow-[0_2px_8px_rgb(62_18_32/.25)]" : "bg-panel2 text-grey font-medium hover:text-ink"}`}>
+                className={`h-[52px] px-6 rounded-full text-[18px] ${kind === k ? "bg-accent text-onaccent font-bold ds-elev-accent" : "bg-panel2 text-grey font-medium hover:text-ink"}`}>
                 {label}
               </button>
             ))}
@@ -120,7 +120,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
               : exp.level === "warning" ? "قربت تنتهي" : low ? "تحت الحد الأدنى" : "سليم";
             return (
               <div key={i.id}
-                className={`flex items-center gap-5 rounded-[22px] px-7 py-6 shrink-0 ${hero ? "bg-accent text-onaccent shadow-[0_4px_16px_rgb(62_18_32/.28)]" : "bg-panel2"}`}>
+                className={`flex items-center gap-5 rounded-[22px] px-7 py-6 shrink-0 ${hero ? "bg-accent text-onaccent ds-elev-hero" : "bg-panel2"}`}>
                 <div className="flex-1 min-w-0">
                   <div className="text-[23px] font-bold leading-snug">{i.itemName}{i.isIngredient ? " (خامة)" : ""}</div>
                   <div className={`facts compact mt-4 ${hero ? "on-accent" : "in-row"}`} style={{gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))"}}>
@@ -203,7 +203,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
               }),
               () => { setBuyQty(""); setUnitCost(""); },
             )}
-            className="h-[68px] rounded-[18px] bg-accent text-onaccent text-[21px] font-bold shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight disabled:opacity-45 disabled:shadow-none shrink-0">
+            className="h-[68px] rounded-[18px] bg-accent text-onaccent text-[21px] font-bold ds-press hover:bg-accentlight disabled:opacity-45 disabled:shadow-none shrink-0">
             {pending ? "بيسجّل…" : "سجّل الشراء"}
           </button>
           </>)}

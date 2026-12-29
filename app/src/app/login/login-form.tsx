@@ -34,7 +34,7 @@ export default function LoginForm({ demo, needsBootstrap }: { demo: boolean; nee
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
-  const keyCls = "h-[clamp(54px,7.5vh,72px)] bg-panel rounded-[18px] text-[30px] font-bold shadow-[0_2px_10px_rgb(60_30_35/.07)] hover:bg-pinksoft disabled:opacity-40";
+  const keyCls = "h-[clamp(54px,7.5vh,72px)] bg-panel rounded-[18px] text-[30px] font-bold ds-elev-card hover:bg-pinksoft disabled:opacity-40";
   const demoRoles = [
     { label: "المالك", code: "owner", pin: "123456" },
     { label: "المدير", code: "admin", pin: "222222" },
@@ -63,7 +63,7 @@ export default function LoginForm({ demo, needsBootstrap }: { demo: boolean; nee
           {demoRoles.map((r) => (
             <button key={r.code} onClick={() => { setCode(r.code); setPin(r.pin); setError(""); }}
               aria-pressed={code === r.code}
-              className={`min-h-[52px] px-2 rounded-full text-[18px] whitespace-nowrap font-bold shadow-[0_2px_10px_rgb(60_30_35/.08)] ${code === r.code ? "bg-accent text-onaccent" : "bg-panel text-ink hover:bg-pinksoft"}`}>{r.label}</button>
+              className={`min-h-[52px] px-2 rounded-full text-[18px] whitespace-nowrap font-bold ds-elev-card ${code === r.code ? "bg-accent text-onaccent" : "bg-panel text-ink hover:bg-pinksoft"}`}>{r.label}</button>
           ))}
         </div>}
         <label className="block mt-7">
@@ -71,7 +71,7 @@ export default function LoginForm({ demo, needsBootstrap }: { demo: boolean; nee
           <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="username"
             placeholder="مثال: matafi1" dir="ltr" aria-label="كود الموظف"
             onKeyDown={(e) => e.key === "Enter" && submit()}
-            className="w-full h-[62px] px-7 rounded-[18px] bg-panel shadow-[0_2px_10px_rgb(60_30_35/.07)] outline-none text-[24px] font-semibold placeholder:text-faint focus:ring-[3px] focus:ring-accentlight/50" />
+            className="w-full h-[62px] px-7 rounded-[18px] bg-panel ds-elev-card outline-none text-[24px] font-semibold placeholder:text-faint focus:ring-[3px] focus:ring-accentlight/50" />
         </label>
         <div className="mt-6">
           <span className="block text-[19px] font-semibold text-grey">الرقم السري</span>
@@ -88,10 +88,10 @@ export default function LoginForm({ demo, needsBootstrap }: { demo: boolean; nee
             <button key={d} onClick={() => press(d)} disabled={pending} className={keyCls}>{ar(d)}</button>
           ))}
           <button onClick={() => setPin((p) => p.slice(0, -1))} disabled={pending}
-            className="h-[clamp(54px,7.5vh,72px)] bg-panel rounded-[18px] text-[26px] font-bold shadow-[0_2px_10px_rgb(60_30_35/.07)] hover:bg-pinksoft disabled:opacity-40">مسح</button>
+            className="h-[clamp(54px,7.5vh,72px)] bg-panel rounded-[18px] text-[26px] font-bold ds-elev-card hover:bg-pinksoft disabled:opacity-40">مسح</button>
           <button onClick={() => press("0")} disabled={pending} className={keyCls}>{ar(0)}</button>
           <button onClick={submit} disabled={pending || !code.trim() || pin.length < 4}
-            className="h-[clamp(54px,7.5vh,72px)] bg-accent text-onaccent rounded-[18px] shadow-[0_3px_0_rgb(62_18_32)] text-[28px] font-bold hover:bg-accentlight disabled:opacity-40">دخول</button>
+            className="h-[clamp(54px,7.5vh,72px)] bg-accent text-onaccent rounded-[18px] ds-press text-[28px] font-bold hover:bg-accentlight disabled:opacity-40">دخول</button>
         </div>
         {needsBootstrap && <p role="status" className="mt-8 rounded-[18px] bg-panel2 px-6 py-5 text-[18px] leading-relaxed">
           لسه مفيش مستخدمين — أول مالك بيتعمل مرة واحدة من الخادم بأمر الإعداد، وبعدها الدخول من هنا.</p>}

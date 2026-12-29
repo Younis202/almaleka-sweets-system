@@ -95,10 +95,10 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
                 className="min-h-[52px] px-5 rounded-full bg-pinksoft text-accent font-bold text-[17px] hover:bg-accent hover:text-onaccent whitespace-nowrap">
                 المقترح لبكرة: {ar(f.suggestedBatches)} تشغيلة</button>) : null; })()}
             <button aria-label="قلل التشغيلات" onClick={() => { setBatches((b) => Math.max(1, b - 1)); setActual(null); }}
-              className="w-[52px] h-[52px] rounded-full bg-accent text-onaccent grid place-items-center shadow-[0_3px_0_rgb(62_18_32)]"><Minus size={22} /></button>
+              className="w-[52px] h-[52px] rounded-full bg-accent text-onaccent grid place-items-center ds-press"><Minus size={22} /></button>
             <b className="text-[30px] w-12 text-center leading-none">{ar(batches)}</b>
             <button aria-label="زوّد التشغيلات" onClick={() => { setBatches((b) => Math.min(24, b + 1)); setActual(null); }}
-              className="w-[52px] h-[52px] rounded-full bg-accent text-onaccent grid place-items-center shadow-[0_3px_0_rgb(62_18_32)]"><Plus size={22} /></button>
+              className="w-[52px] h-[52px] rounded-full bg-accent text-onaccent grid place-items-center ds-press"><Plus size={22} /></button>
           </span>
         </div>
 
@@ -176,7 +176,7 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
               className={`w-full h-[60px] bg-panel2 rounded-[16px] px-5 text-[18px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/50 placeholder:text-faint ${wasteNeedsReason ? "ring-[3px] ring-danger/60" : ""}`} />
           </label>
           <button onClick={() => setPinOpen(true)} disabled={pending || actualQtyMilli <= 0 || shortage.length > 0 || wasteNeedsReason}
-            className="h-[60px] px-9 w-full sm:w-auto shrink-0 bg-accent text-onaccent text-[19px] font-bold rounded-[16px] shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight active:translate-y-px disabled:opacity-45 disabled:shadow-none whitespace-nowrap">
+            className="h-[60px] px-9 w-full sm:w-auto shrink-0 bg-accent text-onaccent text-[19px] font-bold rounded-[16px] ds-press hover:bg-accentlight active:translate-y-px disabled:opacity-45 disabled:shadow-none whitespace-nowrap">
             {pending ? "بيسجّل…" : shortage.length ? "خامة ناقصة" : wasteNeedsReason ? "اكتب سبب الهالك" : "تسجيل التشغيلة"}
           </button>
         </div>
@@ -199,7 +199,7 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
               const sel = x.id === r.id;
               return (
                 <button key={x.id} onClick={() => { setSelId(x.id); setActual(null); setWasteReason(""); }}
-                  className={`w-full text-start flex items-center justify-between gap-5 rounded-[22px] px-7 py-5 ${sel ? "bg-accent text-onaccent shadow-[0_3px_0_rgb(62_18_32)]" : "bg-panel2 hover:bg-pinksoft"}`}>
+                  className={`w-full text-start flex items-center justify-between gap-5 rounded-[22px] px-7 py-5 ${sel ? "bg-accent text-onaccent ds-press" : "bg-panel2 hover:bg-pinksoft"}`}>
                   <span className="min-w-0">
                     <span className="block text-[22px] font-bold leading-snug">{x.productName}</span>
                     <span className={`block mt-2 text-[16px] leading-relaxed ${sel ? "text-white/75" : "text-grey"}`}>

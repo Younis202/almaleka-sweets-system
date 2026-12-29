@@ -65,7 +65,7 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
               : s.countedCashPiasters ?? s.expectedCashPiasters ?? s.openingCashPiasters + s.cashSalesPiasters;
             return (
               <div key={s.id}
-                className={`flex items-center gap-5 rounded-[22px] px-7 py-6 shrink-0 flex-wrap ${hero ? "bg-accent text-onaccent shadow-[0_4px_16px_rgb(62_18_32/.28)]" : "bg-panel2"}`}>
+                className={`flex items-center gap-5 rounded-[22px] px-7 py-6 shrink-0 flex-wrap ${hero ? "bg-accent text-onaccent ds-elev-hero" : "bg-panel2"}`}>
                 <div className="flex-1 min-w-0">
                   <div className="text-[23px] font-bold leading-snug">{s.branchName} — {s.userName}</div>
                   <div className={`facts compact mt-4 ${hero ? "on-accent" : "in-row"}`} style={{gridTemplateColumns:"repeat(auto-fit,minmax(135px,1fr))"}}>
@@ -83,7 +83,7 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
                   <div className={`text-[26px] sm:text-[30px] font-bold text-end leading-snug ${hero ? "" : "text-accent"}`}>{edge === null ? "لسه ما اتعدّش" : `${egp(edge)} ج`}</div>
                   {isOpenShift && canClose(s) && (
                     <button onClick={() => { setClosingId(s.id); setCounted(""); }}
-                      className={`min-h-[52px] px-6 py-2 rounded-[16px] text-[18px] font-bold text-center leading-snug ${hero ? "bg-panel text-accent shadow-[0_2px_8px_rgb(62_18_32/.25)]" : closing?.id === s.id ? "bg-pinksoft text-accent" : "bg-panel text-accent hover:bg-pinksoft"}`}>
+                      className={`min-h-[52px] px-6 py-2 rounded-[16px] text-[18px] font-bold text-center leading-snug ${hero ? "bg-panel text-accent ds-elev-accent" : closing?.id === s.id ? "bg-pinksoft text-accent" : "bg-panel text-accent hover:bg-pinksoft"}`}>
                       {closing?.id === s.id ? "دي اللي هتتقفل" : "اقفل دي"}
                     </button>
                   )}
@@ -147,7 +147,7 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
               () => shiftCloseAction({ shiftId: closing.id, countedCashPiasters: Math.round(parseNum(counted) * 100) }),
               () => { setClosingId(null); setCounted(""); },
             )}
-            className="h-[68px] rounded-[18px] bg-accent text-onaccent text-[21px] font-bold shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight disabled:opacity-45 disabled:shadow-none shrink-0">
+            className="h-[68px] rounded-[18px] bg-accent text-onaccent text-[21px] font-bold ds-press hover:bg-accentlight disabled:opacity-45 disabled:shadow-none shrink-0">
             {pending ? "بيقفل…" : "اقفل الوردية"}
           </button>
 

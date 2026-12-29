@@ -31,7 +31,7 @@ export default function ChangePinPage() {
     ["next", "الرقم الجديد (٤–٨ أرقام)"],
     ["confirm", "تأكيد الرقم الجديد"],
   ];
-  const keyCls = "h-[84px] bg-panel rounded-[22px] text-[32px] font-bold shadow-[0_2px_10px_rgb(60_30_35/.07)] hover:bg-pinksoft disabled:opacity-40";
+  const keyCls = "h-[84px] bg-panel rounded-[22px] text-[32px] font-bold ds-elev-card hover:bg-pinksoft disabled:opacity-40";
   return (
     <div className="relative h-screen overflow-hidden grid grid-cols-1 lg:grid-cols-2 bg-porcelain overflow-y-auto lg:overflow-hidden text-ink">
       <LanguageToggle className="absolute bottom-6 end-6 z-20" />
@@ -53,7 +53,7 @@ export default function ChangePinPage() {
               <input type="password" inputMode="numeric" value={values[f]}
                 onChange={(e) => set(f, e.target.value)} onFocus={() => setActive(f)}
                 aria-label={label} placeholder="••••"
-                className={`w-full h-[72px] px-7 rounded-[20px] bg-panel shadow-[0_2px_10px_rgb(60_30_35/.07)] outline-none text-[26px] font-bold tracking-[.35em] placeholder:text-faint ${active === f ? "ring-[3px] ring-accentlight/60" : ""}`} />
+                className={`w-full h-[72px] px-7 rounded-[20px] bg-panel ds-elev-card outline-none text-[26px] font-bold tracking-[.35em] placeholder:text-faint ${active === f ? "ring-[3px] ring-accentlight/60" : ""}`} />
             </label>
           ))}
         </div>
@@ -64,10 +64,10 @@ export default function ChangePinPage() {
             <button key={d} onClick={() => press(d)} disabled={pending} className={keyCls}>{ar(d)}</button>
           ))}
           <button onClick={() => set(active, values[active].slice(0, -1))} disabled={pending}
-            className="h-[84px] bg-panel rounded-[22px] text-[26px] font-bold shadow-[0_2px_10px_rgb(60_30_35/.07)] hover:bg-pinksoft disabled:opacity-40">مسح</button>
+            className="h-[84px] bg-panel rounded-[22px] text-[26px] font-bold ds-elev-card hover:bg-pinksoft disabled:opacity-40">مسح</button>
           <button onClick={() => press("0")} disabled={pending} className={keyCls}>{ar(0)}</button>
           <button onClick={submit} disabled={pending || !current || !next || !confirm}
-            className="h-[84px] bg-accent text-onaccent rounded-[22px] shadow-[0_3px_0_rgb(62_18_32)] text-[26px] font-bold hover:bg-accentlight disabled:opacity-40">
+            className="h-[84px] bg-accent text-onaccent rounded-[22px] ds-press text-[26px] font-bold hover:bg-accentlight disabled:opacity-40">
             {pending ? "بيحفظ…" : "حفظ"}</button>
         </div>
       </section>

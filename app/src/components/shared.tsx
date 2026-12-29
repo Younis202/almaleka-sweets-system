@@ -4,6 +4,17 @@
  *  shadow, status as dot + tinted text (never capsules), thin bars. */
 import type { LucideIcon } from "lucide-react";
 
+/** شرايط ألوان بلاطات المنتجات — توكنز، مش ألوان مرمية في الكاشير */
+export const PRODUCT_STRIP = Array.from({length:9},(_,i)=>`var(--c-strip-${i+1})`);
+/** مرجع المكونات: أي زرار/حقل/كارت جديد يبدأ من هنا ويتخصص فوقه */
+export const ds = {
+  btnPrimary:"bg-accent text-onaccent font-bold rounded-[16px] ds-press hover:bg-accentlight disabled:opacity-45 disabled:shadow-none whitespace-nowrap",
+  btnAction:"rounded-[16px] bg-pinksoft font-bold text-accent hover:bg-accent hover:text-onaccent disabled:opacity-45 whitespace-nowrap",
+  btnGhost:"rounded-[16px] bg-panel2 font-bold text-ink hover:bg-pinksoft disabled:opacity-45 whitespace-nowrap",
+  btnPill:"rounded-full font-bold whitespace-nowrap",
+  input:"w-full bg-panel rounded-[16px] px-5 font-medium outline-none focus:ring-[3px] focus:ring-accentlight/50 placeholder:text-faint",
+  card:"bg-panel2 rounded-[22px]", row:"bg-panel2 rounded-[18px]", hero:"bg-accent text-onaccent rounded-[22px] ds-elev-hero",
+} as const;
 export type Tone = "success" | "danger" | "warning" | "info" | "neutral";
 export const toneText: Record<Tone, string> = {
   success: "text-success", danger: "text-danger", warning: "text-warn",
@@ -15,7 +26,7 @@ export const toneBg: Record<Tone, string> = {
 };
 
 export function Slab({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return <section className={`bg-slab rounded-[32px] shadow-[0_2px_14px_rgb(60_30_35/.06)] min-h-0 flex flex-col ${className}`}>{children}</section>;
+  return <section className={`bg-slab rounded-[32px] ds-elev-panel min-h-0 flex flex-col ${className}`}>{children}</section>;
 }
 
 export function ModuleHead({ title, action }: { title: string; action?: React.ReactNode }) {
@@ -38,7 +49,7 @@ export function Kpi({ label, value, unit, delta, deltaTone = "neutral", icon: Ic
         {unit && <span className="text-[16px] font-medium text-grey">{unit}</span>}
         {delta && <span className={`text-[16px] font-medium ${toneText[deltaTone]}`}>{delta}</span>}
       </div>
-      <span className="absolute end-7 top-1/2 -translate-y-1/2 w-12 h-12 rounded-[16px] bg-panel grid place-items-center shadow-[0_1px_3px_rgb(60_30_40/.14)]">
+      <span className="absolute end-7 top-1/2 -translate-y-1/2 w-12 h-12 rounded-[16px] bg-panel grid place-items-center ds-elev-card">
         <Icon size={20} strokeWidth={1.8} />
       </span>
     </section>
@@ -90,7 +101,7 @@ export function Sparkline({ points, id, height = 92 }: { points: number[]; id: s
    dot + label + number divided by hairlines, hatched status bars,
    dense table with header strip. No KPI icon tiles, no subtitles. */
 export function Panel({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return <section className={`bg-panel rounded-[32px] shadow-[0_2px_14px_rgb(60_30_35/.06)] min-h-0 flex flex-col overflow-hidden ${className}`}>{children}</section>;
+  return <section className={`bg-panel rounded-[32px] ds-elev-panel min-h-0 flex flex-col overflow-hidden ${className}`}>{children}</section>;
 }
 export function PanelHead({ title, action }: { title: string; action?: React.ReactNode }) {
   return (
@@ -156,7 +167,7 @@ export const selectCls = "w-full h-[60px] bg-panel rounded-[16px] ps-5 pe-11 tex
 export function PrimaryBtn({ children, onClick, disabled }: { children: React.ReactNode; onClick: () => void; disabled?: boolean }) {
   return (
     <button onClick={onClick} disabled={disabled}
-      className="h-[56px] px-8 bg-accent text-onaccent text-[18px] font-bold rounded-[16px] shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight active:translate-y-px disabled:opacity-45 disabled:shadow-none whitespace-nowrap">
+      className="h-[56px] px-8 bg-accent text-onaccent text-[18px] font-bold rounded-[16px] ds-press hover:bg-accentlight active:translate-y-px disabled:opacity-45 disabled:shadow-none whitespace-nowrap">
       {children}
     </button>
   );
@@ -192,9 +203,9 @@ export function PinGate({ title, action, onToken, onClose }: {
   return (
     <div className="fixed inset-0 z-[90] bg-black/45 grid place-items-center px-4" role="dialog" aria-modal="true" aria-label={title}
       onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
-      <div className="w-full max-w-[440px] rounded-[28px] bg-panel px-8 py-8 shadow-[0_18px_50px_rgb(40_15_25/.35)]">
+      <div className="w-full max-w-[440px] rounded-[28px] bg-panel px-8 py-8 ds-elev-modal">
         <h3 className="text-[24px] font-bold leading-snug">{title}</h3>
-        <p className="mt-2.5 text-[17px] leading-relaxed text-[#8A6E66]">أكّد برقمك السري عشان العملية تتسجل باسمك</p>
+        <p className="mt-2.5 text-[17px] leading-relaxed text-grey">أكّد برقمك السري عشان العملية تتسجل باسمك</p>
         <input ref={ref} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 8))}
           onKeyDown={(e) => { if (e.key === "Enter") void submit(); }}
           type="password" inputMode="numeric" autoComplete="off" aria-label="الرقم السري" placeholder="••••"
@@ -202,7 +213,7 @@ export function PinGate({ title, action, onToken, onClose }: {
         {err && <p role="alert" className="mt-3 text-[17px] font-semibold text-danger">{err}</p>}
         <div className="mt-6 flex gap-3">
           <button disabled={busy || pin.length < 4} onClick={() => void submit()}
-            className="flex-1 h-[60px] rounded-[16px] bg-accent text-onaccent text-[19px] font-bold shadow-[0_3px_0_rgb(62_18_32)] disabled:opacity-45">أكّد ونفّذ</button>
+            className="flex-1 h-[60px] rounded-[16px] bg-accent text-onaccent text-[19px] font-bold ds-press disabled:opacity-45">أكّد ونفّذ</button>
           <button disabled={busy} onClick={onClose}
             className="h-[60px] px-7 rounded-[16px] bg-panel2 text-[18px] font-bold">إلغاء</button>
         </div>

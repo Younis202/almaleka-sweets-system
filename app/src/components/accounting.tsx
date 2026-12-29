@@ -72,7 +72,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
       <Panel className="min-h-0">
         <PanelTitle title="ميزان المراجعة" />
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 flex flex-col gap-4">
-          <div className={`flex items-center gap-5 rounded-[22px] px-7 py-6 shrink-0 ${balanced ? "bg-accent text-onaccent shadow-[0_4px_16px_rgb(62_18_32/.28)]" : "bg-panel2"}`}>
+          <div className={`flex items-center gap-5 rounded-[22px] px-7 py-6 shrink-0 ${balanced ? "bg-accent text-onaccent ds-elev-hero" : "bg-panel2"}`}>
             <div className="flex-1 min-w-0">
               <div className={`text-[23px] font-bold leading-snug ${balanced ? "" : "text-danger"}`}>
                 {balanced ? "متوازن ✓" : "في فرق"}
@@ -158,7 +158,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
               }
               notify("اتحفظت بيانات الفاتورة الإلكترونية");
             }}
-            className="h-[68px] rounded-[18px] bg-accent text-onaccent text-[21px] font-bold shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight shrink-0">
+            className="h-[68px] rounded-[18px] bg-accent text-onaccent text-[21px] font-bold ds-press hover:bg-accentlight shrink-0">
             احفظ
           </button>
           <p className="text-[17px] text-grey leading-relaxed">
@@ -184,7 +184,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
                 <span className="mt-4 h-[56px] w-full rounded-[16px] bg-panel text-accent text-[18px] font-bold grid place-items-center whitespace-nowrap">شغّال ✓</span>
               ) : (
                 <button onClick={deviceAction(d.kind)}
-                  className={`mt-4 w-full h-[56px] px-6 rounded-[16px] text-[18px] font-bold whitespace-nowrap ${idx === 0 ? "bg-accent text-onaccent shadow-[0_2px_8px_rgb(62_18_32/.25)] hover:bg-accentlight" : "bg-panel text-accent hover:bg-pinksoft"}`}>
+                  className={`mt-4 w-full h-[56px] px-6 rounded-[16px] text-[18px] font-bold whitespace-nowrap ${idx === 0 ? "bg-accent text-onaccent ds-elev-accent hover:bg-accentlight" : "bg-panel text-accent hover:bg-pinksoft"}`}>
                   {DEVICE_BTN[d.kind] ?? "وصّل واختبر"}
                 </button>
               )}

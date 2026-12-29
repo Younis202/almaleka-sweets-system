@@ -229,7 +229,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                     }),
                     () => { setFormOpen(false); setQty(""); },
                   )}
-                  className="flex-1 h-[60px] bg-accent text-onaccent text-[19px] font-bold rounded-[16px] shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight disabled:opacity-45 disabled:shadow-none">
+                  className="flex-1 h-[60px] bg-accent text-onaccent text-[19px] font-bold rounded-[16px] ds-press hover:bg-accentlight disabled:opacity-45 disabled:shadow-none">
                   {pending ? "بيعمل…" : isCashier ? "ابعت الطلب للمدير" : "إنشاء التحويل"}
                 </button>
                 <button onClick={() => setFormOpen(false)}
@@ -271,13 +271,13 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                     <button disabled={pending}
                       onClick={() => t.status === "PENDING" ? setApproveId(t.id) : run(() => transferReceiveAction(t.id))}
                       className={`mt-4 w-full h-[56px] px-7 rounded-[16px] text-[18px] font-bold disabled:opacity-45 ${primary
-                        ? "bg-accent text-onaccent shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight"
+                        ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
                         : "bg-pinksoft text-accent hover:bg-accent hover:text-onaccent"}`}>
                       {st.action}
                     </button>
                   ) : t.status === "RECEIVED_DIFF" && ["OWNER","ADMIN"].includes(data.user.role) ? (
                     <button disabled={pending} onClick={() => run(() => transferResolveDiffAction(t.id))}
-                      className="mt-4 w-full h-[56px] px-7 rounded-[16px] text-[18px] font-bold disabled:opacity-45 bg-accent text-onaccent shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight">
+                      className="mt-4 w-full h-[56px] px-7 rounded-[16px] text-[18px] font-bold disabled:opacity-45 bg-accent text-onaccent ds-press hover:bg-accentlight">
                       اقبل الفرق واقفل
                     </button>
                   ) : (
@@ -321,7 +321,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                   </div>
                   <button onClick={() => requestTransfer(s.branchId, s.productId)}
                     className={`mt-4 w-full h-[56px] px-7 rounded-[16px] text-[18px] font-bold ${i === 0
-                      ? "bg-accent text-onaccent shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight"
+                      ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
                       : "bg-pinksoft text-accent hover:bg-accent hover:text-onaccent"}`}>
                     {s.branchId === factory?.id ? "حوّل لفرع" : "اطلب تحويل"}
                   </button>
