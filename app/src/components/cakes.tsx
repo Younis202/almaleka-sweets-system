@@ -57,6 +57,7 @@ export default function Cakes({ data, branchId, notify }: {
   const { pending, run } = useAction(notify);
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [advanceId, setAdvanceId] = useState<string | null>(null);
+  const [collectId, setCollectId] = useState<string | null>(null);
   const [refund, setRefund] = useState("");
   const [cancelReason, setCancelReason] = useState("");
 
@@ -131,7 +132,7 @@ export default function Cakes({ data, branchId, notify }: {
                 {st.action && !(isFactory && o.status === "READY") ? (
                   <span className="flex flex-col gap-2.5 shrink-0">
                   <button disabled={pending}
-                    onClick={() => o.status === "READY" ? run(() => cakeCollectAction(o.id)) : setAdvanceId(o.id)}
+                    onClick={() => o.status === "READY" ? setCollectId(o.id) : setAdvanceId(o.id)}
                     className={`h-[60px] px-7 rounded-[18px] text-[19px] font-bold whitespace-nowrap shrink-0 disabled:opacity-45 ${hero ? "bg-panel text-accent ds-elev-accent" : "bg-panel text-accent hover:bg-pinksoft"}`}>
                     {st.action}
                   </button>
@@ -267,6 +268,9 @@ export default function Cakes({ data, branchId, notify }: {
   {advanceId && <PinGate title="تقديم طلب التورتة خطوة" action="cake-advance"
       onClose={() => setAdvanceId(null)}
       onToken={(tok) => { const id = advanceId; setAdvanceId(null); run(() => cakeAdvanceAction(id, tok)); }} />}
+  {collectId && <PinGate title="تسليم التورتة وقبض الباقي" action="cake-deliver"
+      onClose={() => setCollectId(null)}
+      onToken={(tok) => { const id = collectId; setCollectId(null); run(() => cakeCollectAction(id, tok)); }} />}
     </div>
   );
 }

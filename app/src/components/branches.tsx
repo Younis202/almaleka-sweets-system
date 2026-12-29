@@ -22,6 +22,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
   const factory = data.branches.find((b) => b.kind === "FACTORY");
   const [formOpen, setFormOpen] = useState(false);
   const [approveId, setApproveId] = useState<string | null>(null);
+  const [receiveId, setReceiveId] = useState<string | null>(null);
   const [from, setFrom] = useState(factory?.id ?? "");
   const [to, setTo] = useState(data.user.role === "CASHIER" && data.user.branchId ? data.user.branchId : shops[0]?.id ?? "");
   const [productId, setProductId] = useState(data.products[0]?.id ?? "");
@@ -268,7 +269,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                   </div>
                   {st.action && canAct(t) ? (
                     <button disabled={pending}
-                      onClick={() => t.status === "PENDING" ? setApproveId(t.id) : run(() => transferReceiveAction(t.id))}
+                      onClick={() => t.status === "PENDING" ? setApproveId(t.id) : setReceiveId(t.id)}
                       className={`mt-4 w-full h-[56px] px-7 rounded-[16px] text-[18px] font-bold disabled:opacity-45 ${primary
                         ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
                         : "bg-pinksoft text-accent hover:bg-accent hover:text-onaccent"}`}>
@@ -333,6 +334,9 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
   {approveId && <PinGate title="اعتماد التحويل وتحريك البضاعة" action="transfer-approve"
       onClose={() => setApproveId(null)}
       onToken={(tok) => { const id = approveId; setApproveId(null); run(() => transferApproveAction(id, tok)); }} />}
+  {receiveId && <PinGate title="تأكيد استلام التحويل" action="transfer-receive"
+      onClose={() => setReceiveId(null)}
+      onToken={(tok) => { const id = receiveId; setReceiveId(null); run(() => transferReceiveAction(id, undefined, tok)); }} />}
     </div>
   );
 }

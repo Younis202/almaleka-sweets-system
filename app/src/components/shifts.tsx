@@ -4,9 +4,10 @@
 import { useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum } from "@/lib/format";
-import { Panel, bigInput } from "./shared";
+import { Panel, PinGate, bigInput } from "./shared";
 import { expenseAction, shiftCloseAction, shiftOpenAction } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
+import { CASHIER_CAPS, cashierNeedsManager } from "@/lib/domain/core";
 
 const timeLabel = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString("ar-EG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "—";
@@ -32,6 +33,11 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
   const [expAmount, setExpAmount] = useState("");
   const [expNote, setExpNote] = useState("");
   const { pending, run } = useAction(notify);
+  const [expGate, setExpGate] = useState(false);
+  const submitExpense = (managerToken?: string) => run(
+    () => expenseAction({ branchId: closing?.branchId ?? branchId, category: expCategory, amountPiasters: Math.round(parseNum(expAmount) * 100), note: expNote || undefined, managerToken }),
+    () => { setExpAmount(""); setExpNote(""); },
+  );
 
   const open = data.shifts.filter((s) => s.status === "OPEN");
   const closed = data.shifts.filter((s) => s.status === "CLOSED");
@@ -187,15 +193,16 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
             <input value={expNote} onChange={(e) => setExpNote(e.target.value)} placeholder="اتصرف في إيه؟" className={bigInput} />
           </BigField>
           <button disabled={pending || !expAmount}
-            onClick={() => run(
-              () => expenseAction({ branchId: closing?.branchId ?? branchId, category: expCategory, amountPiasters: Math.round(parseNum(expAmount) * 100), note: expNote || undefined }),
-              () => { setExpAmount(""); setExpNote(""); },
-            )}
+            onClick={() => cashierNeedsManager(data.user.role, Math.round(parseNum(expAmount) * 100), CASHIER_CAPS.expensePiasters)
+              ? setExpGate(true) : submitExpense()}
             className="h-[64px] rounded-[18px] bg-panel2 text-accent text-[20px] font-bold hover:bg-pinksoft disabled:opacity-45 shrink-0">
             {pending ? "بيسجّل…" : "سجّل المصروف"}
           </button>
         </div>
       </Panel>
+  {expGate && <PinGate manager title="موافقة مدير على المصروف" action="manager-approve"
+      onClose={() => setExpGate(false)}
+      onToken={(tok) => { setExpGate(false); submitExpense(tok); }} />}
     </div>
   );
 }

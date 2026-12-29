@@ -4,7 +4,7 @@
 import { useMemo, useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, qtyLabel } from "@/lib/format";
-import { Panel, bigInput } from "./shared";
+import { Panel, PinGate, bigInput } from "./shared";
 import { adjustAction, expenseAction, purchaseAction, wasteAction } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
 
@@ -47,7 +47,10 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
   const [expCategory, setExpCategory] = useState("نقل");
   const [expAmount, setExpAmount] = useState("");
   const [expNote, setExpNote] = useState("");
-  const { pending, run } = useAction(notify);
+  const { pending, run, refresh } = useAction(notify);
+  const [wasteGate, setWasteGate] = useState<null | "step" | "manager" | "step2">(null);
+  const [wasteManagerToken, setWasteManagerToken] = useState<string | undefined>(undefined);
+  const [wasteBusy, setWasteBusy] = useState(false);
 
   /* FEFO: الأقرب انتهاءً الأول، واللي من غير تاريخ في الآخر */
   const rows = useMemo(() => data.inventory
@@ -76,14 +79,26 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
   const buyTotal = Math.round(parseNum(buyQty) * parseNum(unitCost));
 
   const submitWasteAdjust = () => {
+    if (form === "waste") { setWasteManagerToken(undefined); setWasteGate("step"); return; }
     const sign = /^\s*[-−]/.test(qty) ? -1 : 1;
     const qtyMilli = sign * Math.round(parseNum(qty) * 1000);
     run(
-      () => form === "waste"
-        ? wasteAction({ branchId, productId, qtyMilli, reason })
-        : adjustAction({ branchId, productId, deltaQtyMilli: qtyMilli, reason }),
+      () => adjustAction({ branchId, productId, deltaQtyMilli: qtyMilli, reason }),
       () => { setForm(null); setQty(""); setReason(""); },
     );
+  };
+  // الهالك برقمك السري دايمًا؛ ولو تكلفته فوق حد الكاشير الخادم بيرد،
+  // فبنفتح بوابة المدير وبعدها رقمك تاني (التوكن الأول اتستهلك) ونعيد بنفس البيانات.
+  const doWaste = async (stepUpToken: string, managerToken?: string) => {
+    const qtyMilli = Math.round(parseNum(qty) * 1000);
+    setWasteBusy(true);
+    const r = await wasteAction({ branchId, productId, qtyMilli, reason, stepUpToken, managerToken });
+    setWasteBusy(false);
+    if (r.ok) {
+      notify(r.message ?? "اتسجل الهالك");
+      setForm(null); setQty(""); setReason(""); setWasteManagerToken(undefined); refresh();
+    } else if (!managerToken && r.error.includes("فوق حد الكاشير")) setWasteGate("manager");
+    else notify(r.error, true);
   };
 
   return (
@@ -239,7 +254,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
               <BigField label="السبب (إلزامي)">
                 <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="بايت، مكسور، جرد…" className={bigInput} />
               </BigField>
-              <button onClick={submitWasteAdjust} disabled={pending || !qty || !reason}
+              <button onClick={submitWasteAdjust} disabled={pending || wasteBusy || !qty || !reason}
                 className="h-[64px] rounded-[18px] bg-panel2 text-accent text-[20px] font-bold hover:bg-pinksoft disabled:opacity-45 shrink-0">
                 {pending ? "بيسجّل…" : form === "waste" ? "تسجيل الهالك" : "تنفيذ التسوية"}
               </button>
@@ -274,6 +289,12 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
           </>)}
         </div>
       </Panel>
+  {(wasteGate === "step" || wasteGate === "step2") && <PinGate title="تسجيل الهالك" action="waste-record"
+      onClose={() => setWasteGate(null)}
+      onToken={(tok) => { const mgr = wasteGate === "step2" ? wasteManagerToken : undefined; setWasteGate(null); void doWaste(tok, mgr); }} />}
+  {wasteGate === "manager" && <PinGate manager title="موافقة مدير على الهالك" action="manager-approve"
+      onClose={() => setWasteGate(null)}
+      onToken={(tok) => { setWasteManagerToken(tok); setWasteGate("step2"); }} />}
     </div>
   );
 }

@@ -41,9 +41,18 @@ function assertManagerApproval(actor: Actor, amountPiasters: number, capPiasters
     throw new Error("المبلغ فوق حد الكاشير — محتاج موافقة مدير برقمه السري");
 }
 
-async function nextCode(tx: Tx, prefix: string, count: () => Promise<number>): Promise<string> {
-  await serializeLedger(tx); // Postgres: كود count+1 ما يتصادمش بين فرعين
-  return `${prefix}-${(await count()) + 1}`;
+/** كود تسلسلي ما يتصادمش مع أكواد مزروعة بإزاحة (seed بيبدأ من رقم مش
+ *  count+1): نبدأ من count+1 ونزوّد لحد ما نلاقي كود مش مستخدم.
+ *  serializeLedger بيخلي الفحص والإنشاء متسلسلين على Postgres. */
+type CodeModel = {
+  count: () => Promise<number>;
+  findUnique: (args: { where: { code: string } }) => Promise<unknown>;
+};
+async function nextCode(tx: Tx, prefix: string, model: CodeModel): Promise<string> {
+  await serializeLedger(tx); // Postgres: الكود ما يتصادمش بين فرعين
+  let n = (await model.count()) + 1;
+  while (await model.findUnique({ where: { code: `${prefix}-${n}` } })) n++;
+  return `${prefix}-${n}`;
 }
 
 export interface FefoDeduction { costPiasters: number;
@@ -190,7 +199,7 @@ export async function createSale(client: PrismaClient, actor: Actor, input: Crea
     }
     if (!shift && actor.role === "CASHIER")
       throw new Error("افتح وردية في فرعك الأول قبل البيع");
-    const code = await nextCode(t, "فاتورة", () => t.sale.count());
+    const code = await nextCode(t, "فاتورة", t.sale);
     const sale = await t.sale.create({
       data: {
         code, branchId: input.branchId, userId: actor.id, shiftId: shift?.id ?? null,
@@ -383,7 +392,7 @@ export async function createProductionBatch(client: PrismaClient, actor: Actor, 
     const result = productionResult({ expectedQtyMilli, actualQtyMilli: input.actualQtyMilli, totalCostPiasters });
     if (result.wasteQtyMilli > 0 && !input.wasteReason?.trim()) throw new Error("اكتب سبب الهالك");
 
-    const code = await nextCode(t, "إنت", () => t.productionBatch.count());
+    const code = await nextCode(t, "إنت", t.productionBatch);
     const batch = await t.productionBatch.create({
       data: {
         code, recipeId: recipe.id, productId: recipe.productId, branchId: input.branchId,
@@ -447,7 +456,7 @@ export async function createTransfer(client: PrismaClient, actor: Actor, input: 
   if (!input.lines.length) throw new Error("التحويل فاضي");
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
-    const code = await nextCode(t, "تح", () => t.transfer.count());
+    const code = await nextCode(t, "تح", t.transfer);
     const transfer = await t.transfer.create({
       data: { code, fromBranchId: input.fromBranchId, toBranchId: input.toBranchId, note: input.note ?? null, createdById: actor.id },
     });
@@ -595,7 +604,7 @@ export async function createCakeOrder(client: PrismaClient, actor: Actor, input:
   if (input.pickupAt.getTime() < Date.now() - 2 * 3600_000) throw new Error("ميعاد الاستلام عدى — اختار ميعاد جاي");
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
-    const code = await nextCode(t, "طلب", () => t.cakeOrder.count());
+    const code = await nextCode(t, "طلب", t.cakeOrder);
     const order = await t.cakeOrder.create({ data: { code, ...input, inscription: input.inscription ?? null, createdById: actor.id } });
     if (input.depositPiasters>0) await postJournal(t, actor.id, order.id, depositJournal(input.depositPiasters));
     await writeAudit(t, {
@@ -864,7 +873,7 @@ export async function createPurchase(client: PrismaClient, actor: Actor, input: 
     if (l.expiresAt && Number.isNaN(new Date(l.expiresAt).getTime())) throw new Error("تاريخ صلاحية الخامة مش سليم"); }
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
-    const code = await nextCode(t, "شراء", () => t.purchase.count());
+    const code = await nextCode(t, "شراء", t.purchase);
     const total = input.lines.reduce((a, l) => a + lineCostPiasters(l.qtyMilli, l.unitCostPiasters), 0);
     const purchase = await t.purchase.create({
       data: { code, supplierId: input.supplierId, totalPiasters: total, createdById: actor.id },
@@ -951,7 +960,7 @@ export async function createSaleReturn(client: PrismaClient, actor: Actor, input
       throw new Error("الرد بالطريقة دي أكبر من اللي اتدفع بيها أصلًا");
 
     const shift = await t.shift.findFirst({ where: { branchId: sale.branchId, userId: actor.id, status: "OPEN" }, orderBy: { openedAt: "desc" } });
-    const code = await nextCode(t, "مرتجع", () => t.saleReturn.count());
+    const code = await nextCode(t, "مرتجع", t.saleReturn);
     const ret = await t.saleReturn.create({ data: { code, saleId: sale.id, branchId: sale.branchId, shiftId: shift?.id ?? null,
       refundMethod, totalPiasters: total, payloadHash,
       reason: input.reason.trim().slice(0,200), idempotencyKey: input.idempotencyKey, createdById: actor.id } });
@@ -1036,7 +1045,7 @@ export async function holdInvoice(client: PrismaClient, actor: Actor, input: { b
     const t = tx as unknown as Tx;
     const found = await t.product.count({ where: { id: { in: entries.map(([id]) => id) }, active: true } });
     if (found !== entries.length) throw new Error("في صنف مش موجود في المعلقة");
-    const code = await nextCode(t, "معلقة", () => t.heldInvoice.count());
+    const code = await nextCode(t, "معلقة", t.heldInvoice);
     const held = await t.heldInvoice.create({ data: { code, branchId: input.branchId, userId: actor.id,
       label: (input.label?.trim() || code).slice(0,60), cartJson: JSON.stringify(Object.fromEntries(entries)), discountBps: input.discountBps ?? 0 } });
     await writeAudit(t, { actorId: actor.id, action: "invoice.hold", entity: "HeldInvoice", entityId: held.id, summary: `${code} اتعلّقت (${entries.length} صنف)` });
@@ -1239,7 +1248,7 @@ export async function createEmployee(client: PrismaClient, actor: Actor, input: 
     if (await t.employee.findFirst({ where: { name, active: true,
       ...(input.branchId ? { branchId: input.branchId } : {}) } }))
       throw new Error("في موظف بنفس الاسم في الفرع ده أصلًا");
-    const code = await nextCode(t, "موظف", () => t.employee.count());
+    const code = await nextCode(t, "موظف", t.employee);
     const employee = await t.employee.create({ data: {
       code, name, role, branchId: input.branchId ?? null, userId: input.userId ?? null,
       phone, monthlyPiasters: input.monthlyPiasters, restWeekday } });
@@ -1486,7 +1495,7 @@ export async function createDeliveryOrder(client: PrismaClient, actor: Actor, in
     });
     const subtotalPiasters = products.reduce((a, p) =>
       a + Math.round((merged.get(p.id)! / 1000) * p.pricePiasters), 0);
-    const code = await nextCode(t, "توصيل", () => t.deliveryOrder.count());
+    const code = await nextCode(t, "توصيل", t.deliveryOrder);
     const order = await t.deliveryOrder.create({ data: {
       code, customerId: customer.id, customerName, phone, address,
       branchId: input.branchId, channel, subtotalPiasters, deliveryFeePiasters,
@@ -1728,7 +1737,7 @@ export async function queueEtaDocument(client: PrismaClient, actor: Actor, input
     const cfg = await etaConfig(t);
     const payload = buildEtaPayload(cfg, docInput);
     const verdict = validateEtaDocument(cfg, docInput);
-    const code = await nextCode(t, "ETA", () => t.etaDocument.count());
+    const code = await nextCode(t, "ETA", t.etaDocument);
     const document = await t.etaDocument.create({ data: {
       code, kind, saleId: input.saleId ?? null, deliveryOrderId: input.deliveryOrderId ?? null,
       branchId: docInput.branchId, internalId: docInput.internalId, status: verdict.status,
@@ -1777,7 +1786,7 @@ async function queueEtaCreditNoteTx(t: Tx, actor: Actor,
   const cfg = await etaConfig(t);
   const payload = buildEtaPayload(cfg, docInput);
   const verdict = validateEtaDocument(cfg, docInput);
-  const code = await nextCode(t, "ETA", () => t.etaDocument.count());
+  const code = await nextCode(t, "ETA", t.etaDocument);
   const document = await t.etaDocument.create({ data: {
     code, kind: "CREDIT_NOTE", saleId: sale.id, saleReturnId: ret.id,
     branchId: docInput.branchId, internalId: docInput.internalId, status: verdict.status,

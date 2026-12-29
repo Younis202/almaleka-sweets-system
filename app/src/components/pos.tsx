@@ -5,8 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Minus, Trash2, Check, WifiOff, RefreshCw, Printer, PauseCircle } from "lucide-react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, qtyLabel, unitLabel } from "@/lib/format";
-import { Panel, PRODUCT_STRIP } from "./shared";
-import { dequeueSales, enqueueSale, type QueuedSale } from "@/lib/domain/core";
+import { Panel, PinGate, PRODUCT_STRIP } from "./shared";
+import { CASHIER_CAPS, cashierNeedsManager, dequeueSales, enqueueSale, type QueuedSale } from "@/lib/domain/core";
 import type { Notify } from "./use-action";
 import { registerDeviceKeyAction, verifyManagerPinAction, saleReturnAction, holdInvoiceAction, recallInvoiceAction, cancelHeldAction } from "@/app/actions";
 import { escposReceipt } from "@/lib/domain/devices";
@@ -84,6 +84,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
   const [mode, setMode] = useState<"sale" | "held" | "return">("sale");
   const [discountPct, setDiscountPct] = useState(0);
   const [managerPin, setManagerPin] = useState("");
+  const [retGate, setRetGate] = useState(false);
   const [split, setSplit] = useState(false);
   const [splitAmts, setSplitAmts] = useState({ CASH: "", CARD: "", WALLET: "" });
   const [receipt, setReceipt] = useState<null | { code: string; lines: { name: string; qty: string; amount: number }[]; subtotal: number; discount: number; total: number; payments: { method: string; amount: number }[]; paid: number; change: number }>(null);
@@ -278,13 +279,13 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
     setCart(h.cart); setDiscountPct(h.discountBps / 100); setSplit(false); setPay("CASH"); setPaid(""); setMode("sale"); notify(r.message ?? "رجعت"); refresh();
   };
   const retSale = data.recentSales.find((x) => x.id === retSaleId);
-  const submitReturn = async () => {
+  const submitReturn = async (managerToken?: string) => {
     if (!retSale) return;
     const rlines = Object.entries(retQty).filter(([, q]) => q > 0).map(([saleLineId, qtyMilli]) => ({ saleLineId, qtyMilli }));
     if (!rlines.length) { notify("اختار كمية ترجع", true); return; }
     if (!returnKey.current) returnKey.current = crypto.randomUUID();
     setBusy(true);
-    const r = await saleReturnAction({ saleId: retSale.id, reason: retReason, refundMethod: retMethod, idempotencyKey: returnKey.current, lines: rlines });
+    const r = await saleReturnAction({ saleId: retSale.id, reason: retReason, refundMethod: retMethod, idempotencyKey: returnKey.current, lines: rlines, managerToken });
     setBusy(false);
     if (!r.ok) { notify(r.error, true); return; }
     notify(r.message ?? "اتسجل المرتجع"); returnKey.current = ""; setRetQty({}); setRetSaleId(""); setMode("sale"); refresh();
@@ -491,7 +492,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                 ))}
               </div>
               <p className="pt-5 text-[18px] text-white/90">هيترد للزبون <b className="text-[22px]">{egp(retTotal)} ج</b> · الرد والمخزون والقيد لوحدهم</p>
-              <button onClick={() => void submitReturn()} disabled={busy || retTotal <= 0}
+              <button onClick={() => cashierNeedsManager(data.user.role, retTotal, CASHIER_CAPS.returnTotalPiasters) ? setRetGate(true) : void submitReturn()} disabled={busy || retTotal <= 0}
                 className="w-full h-[68px] mt-4 bg-white text-accent text-[22px] font-bold rounded-[18px] ds-press-dark disabled:opacity-45">
                 {busy ? "بيسجّل…" : "تسجيل المرتجع"}
               </button>
@@ -748,6 +749,9 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
           className="min-h-[52px] px-4 rounded-[16px] bg-white text-accent font-bold text-[17px] shrink-0 whitespace-nowrap disabled:opacity-45">
           {busy ? "بيسجّل…" : "إتمام البيع"}</button>
       </div>
+  {retGate && <PinGate manager title="موافقة مدير على المرتجع" action="manager-approve"
+      onClose={() => setRetGate(false)}
+      onToken={(tok) => { setRetGate(false); void submitReturn(tok); }} />}
     </div>
   );
 }

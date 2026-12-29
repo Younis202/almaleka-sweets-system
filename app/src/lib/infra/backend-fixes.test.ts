@@ -503,3 +503,27 @@ describe("snapshot: تسريبات وإجماليات", () => {
     expect(snap.growth.payroll.totalNetPiasters).toBeGreaterThan(rowsNet);
   });
 });
+
+describe("أكواد تسلسلية بإزاحة مزروعة", () => {
+  it("توصيل: أكواد مزروعة فوق count+1 ما تصادمش الإنشاء الجديد", async () => {
+    const base = await db.deliveryOrder.count();
+    // إزاحة: الكودين الجايين من count+1 محجوزين أصلًا (زي seed بيبدأ من رقم أعلى)
+    await db.deliveryOrder.createMany({ data: [base + 3, base + 4].map((n) => ({
+      code: `توصيل-${n}`, customerName: "مزروع", phone: "01055555555",
+      address: "عنوان مزروع", branchId, totalPiasters: 1000,
+      idempotencyKey: key("del-offset-seed"),
+    })) });
+    const r = await svc.createDeliveryOrder(db, cashier, { branchId, customerName: "زبون إزاحة",
+      phone: "01066666666", address: "شارع الإزاحة ١", lines: [{ productId, qtyMilli: 1000 }],
+      idempotencyKey: key("del-offset") });
+    expect(r.order.code).toBe(`توصيل-${base + 5}`);
+  });
+  it("موظف: نفس الحماية على كيان تاني من nextCode", async () => {
+    const base = await db.employee.count();
+    await db.employee.create({ data: { code: `موظف-${base + 2}`, name: "موظف مزروع بإزاحة",
+      role: "عامل", monthlyPiasters: 300000, restWeekday: 5 } });
+    const emp = await svc.createEmployee(db, admin, { name: "موظف بعد الإزاحة", role: "عامل",
+      branchId, monthlyPiasters: 300000, restWeekday: 5 });
+    expect(emp.code).toBe(`موظف-${base + 3}`);
+  });
+});
