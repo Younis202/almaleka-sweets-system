@@ -120,13 +120,15 @@ h1,h2,h3,p,span,div{overflow-wrap:break-word}
 }
 
 /* ===== هوية زرار واحدة: ظل مكثف تحت كل زرار، بيتداس وينزل — زي الناف ===== */
-button{box-shadow:0 3px 0 rgb(62 18 32/.22)}
+button:not(.pos-tile):not(.seg-btn):not(.qty-btn):not(.plain-btn){box-shadow:0 3px 0 rgb(62 18 32/.22)}
 /* ريل الناف المعتمد: مربعات مسطحة، الظل المكثف للنشط المارون بس */
 nav.rail button{box-shadow:none}
 nav.rail button[aria-current="true"]{box-shadow:0 3px 0 rgb(62 18 32)}
 nav.rail button:active:not(:disabled){box-shadow:none}
 nav.rail button[aria-current="true"]:active{box-shadow:0 1px 0 rgb(62 18 32)}
-button:active:not(:disabled){transform:translateY(2px);box-shadow:0 1px 0 rgb(62 18 32/.22)}
+button:active:not(:disabled):not(.pos-tile):not(.seg-btn):not(.qty-btn):not(.plain-btn){transform:translateY(2px);box-shadow:0 1px 0 rgb(62 18 32/.22)}
+.pos-tile:active:not(:disabled){transform:translateY(1px)}
+.seg-btn,.qty-btn,.plain-btn{box-shadow:none!important}
 button:disabled{box-shadow:none}
 summary{list-style:none}summary::-webkit-details-marker{display:none}
 /* ===== حقائق بلاطات وصفوف — ممنوع فقرات النمل ===== */
@@ -137,3 +139,15 @@ summary{list-style:none}summary::-webkit-details-marker{display:none}
 .fact b{display:block;font-size:23px;font-weight:700;line-height:1.25}
 .fact.danger b{color:var(--c-danger)}
 .minirow{display:flex;align-items:center;justify-content:space-between;gap:16px;background:var(--c-panel);border-radius:16px;padding:13px 17px;min-width:0}
+
+.facts.on-accent .fact{background:rgb(255 255 255/.13)}
+.facts.on-accent .fact span{color:rgb(255 255 255/.78)}
+.facts.on-dark .fact{background:#33272c}
+.facts.on-dark .fact span{color:#d8c3c9}
+.fact b{overflow-wrap:anywhere}
+
+.facts.in-row .fact{background:var(--c-panel)}
+.facts.compact{gap:8px}
+.facts.compact .fact{padding:9px 13px;border-radius:14px}
+.facts.compact .fact span{font-size:16px;margin-bottom:4px}
+.facts.compact .fact b{font-size:19px}

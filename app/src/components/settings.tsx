@@ -90,12 +90,12 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
                 className={`rounded-[22px] px-7 py-6 shrink-0 ${hero ? "bg-accent text-onaccent shadow-[0_4px_16px_rgb(62_18_32/.28)]" : "bg-panel2"}`}>
                 <div className="flex items-center gap-5">
                   <div className="flex-1 min-w-0">
-                    <div className="text-[23px] font-bold leading-snug">
-                      {hero ? ROLE_LABEL.OWNER : `${u.name} · ${ROLE_LABEL[u.role as Role] ?? u.role}`}
-                    </div>
-                    <div className={`text-[17px] mt-2 leading-relaxed ${hero ? "text-onaccent/80" : u.active ? "text-grey" : "text-danger font-semibold"}`}>
-                      {hero ? `${u.name} · كل حاجة` : u.branchName ?? "كل الفروع"} · {u.active ? "نشط" : "موقوف"}
-                      {u.mustChangePin ? " · رقم مؤقت" : ""}
+                    <div className="text-[23px] font-bold leading-snug">{u.name}</div>
+                    <div className={`facts compact mt-3 ${hero ? "on-accent" : "in-row"}`} style={{gridTemplateColumns:"repeat(auto-fit,minmax(120px,1fr))"}}>
+                      <div className="fact"><span>الدور</span><b>{ROLE_LABEL[u.role as Role] ?? u.role}</b></div>
+                      <div className="fact"><span>المكان</span><b>{hero ? "كل حاجة" : u.branchName ?? "كل الفروع"}</b></div>
+                      <div className="fact"><span>الحالة</span><b className={!u.active && !hero ? "text-danger" : ""}>{u.active ? "نشط" : "موقوف"}</b></div>
+                      {u.mustChangePin && <div className="fact"><span>الرقم</span><b>مؤقت</b></div>}
                     </div>
                   </div>
                   {canManageUser(data.user.role, u.role) ? (

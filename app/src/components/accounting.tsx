@@ -77,8 +77,11 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
               <div className={`text-[23px] font-bold leading-snug ${balanced ? "" : "text-danger"}`}>
                 {balanced ? "متوازن ✓" : "في فرق"}
               </div>
-              <div className={`text-[17px] mt-2 leading-relaxed ${balanced ? "text-onaccent/80" : "text-grey"}`}>
-                مدين {egp(debit)} ج {balanced ? "= دائن" : `· دائن ${egp(credit)} ج`} · {ar(data.accounting.journalCount)} قيد مسجل · آخر {ar(data.accounting.journals.length)} معروض
+              <div className={`facts compact mt-4 ${balanced ? "on-accent" : "in-row"}`} style={{gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))"}}>
+                <div className="fact"><span>مدين</span><b>{egp(debit)} ج</b></div>
+                <div className="fact"><span>دائن</span><b>{egp(credit)} ج</b></div>
+                <div className="fact"><span>قيود مسجلة</span><b>{ar(data.accounting.journalCount)}</b></div>
+                <div className="fact"><span>معروض تحت</span><b>آخر {ar(data.accounting.journals.length)}</b></div>
               </div>
             </div>
             <div className={`text-[30px] font-bold whitespace-nowrap shrink-0 ${balanced ? "" : "text-danger"}`}>{egp(debit)} ج</div>
@@ -168,18 +171,20 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
         <PanelTitle title="الأجهزة — جاهزة على التوصيل" />
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 pb-7 flex flex-col gap-4">
           {DEFAULT_DEVICES.map((d, idx) => (
-            <div key={d.kind} className="flex items-center gap-5 rounded-[22px] bg-panel2 px-7 py-6 shrink-0">
+            <div key={d.kind} className="rounded-[22px] bg-panel2 px-7 py-6 shrink-0">
               <div className="flex-1 min-w-0">
                 <div className="text-[23px] font-bold leading-snug">{d.label}</div>
-                <div className="text-[17px] text-grey mt-2 leading-relaxed">
-                  {DEVICE_SUB[d.kind] ?? "يدوي"}{d.paperMm ? ` · ورق ${ar(d.paperMm)} مم` : ""} · {d.enabled ? "شغال" : "على التوصيل"}
+                <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))"}}>
+                  <div className="fact"><span>بيشتغل إزاي</span><b>{DEVICE_SUB[d.kind] ?? "يدوي"}</b></div>
+                  {d.paperMm ? <div className="fact"><span>الورق</span><b>{ar(d.paperMm)} مم</b></div> : null}
+                  <div className="fact"><span>الحالة</span><b>{d.enabled ? "شغال" : "على التوصيل"}</b></div>
                 </div>
               </div>
               {d.kind === "barcode" ? (
-                <span className="h-[56px] px-6 rounded-[16px] bg-panel text-accent text-[18px] font-bold grid place-items-center whitespace-nowrap shrink-0">شغّال ✓</span>
+                <span className="mt-4 h-[56px] w-full rounded-[16px] bg-panel text-accent text-[18px] font-bold grid place-items-center whitespace-nowrap">شغّال ✓</span>
               ) : (
                 <button onClick={deviceAction(d.kind)}
-                  className={`h-[56px] px-6 rounded-[16px] text-[18px] font-bold whitespace-nowrap shrink-0 ${idx === 0 ? "bg-accent text-onaccent shadow-[0_2px_8px_rgb(62_18_32/.25)] hover:bg-accentlight" : "bg-panel text-accent hover:bg-pinksoft"}`}>
+                  className={`mt-4 w-full h-[56px] px-6 rounded-[16px] text-[18px] font-bold whitespace-nowrap ${idx === 0 ? "bg-accent text-onaccent shadow-[0_2px_8px_rgb(62_18_32/.25)] hover:bg-accentlight" : "bg-panel text-accent hover:bg-pinksoft"}`}>
                   {DEVICE_BTN[d.kind] ?? "وصّل واختبر"}
                 </button>
               )}
@@ -193,7 +198,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
           <div className="rounded-[22px] bg-panel2 px-7 py-6 shrink-0">
             <div className="text-[23px] font-bold leading-snug">من غير جهاز؟</div>
             <div className="text-[17px] text-grey mt-2 leading-relaxed">
-              كل حاجة ليها بديل يدوي: وزن يدوي · فاتورة من المتصفح · بحث بالاسم — الشغل ما بيقفش.
+              كل حاجة ليها بديل يدوي، والشغل ما بيقفش.
             </div>
           </div>
           <p className="text-[17px] text-grey leading-relaxed px-2">

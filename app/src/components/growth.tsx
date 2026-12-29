@@ -157,12 +157,12 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                   <div className="flex items-center gap-5 flex-wrap">
                     <div className="flex-1 min-w-[190px]">
                       <div className="text-[21px] font-bold leading-snug">{p.name}</div>
-                      <div className={sub}>
-                        {ROLE_LABEL[p.role as Role] ?? p.role}
-                        {p.branchName && <> · {p.branchName}</>}
-                        {" · "}حضر {ar(p.presentDays)} يوم
-                        {p.absentDays > 0 && <> · غاب {ar(p.absentDays)}</>}
-                        {p.advancesPiasters > 0 && <> · سلفة {egp(p.advancesPiasters)} ج</>}
+                      <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(125px,1fr))"}}>
+                        <div className="fact"><span>الشغلانة</span><b>{ROLE_LABEL[p.role as Role] ?? p.role}</b></div>
+                        {p.branchName && <div className="fact"><span>المكان</span><b>{p.branchName}</b></div>}
+                        <div className="fact"><span>حضر</span><b>{ar(p.presentDays)} يوم</b></div>
+                        {p.absentDays > 0 && <div className="fact danger"><span>غاب</span><b>{ar(p.absentDays)} يوم</b></div>}
+                        {p.advancesPiasters > 0 && <div className="fact"><span>سلفة</span><b>{egp(p.advancesPiasters)} ج</b></div>}
                       </div>
                     </div>
                     <div className="text-end shrink-0 min-w-[110px]">
@@ -297,9 +297,12 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                         {o.customerName}
                         <span className="text-accentlight font-semibold text-[17px]"> · {ar(o.code)}</span>
                       </div>
-                      <div className={sub}>
-                        {o.address} · {ar(o.phone)} · من {o.branchName} · {PAY[o.paymentMethod] ?? o.paymentMethod}
-                        {o.items > 1 && <> · {ar(o.items)} أصناف</>}
+                      <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(135px,1fr))"}}>
+                        <div className="fact"><span>العنوان</span><b>{o.address}</b></div>
+                        <div className="fact"><span>الموبايل</span><b>{ar(o.phone)}</b></div>
+                        <div className="fact"><span>من فرع</span><b>{o.branchName}</b></div>
+                        <div className="fact"><span>الدفع</span><b>{PAY[o.paymentMethod] ?? o.paymentMethod}</b></div>
+                        {o.items > 1 && <div className="fact"><span>أصناف</span><b>{ar(o.items)}</b></div>}
                       </div>
                       <div className="mt-2.5"><StatusText tone={st.tone}>{st.label}</StatusText></div>
                     </div>
@@ -331,7 +334,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                             {o.customerName}
                             <span className="text-accentlight font-semibold text-[17px]"> · {ar(o.code)}</span>
                           </div>
-                          <div className={sub}>{o.address} · من {o.branchName}</div>
+                          <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))"}}><div className="fact"><span>العنوان</span><b>{o.address}</b></div><div className="fact"><span>من فرع</span><b>{o.branchName}</b></div></div>
                         </div>
                         <StatusText tone={st.tone}>{st.label}</StatusText>
                         <div className="text-[22px] font-bold text-accent whitespace-nowrap shrink-0">
@@ -369,14 +372,16 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                   <div className="flex items-center gap-5 flex-wrap">
                     <div className="flex-1 min-w-[200px]">
                       <div className="text-[21px] font-bold leading-snug">{c.name}</div>
-                      <div className={sub}>
-                        {ar(c.phone)} · {ar(c.visits)} زيارة · اشترى بـ{egp(c.spentPiasters)} ج
+                      <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(135px,1fr))"}}>
+                        <div className="fact"><span>الموبايل</span><b>{ar(c.phone)}</b></div>
+                        <div className="fact"><span>زيارة</span><b>{ar(c.visits)}</b></div>
+                        <div className="fact"><span>اشترى بـ</span><b>{egp(c.spentPiasters)} ج</b></div>
                       </div>
                     </div>
                     <div className="text-end shrink-0 min-w-[100px]">
                       <div className="text-[30px] font-bold leading-none text-accent">{ar(c.points)}</div>
                       <div className="text-[16px] font-semibold text-accentlight mt-1.5">
-                        نقطة · {egp(c.points * 50)} ج
+                        نقطة = {egp(c.points * 50)} ج
                       </div>
                     </div>
                     <button disabled={pending || c.points <= 0} className={rowBtn}

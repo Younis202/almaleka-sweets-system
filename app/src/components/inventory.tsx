@@ -123,12 +123,13 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
                 className={`flex items-center gap-5 rounded-[22px] px-7 py-6 shrink-0 ${hero ? "bg-accent text-onaccent shadow-[0_4px_16px_rgb(62_18_32/.28)]" : "bg-panel2"}`}>
                 <div className="flex-1 min-w-0">
                   <div className="text-[23px] font-bold leading-snug">{i.itemName}{i.isIngredient ? " (خامة)" : ""}</div>
-                  <div className={`text-[17px] mt-2 leading-relaxed ${hero ? "text-onaccent/80" : exp.level === "danger" ? "text-danger font-semibold" : exp.level === "warning" || low ? "text-warn font-semibold" : "text-grey"}`}>
-                    {i.branchName} · {exp.text} · {status}
-                  </div>
-                  <div className={`text-[17px] mt-2 leading-relaxed ${hero ? "text-onaccent/70" : "text-grey"}`}>
-                    {isCashier ? "" : `قيمة التشغيلة ${egp(Math.round((i.qtyMilli / 1000) * i.unitCostPiasters))} ج · تكلفة الوحدة ${egp(i.unitCostPiasters)} ج`}
-                    {i.minStockQtyMilli > 0 ? `${isCashier ? "" : " · "}الحد الأدنى ${qtyLabel(i.minStockQtyMilli, i.isIngredient ? "WEIGHT" : i.sellBy)}` : ""}
+                  <div className={`facts compact mt-4 ${hero ? "on-accent" : "in-row"}`} style={{gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))"}}>
+                    <div className="fact"><span>المكان</span><b>{i.branchName}</b></div>
+                    <div className={`fact${exp.level === "danger" ? " danger" : ""}`}><span>الصلاحية</span><b>{exp.text}</b></div>
+                    <div className="fact"><span>الحالة</span><b>{status}</b></div>
+                    {!isCashier && <div className="fact"><span>قيمة التشغيلة</span><b>{egp(Math.round((i.qtyMilli / 1000) * i.unitCostPiasters))} ج</b></div>}
+                    {!isCashier && <div className="fact"><span>تكلفة الوحدة</span><b>{egp(i.unitCostPiasters)} ج</b></div>}
+                    {i.minStockQtyMilli > 0 && <div className="fact"><span>الحد الأدنى</span><b>{qtyLabel(i.minStockQtyMilli, i.isIngredient ? "WEIGHT" : i.sellBy)}</b></div>}
                   </div>
                 </div>
                 <div className={`text-[30px] font-bold whitespace-nowrap shrink-0 ${hero ? "" : "text-accent"}`}>

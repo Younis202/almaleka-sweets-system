@@ -353,17 +353,16 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
         {visible.length === 0 ? (
           <p className="text-grey text-[18px] px-6 pt-8">مفيش أصناف في القسم ده.</p>
         ) : (
-          <div className="flex-1 min-h-0 overflow-y-auto scroll-thin grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 auto-rows-[clamp(208px,29vh,240px)] content-start gap-4 xl:gap-5 px-1 pb-1">
+          <div className="flex-1 min-h-0 overflow-y-auto scroll-thin grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 auto-rows-[clamp(184px,25vh,216px)] content-start gap-4 xl:gap-5 px-2 pt-2 pb-2">
             {visible.map((p, i) => {
               const stock = p.stockByBranch[branchId] ?? 0;
               const low = stock < p.minStockQtyMilli;
               const out = stock <= 0;
               return (
                 <button key={p.id} onClick={() => add(p.id, p.sellBy)} disabled={out}
-                  className={`relative text-start h-full min-h-0 flex flex-col rounded-[26px] bg-panel overflow-hidden shadow-[0_2px_12px_rgb(60_30_35/.08)] active:translate-y-px ${cart[p.id] ? "ring-[3px] ring-accent" : ""} disabled:opacity-45`}>
-                  <span className="relative block shrink-0 h-[86px] xl:h-[92px] overflow-hidden" style={{ background: ["#c98a4b", "#e3c07a", "#b5763f", "#8a9a5b", "#dd9a52", "#9a6a55", "#641f31", "#d9b98c", "#6b4a3f"][i % 9] }}>
-                    <i aria-hidden className="absolute -start-8 -top-10 w-32 h-32 rounded-full bg-white/20" />
-                    <span className="absolute bottom-4 start-5 rounded-[12px] bg-[#21181b] text-white px-3 xl:px-4 py-2 text-[16px] xl:text-[18px] font-bold whitespace-nowrap">{egp(p.pricePiasters)} ج / {unitLabel(p.sellBy)}</span>
+                  className={`pos-tile relative text-start h-full min-h-0 flex flex-col rounded-[26px] bg-panel overflow-hidden shadow-[0_2px_12px_rgb(60_30_35/.08)] active:translate-y-px ${cart[p.id] ? "ring-[3px] ring-accent" : ""} disabled:opacity-45`}>
+                  <span className="relative block shrink-0 h-[64px] xl:h-[68px] overflow-hidden" style={{ background: ["#c98a4b", "#e3c07a", "#b5763f", "#8a9a5b", "#dd9a52", "#9a6a55", "#641f31", "#d9b98c", "#6b4a3f"][i % 9] }}>
+                    <span className="absolute top-1/2 -translate-y-1/2 start-5 rounded-[12px] bg-[#21181b] text-white px-3 xl:px-4 py-2 text-[16px] xl:text-[18px] font-bold whitespace-nowrap">{egp(p.pricePiasters)} ج / {unitLabel(p.sellBy)}</span>
                   </span>
                   <span className="flex items-center justify-between gap-3 px-4 xl:px-6 py-4 w-full flex-1 min-h-0">
                     <span className="min-w-0">
@@ -385,7 +384,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
       <Panel className="invoice-dark !bg-[#21181b] text-white">
         <div className="flex gap-1.5 mx-4 sm:mx-6 2xl:mx-8 mt-5 p-1.5 rounded-[18px] bg-white/10 shrink-0">
           {([["sale", "فاتورة"], ["held", heldHere.length ? `معلقة (${ar(heldHere.length)})` : "معلقة"], ["return", "مرتجع"]] as const).map(([m, label]) => (
-            <button key={m} onClick={() => setMode(m)} className={`flex-1 h-[52px] px-5 rounded-[14px] text-[18px] ${mode === m ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>{label}</button>
+            <button key={m} onClick={() => setMode(m)} className={`seg-btn flex-1 h-[52px] px-5 rounded-[14px] text-[18px] ${mode === m ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>{label}</button>
           ))}
         </div>
         <div className="flex items-center justify-between gap-4 px-4 sm:px-6 2xl:px-8 pt-4 pb-1 shrink-0">
@@ -405,8 +404,8 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
           <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-4 sm:px-6 2xl:px-8 pt-4 pb-8 space-y-4">
             <p className="text-[19px] font-semibold text-white/90 pb-1">كمّلها بضغطة — المعلقة بتتحفظ حتى لو قفلت الشاشة.</p>
             {heldHere.length === 0 && (
-              <div className="bg-white/10 rounded-[24px] px-7 py-7">
-                <div className="text-[22px] font-bold">مفيش فواتير معلقة</div>
+              <div className="bg-white/10 rounded-[24px] px-7 py-7 min-h-[46vh] flex flex-col justify-center">
+                <div className="text-[26px] font-bold">مفيش فواتير معلقة</div>
                 <p className="mt-2.5 text-grey text-[17px] leading-relaxed">علّق فاتورة من زرار «علّق» تحت الفاتورة، وارجع كمّلها من هنا.</p>
               </div>
             )}
@@ -466,9 +465,9 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                         <p className="mt-2 text-grey text-[17px] leading-relaxed">اتشرى {qtyLabel(l.qtyMilli, l.sellBy)}{l.returnedQtyMilli ? ` · رجع قبل كده ${qtyLabel(l.returnedQtyMilli, l.sellBy)}` : ""}</p>
                       </div>
                       <div className="flex items-center gap-1 shrink-0 rounded-full bg-white p-1">
-                        <button aria-label="قلل المرتجع" disabled={q <= 0} onClick={() => setRetQty((v) => ({ ...v, [l.id]: Math.max(0, q - stepOf(l.sellBy)) }))} className="w-11 h-11 rounded-full bg-accent text-white grid place-items-center disabled:opacity-40"><Minus size={18} /></button>
+                        <button aria-label="قلل المرتجع" disabled={q <= 0} onClick={() => setRetQty((v) => ({ ...v, [l.id]: Math.max(0, q - stepOf(l.sellBy)) }))} className="qty-btn w-11 h-11 rounded-full bg-accent text-white grid place-items-center disabled:opacity-40"><Minus size={18} /></button>
                         <span className="min-w-[48px] px-1 text-center text-[17px] font-bold text-[#21181b]">{ar(q / 1000)}</span>
-                        <button aria-label="زوّد المرتجع" disabled={q >= left} onClick={() => setRetQty((v) => ({ ...v, [l.id]: Math.min(left, q + stepOf(l.sellBy)) }))} className="w-11 h-11 rounded-full bg-accent text-white grid place-items-center disabled:opacity-40"><Plus size={18} /></button>
+                        <button aria-label="زوّد المرتجع" disabled={q >= left} onClick={() => setRetQty((v) => ({ ...v, [l.id]: Math.min(left, q + stepOf(l.sellBy)) }))} className="qty-btn w-11 h-11 rounded-full bg-accent text-white grid place-items-center disabled:opacity-40"><Plus size={18} /></button>
                       </div>
                     </div>
                   );
@@ -516,7 +515,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                     <div key={i} className="flex items-center justify-between gap-4 py-3">
                       <div className="min-w-0">
                         <div className="text-[20px] font-bold">{l.name}</div>
-                        <p className="mt-1.5 text-grey text-[16px] leading-relaxed">{l.qty}</p>
+                        <p className="mt-1.5 text-grey text-[17px] leading-relaxed">{l.qty}</p>
                       </div>
                       <b className="text-[20px] shrink-0">{egp(l.amount)} ج</b>
                     </div>
@@ -548,7 +547,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
           <>
             <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-4 sm:px-6 2xl:px-8 pt-4">
               {lines.length === 0 && (
-                <div className="space-y-4 pb-2">
+                <div className="h-full flex flex-col gap-4 pb-2">
                   <div className="bg-white/10 rounded-[24px] px-7 py-7">
                     <div className="text-[22px] font-bold">ابدأ البيع</div>
                   </div>
@@ -562,11 +561,11 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                       <p className="mt-2.5 text-grey text-[16px]">مبيعات النهارده</p>
                     </div>
                   </div>}
-                  <div className="bg-white/10 rounded-[24px] px-6 py-5">
+                  <div className="flex-1 bg-white/10 rounded-[24px] px-6 py-5 flex flex-col">
                     <div className="text-[19px] font-bold pb-2">{data.ops.bestSellers.length ? "الأكثر مبيعًا آخر ١٤ يوم" : "الأصناف"}</div>
                     {[...data.products].filter((x) => (x.stockByBranch[branchId] ?? 0) > 0).sort((a, b) => (bestRank.get(a.id) ?? 99) - (bestRank.get(b.id) ?? 99)).slice(0, 4).map((x) => (
                       <button key={x.id} onClick={() => add(x.id, x.sellBy)}
-                        className="w-full flex items-center justify-between gap-3 py-3 text-start rounded-[14px] hover:bg-white/10 px-2 -mx-2">
+                        className="plain-btn flex-1 w-full flex items-center justify-between gap-3 py-3 text-start rounded-[14px] hover:bg-white/10 px-2 -mx-2">
                         <span className="min-w-0">
                           <span className="block text-[18px] font-bold leading-snug">{x.name}</span>
                           <span className="block mt-1 text-grey text-[16px]">{egp(x.pricePiasters)} ج/{unitLabel(x.sellBy)}</span>
@@ -591,18 +590,33 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                       <b className="text-[21px] shrink-0 whitespace-nowrap leading-snug">{egp(Math.round((qtyMilli / 1000) * p.pricePiasters))} <span className="text-[16px] text-grey">ج</span></b>
                     </div>
                     <div className="mt-1.5 flex items-center justify-between gap-3">
-                      <p className="text-grey text-[16px] leading-relaxed min-w-0">
+                      <p className="text-grey text-[17px] leading-relaxed min-w-0">
                         {p.sellBy === "WEIGHT" ? `${ar(qtyMilli / 1000)} كجم` : qtyLabel(qtyMilli, p.sellBy)} · {egp(p.pricePiasters)} ج/{unitLabel(p.sellBy)}
                       </p>
                       <div className="flex items-center gap-1 shrink-0 rounded-full bg-white p-1">
-                        <button aria-label="قلل" onClick={() => bump(p.id, p.sellBy, -1)} className="w-11 h-11 rounded-full bg-accent text-white grid place-items-center"><Minus size={18} /></button>
+                        <button aria-label="قلل" onClick={() => bump(p.id, p.sellBy, -1)} className="qty-btn w-11 h-11 rounded-full bg-accent text-white grid place-items-center"><Minus size={18} /></button>
                         <span className="min-w-[40px] px-0.5 text-center text-[17px] font-bold text-[#21181b]">{ar(qtyMilli / 1000)}</span>
-                        <button aria-label="زوّد" onClick={() => bump(p.id, p.sellBy, 1)} className="w-11 h-11 rounded-full bg-accent text-white grid place-items-center"><Plus size={18} /></button>
+                        <button aria-label="زوّد" onClick={() => bump(p.id, p.sellBy, 1)} className="qty-btn w-11 h-11 rounded-full bg-accent text-white grid place-items-center"><Plus size={18} /></button>
                       </div>
                     </div>
                   </div>
                 ))}
               </div>
+              {lines.length > 0 && lines.length < 4 && (
+                <div className="mt-4 bg-white/10 rounded-[24px] px-6 py-5">
+                  <div className="text-[19px] font-bold pb-2">ضيف بسرعة</div>
+                  {[...data.products].filter((x) => (x.stockByBranch[branchId] ?? 0) > 0 && !lines.some((l) => l.p.id === x.id)).sort((a, b) => (bestRank.get(a.id) ?? 99) - (bestRank.get(b.id) ?? 99)).slice(0, 3).map((x) => (
+                    <button key={x.id} onClick={() => add(x.id, x.sellBy)}
+                      className="plain-btn w-full flex items-center justify-between gap-3 py-3.5 text-start rounded-[14px] hover:bg-white/10 px-2 -mx-2">
+                      <span className="min-w-0">
+                        <span className="block text-[18px] font-bold leading-snug">{x.name}</span>
+                        <span className="block mt-1 text-grey text-[16px]">{egp(x.pricePiasters)} ج/{unitLabel(x.sellBy)}</span>
+                      </span>
+                      <span className="shrink-0 w-11 h-11 rounded-full bg-accent text-onaccent grid place-items-center"><Plus size={20} strokeWidth={2.4} /></span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             {lines.length > 0 && (
@@ -613,7 +627,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                   <span className="px-2 text-[19px] font-bold shrink-0">٪</span>
                   {[0, 5, 10, 15].map((v) => (
                     <button key={v} onClick={() => setDiscountPct(v)}
-                      className={`flex-1 min-w-[46px] h-11 px-1 whitespace-nowrap rounded-[14px] text-[17px] ${discountPct === v ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>
+                      className={`seg-btn flex-1 min-w-[46px] h-12 px-1 whitespace-nowrap rounded-[14px] text-[17px] ${discountPct === v ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>
                       {`${ar(v)}٪`}
                     </button>
                   ))}
@@ -642,7 +656,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                     <label key={m} className="flex items-center justify-between gap-4 bg-white/10 rounded-[20px] px-6 py-4">
                       <span>
                         <span className="block text-[20px] font-bold">{label}</span>
-                        <span className="block mt-1.5 text-grey text-[16px] leading-relaxed">{sub}</span>
+                        <span className="block mt-1.5 text-grey text-[17px] leading-relaxed">{sub}</span>
                       </span>
                       <span className="flex items-baseline gap-2 shrink-0">
                         <input value={splitAmts[m]} onChange={(e) => setSplitAmts((v) => ({ ...v, [m]: e.target.value }))} inputMode="numeric" placeholder="٠"
@@ -703,10 +717,10 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
               <div className="flex gap-1.5 p-1.5 rounded-[18px] bg-white/10">
                 {([["CASH", "كاش"], ["CARD", "فيزا"], ["WALLET", "محفظة"]] as const).map(([m, label]) => (
                   <button key={m} onClick={() => { setPay(m); setSplit(false); }}
-                    className={`flex-1 h-12 rounded-[14px] text-[18px] ${!split && pay === m ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>{label}</button>
+                    className={`seg-btn flex-1 h-12 rounded-[14px] text-[18px] ${!split && pay === m ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>{label}</button>
                 ))}
                 <button onClick={() => setSplit(true)}
-                  className={`flex-1 h-12 rounded-[14px] text-[18px] ${split ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>مقسم</button>
+                  className={`seg-btn flex-1 h-12 rounded-[14px] text-[18px] ${split ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>مقسم</button>
               </div>
               <button onClick={() => void complete()}
                 disabled={busy || lines.length === 0 || (split && splitSum !== totalPiasters) || (needsManager && managerPin.length < 4) || (!split && pay === "CASH" && paid !== "" && paidPiasters < totalPiasters) || (split && paid !== "" && paidPiasters < (splitPayments.find((x) => x.method === "CASH")?.amountPiasters ?? 0))}

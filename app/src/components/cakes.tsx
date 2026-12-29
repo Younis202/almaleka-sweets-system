@@ -92,13 +92,13 @@ export default function Cakes({ data, branchId, notify }: {
       <Panel className="min-h-0">
         <div className="px-8 pt-7 pb-5 shrink-0">
           <h2 className="text-[28px] font-bold leading-snug">الطلبات حسب الحالة</h2>
-          <div className="text-[17px] text-grey mt-2">{branchName} — الأقرب للتسليم الأول</div>
+          <div className="text-[17px] font-semibold text-accentlight mt-2.5">{branchName}</div>
           <div className="flex flex-wrap gap-3 mt-5">
             {FILTERS.map((f) => (
               <button key={f} onClick={() => setFilter(f)}
                 className={`h-[52px] px-6 rounded-full text-[18px] ${filter === f ? "bg-accent text-onaccent font-bold shadow-[0_2px_8px_rgb(62_18_32/.25)]" : "bg-panel2 text-grey font-medium hover:text-ink"}`}>
                 {FILTER_LABEL[f]}
-                {!["الكل","DELIVERED","CANCELLED"].includes(f) && <span className={filter === f ? "text-onaccent/75" : "text-faint"}> {ar(scoped.filter((c) => f === "LATE" ? isLate(c) : c.status === f).length)}</span>}
+                {!["الكل","DELIVERED","CANCELLED"].includes(f) && scoped.filter((c) => f === "LATE" ? isLate(c) : c.status === f).length > 0 && <span className={filter === f ? "text-onaccent/75" : "text-faint"}> {ar(scoped.filter((c) => f === "LATE" ? isLate(c) : c.status === f).length)}</span>}
               </button>
             ))}
           </div>
@@ -115,15 +115,18 @@ export default function Cakes({ data, branchId, notify }: {
               <div
                 className={`flex items-center gap-5 rounded-[22px] px-7 py-6 ${hero ? "bg-accent text-onaccent shadow-[0_4px_16px_rgb(62_18_32/.28)]" : "bg-panel2"}`}>
                 <div className="flex-1 min-w-0">
-                  <div className="text-[23px] font-bold leading-snug">{o.customerName} · {o.description}</div>
-                  <div className={`text-[17px] mt-2 leading-relaxed ${hero ? "text-onaccent/80" : lateRow ? "text-danger font-semibold" : "text-grey"}`}>
-                    {lateRow ? "متأخر" : st.label} · التسليم {pickupLabel(o.pickupAt)} · {o.branchName}
-                    {isFactory ? "" : balancePiasters > 0 ? ` · باقي ${egp(balancePiasters)} ج` : " · خالص"}
-                  </div>
-                  <div className={`text-[17px] mt-2 leading-relaxed ${hero ? "text-onaccent/70" : "text-grey"}`}>
-                    {o.inscription ? `«${o.inscription}» · ` : ""}{ar(o.code)}
-                    {isFactory ? "" : ` · ${ar(o.customerPhone)} · إجمالي ${egp(o.totalPiasters)} ج · عربون ${egp(o.depositPiasters)} ج`}
-                    {o.status === "CANCELLED" && !isFactory ? ` · اترد ${egp(o.refundPiasters)} ج${o.cancelReason ? ` · ${o.cancelReason}` : ""}` : ""}
+                  <div className="text-[23px] font-bold leading-snug">{o.customerName} — {o.description}</div>
+                  <div className={`facts compact mt-4 ${hero ? "on-accent" : "in-row"}`} style={{gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))"}}>
+                    <div className="fact"><span>الحالة</span><b className={lateRow && !hero ? "text-danger" : ""}>{lateRow ? "متأخر" : st.label}</b></div>
+                    <div className="fact"><span>التسليم</span><b>{pickupLabel(o.pickupAt)}</b></div>
+                    <div className="fact"><span>الفرع</span><b>{o.branchName}</b></div>
+                    {!isFactory && <div className="fact"><span>الباقي</span><b>{balancePiasters > 0 ? `${egp(balancePiasters)} ج` : "خالص"}</b></div>}
+                    {!isFactory && <div className="fact"><span>العربون</span><b>{egp(o.depositPiasters)} ج</b></div>}
+                    {!isFactory && <div className="fact"><span>الإجمالي</span><b>{egp(o.totalPiasters)} ج</b></div>}
+                    {!isFactory && <div className="fact"><span>الموبايل</span><b>{ar(o.customerPhone)}</b></div>}
+                    <div className="fact"><span>رقم الطلب</span><b>{ar(o.code)}</b></div>
+                    {o.inscription && <div className="fact"><span>الكتابة بالحرف</span><b>«{o.inscription}»</b></div>}
+                    {o.status === "CANCELLED" && !isFactory && <div className="fact danger"><span>اترد للزبون</span><b>{egp(o.refundPiasters)} ج{o.cancelReason ? ` — ${o.cancelReason}` : ""}</b></div>}
                   </div>
                 </div>
                 {st.action && !(isFactory && o.status === "READY") ? (
@@ -204,14 +207,12 @@ export default function Cakes({ data, branchId, notify }: {
             .map((o, i) => (
             <div key={o.id} className={`rounded-[22px] px-7 py-6 shrink-0 ${i === 0 ? "bg-accent text-onaccent shadow-[0_4px_16px_rgb(62_18_32/.28)]" : "bg-panel2"}`}>
               <div className="text-[22px] font-bold leading-snug">{o.description}</div>
-              <div className={`text-[17px] mt-2 leading-relaxed ${i === 0 ? "text-onaccent/80" : "text-grey"}`}>
-                {o.status === "NEW" ? "جديد لسه ما بدأش" : "بيتحضّر"} · التسليم {pickupLabel(o.pickupAt)} · {o.branchName}
+              <div className={`facts compact mt-4 ${i === 0 ? "on-accent" : "in-row"}`} style={{gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))"}}>
+                <div className="fact"><span>الحالة</span><b>{o.status === "NEW" ? "جديد لسه ما بدأش" : "بيتحضّر"}</b></div>
+                <div className="fact"><span>التسليم</span><b>{pickupLabel(o.pickupAt)}</b></div>
+                <div className="fact"><span>الفرع</span><b>{o.branchName}</b></div>
+                {o.inscription && <div className="fact"><span>الكتابة بالحرف</span><b>«{o.inscription}»</b></div>}
               </div>
-              {o.inscription && (
-                <div className={`text-[17px] mt-2 leading-relaxed ${i === 0 ? "text-onaccent/70" : "text-grey"}`}>
-                  الكتابة بالحرف: «{o.inscription}»
-                </div>
-              )}
             </div>
           ))}
           {open.filter((o) => o.status === "NEW" || o.status === "PREP").length === 0 && (

@@ -67,15 +67,16 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
               <div key={s.id}
                 className={`flex items-center gap-5 rounded-[22px] px-7 py-6 shrink-0 flex-wrap ${hero ? "bg-accent text-onaccent shadow-[0_4px_16px_rgb(62_18_32/.28)]" : "bg-panel2"}`}>
                 <div className="flex-1 min-w-0">
-                  <div className="text-[23px] font-bold leading-snug">{s.branchName} · {s.userName}</div>
-                  <div className={`text-[17px] mt-2 leading-relaxed ${hero ? "text-onaccent/80" : "text-grey"}`}>
-                    {isOpenShift
-                      ? `مفتوحة من ${timeLabel(s.openedAt)} · ${ar(s.invoices)} فاتورة`
-                      : `مقفولة · اتفتحت ${timeLabel(s.openedAt)} · ${ar(s.invoices)} فاتورة · الفرق ${s.variancePiasters == null ? "—" : s.variancePiasters === 0 ? "صفر" : `${s.variancePiasters > 0 ? "+" : ""}${egp(s.variancePiasters)} ج`}`}
-                  </div>
-                  <div className={`text-[17px] mt-2 leading-relaxed ${hero ? "text-onaccent/70" : "text-grey"}`}>
-                    عهدة {egp(s.openingCashPiasters)} ج{isOpenShift && isCashier ? "" : ` · مبيعات نقدية ${egp(s.cashSalesPiasters)} ج`}
-                    {isOpenShift ? " · لسه ما اتعدّش" : ` · المتوقع ${s.expectedCashPiasters != null ? `${egp(s.expectedCashPiasters)} ج` : "—"} · معدود ${s.countedCashPiasters != null ? `${egp(s.countedCashPiasters)} ج` : "—"}`}
+                  <div className="text-[23px] font-bold leading-snug">{s.branchName} — {s.userName}</div>
+                  <div className={`facts compact mt-4 ${hero ? "on-accent" : "in-row"}`} style={{gridTemplateColumns:"repeat(auto-fit,minmax(135px,1fr))"}}>
+                    <div className="fact"><span>الحالة</span><b>{isOpenShift ? "مفتوحة" : "مقفولة"}</b></div>
+                    <div className="fact"><span>اتفتحت</span><b>{timeLabel(s.openedAt)}</b></div>
+                    <div className="fact"><span>فاتورة</span><b>{ar(s.invoices)}</b></div>
+                    <div className="fact"><span>العهدة</span><b>{egp(s.openingCashPiasters)} ج</b></div>
+                    {!(isOpenShift && isCashier) && <div className="fact"><span>مبيعات نقدية</span><b>{egp(s.cashSalesPiasters)} ج</b></div>}
+                    {!isOpenShift && <div className="fact"><span>المتوقع</span><b>{s.expectedCashPiasters != null ? `${egp(s.expectedCashPiasters)} ج` : "—"}</b></div>}
+                    {!isOpenShift && <div className="fact"><span>المعدود</span><b>{s.countedCashPiasters != null ? `${egp(s.countedCashPiasters)} ج` : "—"}</b></div>}
+                    {!isOpenShift && <div className="fact"><span>الفرق</span><b>{s.variancePiasters == null ? "—" : s.variancePiasters === 0 ? "صفر" : `${s.variancePiasters > 0 ? "+" : ""}${egp(s.variancePiasters)} ج`}</b></div>}
                   </div>
                 </div>
                 <div className="flex flex-col items-end gap-3 flex-1 min-w-[170px] ms-auto">

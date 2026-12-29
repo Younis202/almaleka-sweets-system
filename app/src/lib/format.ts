@@ -7,7 +7,8 @@ export const formatLocale = (): Locale => current;
 
 const AR = ["٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"];
 export const ar = (v: number | string): string =>
-  current === "en"
+  current !== "en" && (v === 0 || v === "0") ? "صفر\u00a0"
+  : current === "en"
     ? String(v).replace(/[٠-٩]/g, (d) => String(AR.indexOf(d))).replace(/٫/g, ".").replace(/٬/g, ",")
     : String(v).replace(/[0-9]/g, (d) => AR[Number(d)]).replace(/\./g, "٫");
 
@@ -21,7 +22,8 @@ export const num = (v: number, dec = 0): string =>
     : ar(v.toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec }).replace(/,/g, "٬"));
 
 export const pct = (v: number, dec = 0): string =>
-  current === "en" ? `${v.toFixed(dec)}%` : `${ar(v.toFixed(dec))}٪`;
+  v === 0 ? (current === "en" ? "0%" : "صفر\u00a0٪")
+  : current === "en" ? `${v.toFixed(dec)}%` : `${ar(v.toFixed(dec))}٪`;
 
 export const egp = (piasters: number): string => money(Math.round(piasters / 100));
 export const qtyLabel = (qtyMilli: number, sellBy: string): string => {

@@ -82,8 +82,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
             return (<>
             <Panel className="px-8 py-7">
               <h2 className="text-[28px] font-bold leading-snug">{myBranch.name} — فرعك</h2>
-              <div className="mt-4 text-[56px] font-bold leading-none">{egp(sales)} <span className="text-[22px] text-grey">ج</span></div>
-              <div className="facts on-panel mt-4">
+              <div className="facts on-panel mt-5">
                 <div className="fact"><span>مبيعات اليوم</span><b>{egp(sales)} ج</b></div>
                 <div className="fact"><span>فاتورة</span><b>{ar(d?.invoices ?? 0)}</b></div>
                 <div className="fact"><span>هالك</span><b>{pct(d?.wastePct ?? 0, 1)}</b></div>
@@ -146,7 +145,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                     {arriving ? "تحويلات معتمدة لسه ما اتستلمتش" : "مفيش تحويلات في الطريق"}
                   </p>
                 </div>
-                <b className="text-[30px] font-bold leading-none text-grey shrink-0 whitespace-nowrap">{ar(arriving)}</b>
+                <b className="text-[30px] font-bold leading-none shrink-0 whitespace-nowrap">{arriving ? ar(arriving) : "صفر"}</b>
               </div>
             </Panel>
             );
@@ -154,8 +153,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
           return (
             <Panel key={b.id} className="px-8 py-7">
               <h2 className="text-[28px] font-bold leading-snug">{b.name}</h2>
-              <div className="mt-4 text-[56px] font-bold leading-none">{egp(sales)} <span className="text-[22px] text-grey">ج</span></div>
-              <div className="facts on-panel mt-4">
+              <div className="facts on-panel mt-5">
                 <div className="fact"><span>مبيعات اليوم</span><b>{egp(sales)} ج</b></div>
                 <div className="fact"><span>فاتورة</span><b>{ar(d?.invoices ?? 0)}</b></div>
                 <div className="fact"><span>هالك</span><b>{pct(d?.wastePct ?? 0, 1)}</b></div>
@@ -175,7 +173,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                     {shift ? `وردية مفتوحة · ${shift.userName}` : "مفيش وردية مفتوحة"}
                   </p>
                 </div>
-                <b className="text-[30px] font-bold leading-none text-grey shrink-0 whitespace-nowrap">{egp(d?.cashPiasters ?? 0)} ج</b>
+                <b className="text-[30px] font-bold leading-none shrink-0 whitespace-nowrap">{egp(d?.cashPiasters ?? 0)} ج</b>
               </div>
             </Panel>
           );
@@ -188,9 +186,6 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
           <div className="flex items-center justify-between gap-4 px-8 pt-7 pb-4 shrink-0">
             <div>
               <h2 className="text-[26px] font-bold">تحويلات مستنية</h2>
-              <p className="mt-2 text-grey text-[16px] leading-relaxed">
-                {waiting ? `${ar(waiting)} تحويل لسه ما وصلش — الاعتماد والفرق باينين` : "مفيش تحويلات مستنية دلوقتي"}
-              </p>
             </div>
             <button onClick={() => setFormOpen((v) => !v)}
               className="h-[52px] px-6 shrink-0 rounded-[16px] bg-pinksoft text-accent text-[17px] font-bold hover:bg-accent hover:text-onaccent">
@@ -257,13 +252,13 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
               const diffs = t.lines.filter((l) => l.receivedQtyMilli !== null && l.receivedQtyMilli !== l.qtyMilli);
               const primary = t.id === firstActionable;
               return (
-                <div key={t.id} className="flex items-center justify-between gap-5 bg-panel2 rounded-[22px] px-7 py-6">
+                <div key={t.id} className="bg-panel2 rounded-[22px] px-7 py-6">
                   <div className="min-w-0">
                     <div className={`text-[22px] font-bold leading-snug ${t.status === "RECEIVED_DIFF" ? "text-danger" : ""}`}>
                       {ar(t.code)} · {st.label}
                     </div>
                     <div className="mt-2 text-[17px] font-semibold text-grey">{t.fromName} ← {t.toName}{t.note ? ` — ${t.note}` : ""}</div>
-                    <div className="facts mt-3">
+                    <div className="facts mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))"}}>
                       {t.lines.map((l, li) => (
                         <div key={li} className="fact"><span>{l.productName}</span><b>{qtyLabel(l.qtyMilli, l.sellBy)}</b></div>
                       ))}
@@ -275,18 +270,18 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                   {st.action && canAct(t) ? (
                     <button disabled={pending}
                       onClick={() => t.status === "PENDING" ? setApproveId(t.id) : run(() => transferReceiveAction(t.id))}
-                      className={`h-[56px] px-7 shrink-0 rounded-[16px] text-[18px] font-bold disabled:opacity-45 ${primary
+                      className={`mt-4 w-full h-[56px] px-7 rounded-[16px] text-[18px] font-bold disabled:opacity-45 ${primary
                         ? "bg-accent text-onaccent shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight"
                         : "bg-pinksoft text-accent hover:bg-accent hover:text-onaccent"}`}>
                       {st.action}
                     </button>
                   ) : t.status === "RECEIVED_DIFF" && ["OWNER","ADMIN"].includes(data.user.role) ? (
                     <button disabled={pending} onClick={() => run(() => transferResolveDiffAction(t.id))}
-                      className="h-[56px] px-7 shrink-0 rounded-[16px] text-[18px] font-bold disabled:opacity-45 bg-accent text-onaccent shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight">
+                      className="mt-4 w-full h-[56px] px-7 rounded-[16px] text-[18px] font-bold disabled:opacity-45 bg-accent text-onaccent shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight">
                       اقبل الفرق واقفل
                     </button>
                   ) : (
-                    <span className="min-h-[56px] px-5 py-2 shrink-0 max-w-[46%] rounded-[16px] bg-panel inline-flex items-center justify-center text-center leading-tight text-[17px] font-bold text-grey">{st.label}</span>
+                    <span className="mt-4 min-h-[56px] px-5 py-2 w-full rounded-[16px] bg-panel inline-flex items-center justify-center text-center leading-tight text-[17px] font-bold text-grey">{st.label}</span>
                   )}
                 </div>
               );
@@ -298,9 +293,6 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
         <Panel>
           <div className="px-8 pt-7 pb-4 shrink-0">
             <h2 className="text-[26px] font-bold">مخزون محتاج متابعة</h2>
-            <p className="mt-2 text-grey text-[16px] leading-relaxed">
-              الأقرب للحد الأدنى الأول{belowMin ? ` · ${ar(belowMin)} صنف تحت الحد في الفروع` : ""} — اللي قرب يخلص بيطلب تحويل
-            </p>
           </div>
           <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 pb-7 space-y-3.5">
             {stockRows.length === 0 && (
@@ -315,20 +307,20 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
               const nearMin = s.ratio < 1.1;
               const expiring = days !== null && days <= 1;
               return (
-                <div key={s.id} className="flex items-center justify-between gap-5 bg-panel2 rounded-[22px] px-7 py-6">
+                <div key={s.id} className="bg-panel2 rounded-[22px] px-7 py-6">
                   <div className="min-w-0">
                     <div className="text-[22px] font-bold leading-snug">
                       {s.itemName}{nearMin ? " — الأقرب للحد الأدنى" : expiring ? " — قرب ينتهي" : ""}
                     </div>
                     <div className="mt-2 text-[17px] font-semibold text-grey">{s.branchName}</div>
-                    <div className="facts mt-3">
+                    <div className="facts mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))"}}>
                       <div className="fact"><span>باقي</span><b>{qtyLabel(s.qtyMilli, s.sellBy)}</b></div>
                       <div className="fact"><span>الحد</span><b>{qtyLabel(s.minStockQtyMilli, s.sellBy)}</b></div>
                       {days !== null && <div className={`fact${expiring ? " danger" : ""}`}><span>الصلاحية</span><b>{days <= 0 ? "ينتهي الليلة" : days === 1 ? "ينتهي بكرة" : `بعد ${ar(days)} أيام`}</b></div>}
                     </div>
                   </div>
                   <button onClick={() => requestTransfer(s.branchId, s.productId)}
-                    className={`h-[56px] px-7 shrink-0 rounded-[16px] text-[18px] font-bold ${i === 0
+                    className={`mt-4 w-full h-[56px] px-7 rounded-[16px] text-[18px] font-bold ${i === 0
                       ? "bg-accent text-onaccent shadow-[0_3px_0_rgb(62_18_32)] hover:bg-accentlight"
                       : "bg-pinksoft text-accent hover:bg-accent hover:text-onaccent"}`}>
                     {s.branchId === factory?.id ? "حوّل لفرع" : "اطلب تحويل"}

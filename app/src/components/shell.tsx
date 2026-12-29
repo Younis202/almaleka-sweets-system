@@ -983,9 +983,12 @@ function Owner({ data, go }: { data: Snapshot; go: (s: Screen) => void }) {
                   <div className="h-[14px] rounded-full bg-panel2 mt-3 overflow-hidden" role="progressbar" aria-label={`${r.branchName} من الهدف`} aria-valuenow={Math.round(r.targetPct)} aria-valuemin={0} aria-valuemax={100}>
                     <div className="h-full rounded-full bg-pink" style={{width:`${Math.min(100,Math.max(0,r.targetPct))}%`}}/>
                   </div>
-                  <div className="text-[17px] text-grey mt-3 leading-relaxed">
-                    مبيعات {egp(r.salesPiasters)} ج · هامش {pct(r.marginPct)} · هالك {pct(r.wastePct, 1)} · {status}
-                    <br/>{shift ? `${shift.userName} · وردية مفتوحة` : "إنتاج وتوزيع"}
+                  <div className="facts on-panel mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(125px,1fr))"}}>
+                    <div className="fact"><span>مبيعات الفترة</span><b>{egp(r.salesPiasters)} ج</b></div>
+                    <div className="fact"><span>الهامش</span><b>{pct(r.marginPct)}</b></div>
+                    <div className="fact"><span>الهالك</span><b>{pct(r.wastePct, 1)}</b></div>
+                    <div className="fact"><span>الحالة</span><b>{status}</b></div>
+                    <div className="fact"><span>الوردية</span><b>{shift ? `${shift.userName} — مفتوحة` : "إنتاج وتوزيع"}</b></div>
                   </div>
                 </div>
               );
@@ -1008,10 +1011,11 @@ function Owner({ data, go }: { data: Snapshot; go: (s: Screen) => void }) {
               </div>
             ))}
           </div>
-          <p className="text-[18px] text-grey mt-8">
-            الفترة: آخر ٢٥ يوم · كل الفروع · لحد {data.todayLabel}
-            {data.demoData ? " · بيانات تجريبية للعرض" : ""}
-          </p>
+          <div className="facts on-panel mt-8" style={{gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))"}}>
+            <div className="fact"><span>الفترة</span><b>آخر ٢٥ يوم</b></div>
+            <div className="fact"><span>النطاق</span><b>كل الفروع</b></div>
+            <div className="fact"><span>لحد</span><b>{data.todayLabel}</b></div>
+          </div>
         </section>
       </div>
 

@@ -1130,11 +1130,11 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
           <button onClick={listening ? () => recRef.current?.stop() : listen} disabled={!supported}
             aria-label={listening ? L("وقف السمع", "Stop listening") : L("اضغط واتكلم", "Tap and speak")}
             aria-pressed={listening}
-            className={`mt-5 w-[112px] h-[112px] rounded-full shadow-[0_4px_0_rgb(62_18_32)] grid place-items-center text-onaccent disabled:opacity-40 bg-accent focus-visible:outline-4 focus-visible:outline-offset-4 ${listening ? "ring-8 ring-pinksoft animate-pulse" : ""}`}>
+            className={`mt-5 w-[92px] h-[92px] rounded-full shadow-[0_4px_0_rgb(62_18_32)] grid place-items-center text-onaccent disabled:opacity-40 bg-accent focus-visible:outline-4 focus-visible:outline-offset-4 ${listening ? "ring-8 ring-pinksoft animate-pulse" : ""}`}>
             {/* وهو بيسمع الأيقونة ميكروفون مفتوح نابض — علامة الكتم بتقول للعامل «مقفول» وهو شغال */}
             <Mic size={56} /></button>
           {micError && <p role="alert" className="mt-6 text-[18px] font-semibold text-danger">{micError}</p>}
-          <div aria-live="polite" className="mt-7 w-full min-h-[168px] rounded-[22px] bg-panel2 px-7 py-6 text-start flex items-center">
+          <div aria-live="polite" className="mt-7 w-full min-h-[118px] rounded-[22px] bg-panel2 px-7 py-6 text-start flex items-center">
             {answer
               ? <p className="text-[29px] leading-[1.75] font-bold">{answer}</p>
               : text
