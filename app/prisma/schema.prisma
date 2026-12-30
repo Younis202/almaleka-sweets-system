@@ -20,6 +20,7 @@ model Branch {
   name             String
   kind             String   @default("SHOP") // SHOP | FACTORY
   dailyTargetPiasters Int   @default(0)
+  normalizedName   String?  @unique
   active           Boolean  @default(true)
   createdAt        DateTime @default(now())
 
@@ -39,6 +40,8 @@ model Branch {
   deliveryOrders   DeliveryOrder[]
   etaDocuments     EtaDocument[]
   customers        Customer[]
+  cashMovements    CashMovement[]
+  purchases        Purchase[]
 }
 
 model User {
@@ -48,6 +51,8 @@ model User {
   branchId      String?
   branch        Branch?  @relation(fields: [branchId], references: [id])
   pinHash       String
+  pinFingerprint String? @unique // HMAC للبحث عن التكرار/المدير من غير مسح كل الهاشات
+  normalizedName String? @unique
   loginCode     String?  @unique // كود دخول قصير بدل قائمة أسماء مكشوفة
   mustChangePin Boolean  @default(false)
   active        Boolean  @default(true)
@@ -73,6 +78,7 @@ model Session {
   userAgent String?
   expiresAt DateTime
   revokedAt DateTime?
+  lastSeenAt DateTime @default(now())
   createdAt DateTime  @default(now())
 
   @@index([userId, revokedAt])
@@ -113,10 +119,13 @@ model Product {
   pricePiasters  Int // للكيلو لو WEIGHT، للقطعة/العلبة غير كده
   shelfLifeDays  Int      @default(3)
   minStockQtyMilli Int    @default(0)
+  normalizedName   String? @unique
   active         Boolean  @default(true)
   createdAt      DateTime @default(now())
 
   recipe           Recipe?
+  priceHistory     ProductPriceHistory[]
+  cakeOrders       CakeOrder[]
   inventoryBatches InventoryBatch[]
   saleLines        SaleLine[]
   transferLines    TransferLine[]
@@ -131,6 +140,7 @@ model Ingredient {
   baseUnit              String // KG | LITER | PIECE
   costPiastersPerUnit   Int // قرش لكل كجم/لتر/قطعة
   minStockQtyMilli      Int      @default(0)
+  normalizedName        String?  @unique
   active                Boolean  @default(true)
   createdAt             DateTime @default(now())
 
@@ -149,7 +159,9 @@ model Recipe {
   packagingPiasters  Int @default(0)
   overheadPiasters   Int @default(0)
   expectedWasteBps   Int @default(300) // ٣٪ = 300
+  version            Int @default(1)
   active             Boolean @default(true)
+  versions           RecipeVersion[]
 
   lines             RecipeLine[]
   productionBatches ProductionBatch[]
@@ -207,6 +219,8 @@ model InventoryBatch {
   productionBatch       ProductionBatch? @relation(fields: [productionBatchId], references: [id])
   qtyMilli              Int
   unitCostPiasters      Int       @default(0) // لكل وحدة بيع/أساس
+  totalCostPiasters     Int       @default(0) // تكلفة التشغيلة الكلية — آخر خصم بياخد الباقي بالظبط
+  consumedCostPiasters  Int       @default(0)
   producedAt            DateTime  @default(now())
   expiresAt             DateTime?
   createdAt             DateTime  @default(now())
@@ -302,6 +316,15 @@ model CakeOrder {
   collectedById    String? // مين قبض الباقي — درج ورديته هو اللي يتحاسب
   cancelledById    String? // مين رد العربون عند الإلغاء
   refundPiasters   Int      @default(0) // عربون اترد عند الإلغاء
+  depositMethod    String   @default("CASH") // CASH | CARD | WALLET
+  collectedMethod  String?
+  refundMethod     String?
+  productId        String?  // صنف جاهز اختياري: تسليمه بيخصم مخزون وتكلفة
+  product          Product? @relation(fields: [productId], references: [id])
+  qtyMilli         Int      @default(0)
+  costPiasters     Int      @default(0)
+  depositShiftId   String?
+  collectedShiftId String?
   cancelReason     String?
   cancelledAt      DateTime?
   createdAt        DateTime @default(now())
@@ -327,6 +350,7 @@ model Shift {
   sales Sale[]
   returns SaleReturn[]
   deliveryOrders DeliveryOrder[]
+  cashMovements CashMovement[]
 
   @@index([branchId, status])
 }
@@ -425,6 +449,8 @@ model HeldInvoice {
   userId String
   label String
   cartJson String
+  priceSnapshotJson String? // أسعار وقت التعليق — الاستدعاء ما يغيّرش السعر صامت
+  expiresAt DateTime?
   discountBps Int @default(0)
   status String @default("HELD") // HELD | RECALLED | CANCELLED
   createdAt DateTime @default(now())
@@ -460,6 +486,7 @@ model Expense {
 model Supplier {
   id        String     @id @default(cuid())
   name      String
+  normalizedName String? @unique
   phone     String?
   note      String?
   active    Boolean    @default(true)
@@ -485,8 +512,13 @@ model Purchase {
   code           String   @unique
   supplierId     String
   supplier       Supplier @relation(fields: [supplierId], references: [id])
+  branchId       String?
+  branch         Branch?  @relation(fields: [branchId], references: [id])
   totalPiasters  Int      @default(0)
-  status         String   @default("RECEIVED") // ORDERED | RECEIVED | CANCELLED
+  returnedPiasters Int    @default(0)
+  status         String   @default("RECEIVED") // ORDERED | RECEIVED | CANCELLED | RETURNED
+  cancelledAt    DateTime?
+  cancelReason   String?
   createdById    String?
   createdBy      User?    @relation(fields: [createdById], references: [id])
   createdAt      DateTime @default(now())
@@ -542,6 +574,7 @@ model DeviceKey {
   id           String   @id @default(cuid())
   userId       String
   publicJwk    String
+  thumbprint   String? @unique // RFC7638 — نفس المفتاح ما يتسجلش مرتين بصيغ مختلفة
   lastQueueHash String  @default("GENESIS")
   createdAt    DateTime @default(now())
   revokedAt    DateTime?
@@ -553,6 +586,10 @@ model StepUpGrant {
   userId    String
   action    String
   approvedById String? // المدير صاحب الرقم في موافقات الخصم/التجاوز — مش البائع أبدًا
+  payloadHash String? // ربط التصريح بمحتوى العملية ومبلغها وكيانها وجلستها
+  amountPiasters Int?
+  entityId    String?
+  sessionId   String?
   tokenHash String    @unique
   expiresAt DateTime
   usedAt    DateTime?
@@ -575,6 +612,8 @@ model WorkMessage {
   assigneeId   String?
   ackedById    String?
   ackedAt      DateTime?
+  doneById     String?
+  acks         MessageAck[]
   doneAt       DateTime?
   createdAt    DateTime  @default(now())
   @@index([status, priority, createdAt])
@@ -804,4 +843,74 @@ model EtaDocument {
   @@index([status, createdAt])
   @@index([saleId])
   @@index([deliveryOrderId])
+}
+
+// سجل عدم تكرار عام: مفتاح العميل لكل عملية مالية/مخزنية، مربوط
+// بالفاعل والعملية وبصمة المحتوى — إعادة الإرسال ما بتكررش،
+// ونفس المفتاح بمحتوى مختلف بيترفض.
+model IdempotencyRecord {
+  id          String   @id @default(cuid())
+  actorId     String
+  operation   String
+  key         String
+  payloadHash String
+  entityId    String?
+  createdAt   DateTime @default(now())
+  @@unique([actorId, operation, key])
+  @@index([createdAt])
+}
+
+// دفتر حركة الدرج: كل كاش داخل/خارج بيتسجل بسطر مربوط بوردية وفرع
+// ومرجع — قفل الوردية بيتحاسب من الدفتر ده مش من نوافذ زمنية.
+model CashMovement {
+  id             String   @id @default(cuid())
+  branchId       String
+  branch         Branch   @relation(fields: [branchId], references: [id])
+  shiftId        String?
+  shift          Shift?   @relation(fields: [shiftId], references: [id])
+  kind           String   // OPENING | SALE | RETURN | CAKE_DEPOSIT | CAKE_COLLECT | CAKE_REFUND | EXPENSE | DELIVERY | SUPPLIER_PAY | PAYROLL | ADVANCE | DEPOSIT | DRAWING | VARIANCE
+  amountPiasters Int      // موقّع: + داخل الدرج، − خارج
+  method         String   @default("CASH")
+  refType        String?
+  refId          String?
+  note           String?
+  actorId        String?
+  createdAt      DateTime @default(now())
+  @@index([branchId, createdAt])
+  @@index([shiftId, createdAt])
+}
+
+// تاريخ أسعار الصنف: فاتورة الأوفلاين بتتسعر بسعر وقت إنشائها على
+// الجهاز، مش بسعر النهاردة ولا بسعر مخترع جوه نطاق.
+model ProductPriceHistory {
+  id             String   @id @default(cuid())
+  productId      String
+  product        Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  pricePiasters  Int
+  effectiveAt    DateTime @default(now())
+  createdById    String?
+  @@index([productId, effectiveAt])
+}
+
+// نسخة وصفة محفوظة عند كل تعديل — الإنتاج القديم بيتفسر بوصفته وقتها.
+model RecipeVersion {
+  id        String   @id @default(cuid())
+  recipeId  String
+  recipe    Recipe   @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  version   Int
+  snapshotJson String
+  createdById String?
+  createdAt DateTime @default(now())
+  @@unique([recipeId, version])
+}
+
+// تأكيد استلام رسالة لكل شخص لوحده — مش حالة واحدة بتتخطف.
+model MessageAck {
+  id        String      @id @default(cuid())
+  messageId String
+  message   WorkMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId    String
+  ackedAt   DateTime    @default(now())
+  @@unique([messageId, userId])
+  @@index([userId, ackedAt])
 }

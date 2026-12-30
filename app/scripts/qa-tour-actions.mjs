@@ -1,6 +1,6 @@
 import { chromium } from "playwright";
 import fs from "node:fs";
-const out="/home/hatch/workspace/almaleka/qa/tour"; fs.mkdirSync(out,{recursive:true});
+const out="qa-out/tour"; fs.mkdirSync(out,{recursive:true});
 const b=await chromium.launch();
 const log=(...a)=>console.log(...a);
 async function step(name,fn){try{const r=await fn();log("OK  ",name,r??"");return r}catch(e){log("FAIL",name,String(e.message).split("\n")[0].slice(0,180))}}
@@ -8,7 +8,7 @@ async function login(code,pin){
  const ctx=await b.newContext({viewport:{width:1920,height:1080}});
  const p=await ctx.newPage(); p.setDefaultTimeout(9000);
  p.on("pageerror",e=>log("PAGEERR",e.message.slice(0,160)));
- await p.goto("http://localhost:3123/login",{waitUntil:"networkidle"});
+ await p.goto((process.env.BASE ?? "http://localhost:3123") + "/login",{waitUntil:"networkidle"});
  await p.evaluate(()=>localStorage.setItem("almaleka-locale","ar"));
  await p.reload({waitUntil:"networkidle"});
  await p.locator("input").first().fill(code);
@@ -16,7 +16,7 @@ async function login(code,pin){
  for(const d of pin) await p.getByRole("button",{name:ar[d],exact:true}).click();
  await p.waitForTimeout(300);
  await p.locator("button").filter({hasText:/^دخول/}).first().click();
- await p.waitForURL("http://localhost:3123/",{timeout:20000}).catch(()=>{});
+ await p.waitForURL((process.env.BASE ?? "http://localhost:3123") + "/",{timeout:20000}).catch(()=>{});
  await p.waitForTimeout(1200);
  return [ctx,p];
 }

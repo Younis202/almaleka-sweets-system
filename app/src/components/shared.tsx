@@ -3,6 +3,23 @@
  *  حالة = نقطة + نص ملون، وحقول كبيرة واحدة في كل الشاشات. */
 import { useEffect, useRef, useState } from "react";
 import { verifyManagerPinAction, verifyPinAction } from "@/app/actions";
+import { ar, formatLocale } from "@/lib/format";
+
+/** أيام بصيغة صح في اللغتين: «يوم واحد/يومين/٣ أيام/١١ يوم» و«1 day/2 days» — مش «1 days». */
+export const daysLabel = (n: number): string => {
+  const v = Math.round(n);
+  if (formatLocale() === "en") return `${v} ${v === 1 ? "day" : "days"}`;
+  if (v === 1) return "يوم واحد";
+  if (v === 2) return "يومين";
+  return v >= 3 && v <= 10 ? `${ar(v)} أيام` : `${ar(v)} يوم`;
+};
+
+/** مفتاح عدم تكرار ثابت طول عمر الفورم: إعادة المحاولة بنفس المفتاح
+ *  ما تعملش عملية فلوس تانية، وبعد النجاح بنبدّله للي بعدها. */
+export function useIdempotencyKey() {
+  const [key, setKey] = useState(() => crypto.randomUUID());
+  return { key, rotate: () => setKey(crypto.randomUUID()) };
+}
 
 /** شرايط ألوان بلاطات المنتجات — توكنز، مش ألوان مرمية في الكاشير */
 export const PRODUCT_STRIP = Array.from({ length: 9 }, (_, i) => `var(--c-strip-${i + 1})`);
@@ -63,10 +80,12 @@ export function Panel({ children, className = "", id }: { children: React.ReactN
 /** بوابة رقم سري لعملية حساسة — نفس تأكيد الصوت، للمس كمان.
  *  العملية ما بتتنفذش من غير توكن step-up من الخادم.
  *  التركيز يفضل جوه البوابة ويرجع لمكانه لما تقفل. */
-export function PinGate({ title, action, onToken, onClose, manager }: {
+export function PinGate({ title, action, onToken, onClose, manager, binding }: {
   title: string; action: string; onToken: (token: string) => void; onClose: () => void;
-  /** موافقة مدير فوق حد الكاشير: الرقم رقم مدير غيرك، مش رقمك. */
+  /** موافقة مدير فوق حدك: الرقم رقم مدير غيرك، مش رقمك. */
   manager?: boolean;
+  /** ربط التصريح بعملية بعينها (كيان/مبلغ) — ما يتصرفش على غيرها. */
+  binding?: { entityId?: string; amountPiasters?: number };
 }) {
   const [pin, setPin] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLInputElement>(null);
@@ -78,7 +97,8 @@ export function PinGate({ title, action, onToken, onClose, manager }: {
   }, []);
   const submit = async () => {
     if (busy || pin.length < 4) return; setBusy(true); setErr("");
-    const r = manager ? await verifyManagerPinAction(pin, "manager-approve") : await verifyPinAction(pin, action);
+    const r = manager ? await verifyManagerPinAction(pin, "manager-approve", binding)
+      : await verifyPinAction(pin, action, binding);
     setBusy(false);
     if (r.ok && r.token) onToken(r.token); else { setErr(!r.ok ? r.error : "الرقم غلط"); setPin(""); ref.current?.focus(); }
   };
@@ -95,7 +115,7 @@ export function PinGate({ title, action, onToken, onClose, manager }: {
       }}>
       <div ref={boxRef} className="w-full max-w-[440px] rounded-[28px] bg-panel px-8 py-8 ds-elev-modal">
         <h3 className="text-[24px] font-bold leading-snug">{title}</h3>
-        <p className="mt-2.5 text-[17px] leading-relaxed text-grey">{manager ? "المبلغ فوق حد الكاشير — المدير يدخّل رقمه السري والموافقة تتسجل باسمه" : "أكّد برقمك السري عشان العملية تتسجل باسمك"}</p>
+        <p className="mt-2.5 text-[17px] leading-relaxed text-grey">{manager ? "المبلغ فوق حدك — المدير يدخّل رقمه السري والموافقة تتسجل باسمه" : "أكّد برقمك السري عشان العملية تتسجل باسمك"}</p>
         <input ref={ref} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 8))}
           onKeyDown={(e) => { if (e.key === "Enter") void submit(); }}
           type="password" inputMode="numeric" autoComplete="off" aria-label={manager ? "رقم المدير السري" : "الرقم السري"} placeholder="••••"

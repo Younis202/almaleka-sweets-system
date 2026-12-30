@@ -278,3 +278,49 @@ describe("navigation, roles, customer safety", () => {
     }
   });
 });
+
+describe("إصلاحات مثبتة: تمن/مركّب/نفي/كمية كبيرة/دور مجهول", () => {
+  it("تمن كيلو ثُمن، وتمن الصنف سعر", () => {
+    expect(pos("ضيف تمن كيلو كنافة").qtyMilli).toBe(125);
+    expect(query("تمن الكنافة كام").topic).toBe("price");
+    expect(query("سعر تمن كيلو الكنافة كام").productQuery).toContain("كنافه");
+  });
+  it("كميات مركبة ما تتكسرش على و", () => {
+    expect(pos("ضيف خمسة وعشرين كيلو كنافة").qtyMilli).toBe(25000);
+    expect(pos("ضيف مية وخمسين جرام كنافة").qtyMilli).toBe(150);
+    expect(pos("ضيف اتنين كيلو ونص كنافة").qtyMilli).toBe(2500);
+    expect(pos("ضيف واحد ونص كيلو كنافة").qtyMilli).toBe(1500);
+    expect(pos("ضيف كيلو ونص ونص كنافة").qtyMilli).toBe(2000);
+    const multi = pos("ضيف نص كيلو كنافة وربع كيلو بسبوسة");
+    expect(multi.items).toHaveLength(2);
+  });
+  it("عدد جوه اسم الصنف يفضل في الاسم", () => {
+    expect(pos("ضيف نص كيلو بسبوسة خمس نجوم").productQuery).toContain("خمس نجوم");
+  });
+  it("نفي صريح ما يتنفذش", () => {
+    for (const q of ["ما تضيفش كنافة", "لا تضيف كنافة", "مش عايز كنافة"])
+      expect(parseVoice(q).kind, q).toBe("control");
+  });
+  it("حارس كمية كبيرة في التحويل والهالك، ومن غير بديل جرام للقطع", () => {
+    expect(parseVoice("حوّل مية كيلو بسبوسة لفرع المطافي").kind).toBe("clarify");
+    expect(parseVoice("سجل هالك مية كيلو كنافة عشان تلف").kind).toBe("clarify");
+    const pieces = parseVoice("ضيف خمسين قطعة جاتوه");
+    expect(pieces.kind).toBe("clarify");
+    if (pieces.kind === "clarify") expect(pieces.options.join(" ")).not.toContain("جرام");
+    expect(parseVoice("حوّل مية كيلو بسبوسة لفرع المطافي متأكد").kind).toBe("transfer-create");
+  });
+  it("دور مجهول مرفوض افتراضيًا، وإعلان عام للإدارة بس", () => {
+    expect(roleCan("GUEST", pos("ضيف نص كيلو كنافة"))).toBe(false);
+    expect(roleCan("", parseVoice("افتح الكاشير"))).toBe(false);
+    expect(roleCan("CASHIER", parseVoice("ابعت رسالة للكل إن فيه اجتماع بكرة"))).toBe(false);
+    expect(roleCan("FACTORY", parseVoice("افتح الكاشير"))).toBe(false);
+  });
+  it("فعلي الإنتاج وفرع الهالك بيتلقطوا صراحة", () => {
+    const prod = parseVoice("انتج تشغيلة بسبوسة فعلي ٤٨");
+    expect(prod.kind).toBe("production");
+    if (prod.kind === "production") { expect(prod.batches).toBe(1); expect(prod.actualQtyMilli).toBe(48000); }
+    const waste = parseVoice("سجل هالك نص كيلو كنافة في فرع المطافي عشان تلف");
+    expect(waste.kind).toBe("waste-record");
+    if (waste.kind === "waste-record") expect(waste.branchQuery).toContain("المطافي");
+  });
+});

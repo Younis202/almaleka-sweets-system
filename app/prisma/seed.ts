@@ -24,9 +24,25 @@ import {
   buildEtaPayload, cairoDateKey, cairoPeriodKey, etaPayloadHash, payrollNet,
   pointsForSpend, pointsValuePiasters, scheduledDaysInMonth, validateEtaDocument,
 } from "../src/lib/domain/growth";
+import { isDemoSeedBase, parseSeedArgs } from "../scripts/seed-guard.mjs";
 
-if (process.env.NODE_ENV === "production" && process.env.ALMALEKA_ALLOW_DEMO_SEED !== "1")
+// --- فصل الديمو عن الحقيقي: البذرة SQLite محلية موسومة ديمو بس ---
+if (process.env.NODE_ENV === "production")
   throw new Error("بذرة العرض ممنوعة في الإنتاج — استعمل scripts/bootstrap-owner.ts");
+const seedUrl = process.env.DATABASE_URL ?? "file:./prisma/dev.db";
+if (/^postgres(ql)?:\/\//.test(seedUrl))
+  throw new Error("بذرة العرض ممنوعة على Postgres نهائيًا — دي قاعدة الإنتاج المركزية");
+if (!seedUrl.startsWith("file:"))
+  throw new Error("بذرة العرض محتاجة DATABASE_URL بصيغة file: لقاعدة ديمو محلية");
+const seedTarget = seedUrl.slice(5).split("?")[0];
+// %-encoded targets are refused outright: the guard would judge one name
+// while the SQLite adapter might open another.
+if (seedTarget.includes("%"))
+  throw new Error("هدف الزرع فيه ترميز % — اكتب المسار صريح من غير URL-encoding");
+const seedBase = seedTarget.split(/[\\/]/).pop() ?? "";
+if (!isDemoSeedBase(seedBase) && process.env.SEED_ALLOW_ANY_SQLITE !== "1")
+  throw new Error(`هدف الزرع «${seedBase}» مش باين إنه ديمو — لازم dev/demo/test كلمة كاملة في الاسم وامتداد .db/.sqlite (latest.db وcontest.db مش ديمو) أو SEED_ALLOW_ANY_SQLITE=1 قصدًا`);
+console.log(`هدف زرع الديمو: ${seedTarget}`);
 const db = makeClient();
 
 /* ---------- عشوائي حتمي بتوزيعات طبيعية ---------- */
@@ -68,8 +84,8 @@ const OPEN_HOUR = 8, CLOSE_HOUR = 23;
 type Row = Record<string, unknown>;
 const rows = {
   inventoryBatch: [] as Row[], stockMovement: [] as Row[], productionBatch: [] as Row[],
-  transfer: [] as Row[], transferLine: [] as Row[], shift: [] as Row[], sale: [] as Row[],
-  saleLine: [] as Row[], salePayment: [] as Row[], saleReturn: [] as Row[], saleReturnLine: [] as Row[],
+  transfer: [] as Row[], transferLine: [] as Row[], transferLineAllocation: [] as Row[], shift: [] as Row[], sale: [] as Row[],
+  saleLine: [] as Row[], salePayment: [] as Row[], saleReturn: [] as Row[], saleReturnLine: [] as Row[], saleReturnAllocation: [] as Row[],
   heldInvoice: [] as Row[], cakeOrder: [] as Row[], expense: [] as Row[], purchase: [] as Row[],
   purchaseLine: [] as Row[], supplierPayment: [] as Row[], workMessage: [] as Row[],
   journalEntry: [] as Row[], journalLine: [] as Row[], auditEvent: [] as Row[],
@@ -92,21 +108,39 @@ const journal = (e: JournalEntry, when: Date, actorId: string, sourceId: string 
 };
 
 async function main() {
-  const force = process.argv.includes("--force");
-  if ((await db.branch.count()) > 0 && !force) {
-    console.log("القاعدة فيها بيانات أصلًا — إعادة الزرع محتاجة --force (بيمسح الكل).");
+  const { force, confirm: confirmArg } = parseSeedArgs(process.argv.slice(2));
+  const confirm = confirmArg ?? process.env.SEED_CONFIRM_FORCE;
+  if (force && confirm !== seedBase)
+    throw new Error(`--force بيمسح كل حاجة في ${seedTarget} — أكّد بـ --confirm-force=${seedBase}`);
+  // No .catch(() => null): a missing Setting table / unreadable DB must fail
+  // loud here, not read as "unmarked, go ahead".
+  const demoSetting = await db.setting.findUnique({ where: { key: "demoData" } });
+  if (demoSetting?.value === "0")
+    throw new Error("القاعدة موسومة تشغيل حقيقي (demoData=0) — الزرع مرفوض حتى مع --force");
+  const existing = (await db.branch.count()) + (await db.user.count());
+  if (existing > 0 && demoSetting?.value !== "1")
+    throw new Error("القاعدة فيها بيانات ومش موسومة ديمو (demoData=1) — الزرع والمسح مرفوضين حتى مع --force. لو دي ديمو فعلًا امسح الملف وازرع من الصفر.");
+  if (existing > 0 && !force) {
+    console.log("القاعدة فيها بيانات أصلًا — إعادة الزرع محتاجة --force --confirm-force=" + seedBase + " (بيمسح الكل).");
     return;
   }
+  // وسم الديمو من أول لحظة + علامة زرع جارٍ: لو وقع في النص، dev:demo
+  // وverify-seed يرفضوا البيانات الناقصة بدل ما يعرضوها كأنها كاملة.
+  await db.setting.upsert({ where: { key: "demoData" }, create: { key: "demoData", value: "1" }, update: { value: "1" } });
+  await db.setting.upsert({ where: { key: "seedInProgress" }, create: { key: "seedInProgress", value: new Date().toISOString() }, update: { value: new Date().toISOString() } });
   if (force) {
+    // ترتيب حذف يحترم FK: التخصيصات والسطور قبل آبائها، والمخزون قبل
+    // التشغيلات/المنتجات/الخامات، والتدقيق/الجلسات قبل المستخدمين.
     for (const m of ["etaDocument", "deliveryLine", "deliveryOrder", "loyaltyTransaction", "customer",
       "payrollPayment", "payrollAdvance", "attendanceRecord", "employee",
-      "saleReturnLine", "saleReturn", "salePayment", "heldInvoice", "workMessage",
+      "saleReturnAllocation", "saleReturnLine", "saleReturn", "salePayment", "heldInvoice", "workMessage",
       "journalLine", "journalEntry", "syncDeadLetter", "deviceKey", "stepUpGrant", "rateLimit",
-      "saleLine", "sale", "stockMovement", "transferLine", "transfer", "cakeOrder",
+      "saleLine", "sale", "stockMovement", "transferLineAllocation", "transferLine", "transfer", "cakeOrder",
       "shift", "expense", "purchaseLine", "purchase", "supplierPayment", "supplier", "inventoryBatch",
       "productionBatch", "recipeLine", "recipe", "product", "category", "ingredient",
-      "auditEvent", "session", "user", "branch", "setting"] as const)
+      "auditEvent", "session", "user", "branch"] as const)
       await (db as unknown as Record<string, { deleteMany: () => Promise<unknown> }>)[m].deleteMany();
+    await db.setting.deleteMany({ where: { key: { notIn: ["demoData", "seedInProgress"] } } });
   }
   const bornAt = at(-HISTORY_DAYS - 30, 10);
 
@@ -611,12 +645,17 @@ async function main() {
       for (const l of lines) {
         const diff = status.startsWith("RECEIVED") && chance(0.012)
           ? Math.min(l.qtyMilli, (prod(products.find((p) => p.id === l.productId)!.code).sellBy === "WEIGHT" ? 500 : 2000)) : 0;
-        rows.transferLine.push({ id: uid("trl"), transferId: id, productId: l.productId, qtyMilli: l.qtyMilli,
+        const trLineId = uid("trl");
+        rows.transferLine.push({ id: trLineId, transferId: id, productId: l.productId, qtyMilli: l.qtyMilli,
           receivedQtyMilli: status.startsWith("RECEIVED") ? l.qtyMilli - diff : null,
           unitCostPiasters: l.unitCost, expiresAt: l.expiresAt });
         if (status === "PENDING") continue; // لسه ما اتحركش من المصنع
         let toReceive = l.qtyMilli - diff;
         for (const seg of l.segments) {
+          rows.transferLineAllocation.push({ id: uid("tralloc"), transferLineId: trLineId,
+            qtyMilli: seg.qtyMilli,
+            receivedQtyMilli: status.startsWith("RECEIVED") ? Math.min(seg.qtyMilli, Math.max(0, toReceive)) : null,
+            unitCostPiasters: seg.batch.unitCostPiasters, expiresAt: seg.batch.expiresAt });
           seg.batch.qtyMilli -= seg.qtyMilli;
           move(factory.id, seg.batch, "TRANSFER_OUT", -seg.qtyMilli, "Transfer", id, factoryLead.id, sentAt!);
           if (status.startsWith("RECEIVED") && toReceive > 0) {
@@ -976,8 +1015,11 @@ async function main() {
         totalPiasters: amount, costPiasters: lineCost, restockedCostPiasters: restock ? lineCost : 0,
         reason: pick(["العميل غيّر رأيه", "صنف غلط في الفاتورة", "الطعم مش عاجبه", "زيادة عن الطلب"]),
         idempotencyKey: `seed-return-${returnSeq}`, createdById: shift?.userId ?? manager.id, createdAt: when });
-      rows.saleReturnLine.push({ id: uid("retline"), returnId: id, saleLineId: line.id, productId: p.id,
+      const retLineId = uid("retline");
+      rows.saleReturnLine.push({ id: retLineId, returnId: id, saleLineId: line.id, productId: p.id,
         qtyMilli: qty, amountPiasters: amount, costPiasters: lineCost, restockedQtyMilli: restock ? qty : 0 });
+      rows.saleReturnAllocation.push({ id: uid("retalloc"), returnLineId: retLineId, inventoryBatchId: null,
+        qtyMilli: qty, restocked: restock, unitCostPiasters: Math.round(lineCost * 1000 / qty) });
       const saleLineRow = rows.saleLine.find((r) => r.id === line.id)!;
       saleLineRow.returnedQtyMilli = (saleLineRow.returnedQtyMilli as number) + qty;
       if (restock) {
@@ -1299,7 +1341,8 @@ async function main() {
   // تدقيق مربوط بالسلسلة بنفس حساب النظام
   const AR = ["٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"];
   const arabize = (s: string) => s.replace(/[0-9]/g, (d) => AR[Number(d)]);
-  auditQueue.sort((a, b) => a.at.getTime() - b.at.getTime());
+  for (const e of auditQueue) if (e.at > NOW) e.at = NOW; // مفيش تدقيق في المستقبل
+auditQueue.sort((a, b) => a.at.getTime() - b.at.getTime());
   let prevHash = "GENESIS";
   auditQueue.forEach((e, i) => {
     const seq = i + 1; const summary = arabize(e.summary);
@@ -1318,12 +1361,14 @@ async function main() {
   await insert("inventoryBatch", rows.inventoryBatch);
   await insert("transfer", rows.transfer);
   await insert("transferLine", rows.transferLine);
+  await insert("transferLineAllocation", rows.transferLineAllocation);
   await insert("shift", rows.shift);
   await insert("sale", rows.sale);
   await insert("saleLine", rows.saleLine);
   await insert("salePayment", rows.salePayment);
   await insert("saleReturn", rows.saleReturn);
   await insert("saleReturnLine", rows.saleReturnLine);
+  await insert("saleReturnAllocation", rows.saleReturnAllocation);
   await insert("heldInvoice", rows.heldInvoice);
   await insert("cakeOrder", rows.cakeOrder);
   await insert("expense", rows.expense);
@@ -1346,11 +1391,9 @@ async function main() {
   await insert("etaDocument", rows.etaDocument);
   for (const i of ingredients)
     await db.ingredient.update({ where: { id: i.id }, data: { costPiastersPerUnit: ingCostNow.get(i.id) } });
-  await db.setting.createMany({ data: [
-    { key: "shopName", value: "حلواني الملكة" },
-    { key: "demoData", value: "1" },
-    { key: "wasteLimitBps", value: "300" },
-  ] });
+  for (const [key, value] of [["shopName", "حلواني الملكة"], ["demoData", "1"], ["wasteLimitBps", "300"]] as const)
+    await db.setting.upsert({ where: { key }, create: { key, value }, update: { value } });
+  await db.setting.deleteMany({ where: { key: "seedInProgress" } }); // اكتمل الزرع
 
   const salesTotal = rows.sale.reduce((a, s) => a + (s.totalPiasters as number), 0);
   console.log(`اتزرع تاريخ متراكم ${HISTORY_DAYS} يوم + النهاردة لحد ${nowParts.hour}:${nowParts.minute} قاهرة:`);
@@ -1364,4 +1407,4 @@ async function main() {
   console.log("أرقام تجريبية: المالك 123456 · مدير 222222 · مصنع 3333 · كاشير 4444/5555/6666");
 }
 
-main().finally(() => db.$disconnect());
+main().catch((e) => { console.error(e instanceof Error ? e.message : e); process.exitCode = 1; }).finally(() => db.$disconnect());

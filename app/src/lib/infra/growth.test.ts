@@ -5,7 +5,7 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { cairoDateKey, cairoPeriodKey, etaPayloadHash } from "@/lib/domain/growth";
 
 /** نمو: حضور ومرتبات وتوصيل وولاء وETA على قاعدة مؤقتة حقيقية. */
-const DB_PATH = "/tmp/almaleka-growth-test.db";
+const DB_PATH = `${process.env.TMPDIR ?? process.env.TEMP ?? "/tmp"}/almaleka-growth-test-${process.pid}.db`;
 process.env.DATABASE_URL = `file:${DB_PATH}`;
 let db: PrismaClient;
 let svc: typeof import("./services");
@@ -17,7 +17,7 @@ const period = cairoPeriodKey(new Date());
 
 beforeAll(async () => {
   rmSync(DB_PATH, { force: true });
-  execSync("npx prisma db push", { cwd: process.cwd(),
+  execSync(`"${process.execPath}" node_modules/prisma/build/index.js db push`, { cwd: process.cwd(),
     env: { ...process.env, DATABASE_URL: `file:${DB_PATH}`, CHECKPOINT_DISABLE: "1" }, stdio: "pipe" });
   const { makeClient } = await import("./db");
   db = makeClient(`file:${DB_PATH}`);

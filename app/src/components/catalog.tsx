@@ -1,13 +1,15 @@
 "use client";
 /** الكتالوج والموردون — إنشاء صنف/وصفة/فرع/مورد ودفع مستحقات،
  *  كلها بأفعال سيرفر متدققة. الأرصدة من مشتريات ودفعات حقيقية. */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum } from "@/lib/format";
-import { Panel, bigInputSm as bigInput } from "./shared";
+import { Panel, PinGate, bigInputSm as bigInput, useIdempotencyKey } from "./shared";
+import { roleCap } from "@/lib/domain/core";
 import {
   branchCreateAction, productCreateAction, recipeCreateAction,
   supplierCreateAction, supplierPayAction, ingredientCreateAction,
+  productUpdateAction, ingredientUpdateAction, supplierUpdateAction, recipeUpdateAction,
 } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
 
@@ -19,26 +21,35 @@ function F({ label, children }: { label: string; children: React.ReactNode }) {
     </label>
   );
 }
-const primary = "min-h-[60px] px-8 rounded-[16px] bg-accent text-onaccent text-[19px] font-bold ds-press hover:bg-accentlight disabled:opacity-45 disabled:shadow-none whitespace-nowrap";
+const primary = "min-h-[60px] px-8 rounded-[16px] bg-accent text-onaccent text-[19px] font-bold ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none whitespace-nowrap";
 
 export default function Catalog({ data, notify }: { data: Snapshot; notify: Notify }) {
   const { pending, run } = useAction(notify);
-  const [tab, setTab] = useState<"product" | "recipe" | "ingredient" | "branch" | "supplier" | "pay">("product");
+  const payKey = useIdempotencyKey();
+  const createKey = useIdempotencyKey();
+  const [gate, setGate] = useState<null | { title: string; action: string; manager?: boolean;
+    binding?: { entityId?: string; amountPiasters?: number };
+    exec: (token: string) => void }>(null);
+  const [tab, setTab] = useState<"product" | "recipe" | "ingredient" | "branch" | "supplier" | "pay" | "edit">("product");
   const [p, setP] = useState({ name: "", category: data.categories[0] ?? "شرقي", sellBy: "WEIGHT", price: "", shelf: "3", min: "" });
-  const noRecipe = data.products.filter((x) => !data.recipes.some((r) => r.productId === x.id));
+  const noRecipe = data.products.filter((x) => x.active && !data.recipes.some((r) => r.productId === x.id && r.active));
   const [r, setR] = useState({ productId: "", label: "صاج ٤٠×٦٠", yieldQty: "", labour: "", packaging: "", overhead: "", waste: "3" });
-  const [lines, setLines] = useState<{ ingredientId: string; qty: string }[]>([{ ingredientId: data.ingredients[0]?.id ?? "", qty: "" }]);
+  const activeIngredients = data.ingredients.filter((x) => x.active);
+  const [lines, setLines] = useState<{ ingredientId: string; qty: string }[]>([{ ingredientId: activeIngredients[0]?.id ?? "", qty: "" }]);
   const [b, setB] = useState({ name: "", target: "" });
   const [s, setS] = useState({ name: "", phone: "" });
-  const [pay, setPay] = useState({ supplierId: data.suppliers[0]?.id ?? "", amount: "", method: "CASH", note: "" });
+  const [pay, setPay] = useState({ supplierId: data.suppliers.find((x) => x.active)?.id ?? "", amount: "", method: "CASH", note: "" });
   const [ing, setIng] = useState({ name: "", baseUnit: "KG", cost: "", min: "" });
   const due = data.ops.supplierBalances.find((x) => x.supplierId === pay.supplierId);
 
-  const tabs = [["product", "صنف جديد"], ["recipe", "وصفة جديدة"], ["ingredient", "خامة جديدة"], ["branch", "فرع جديد"], ["supplier", "مورد جديد"], ["pay", "دفع مورد"]] as const;
+  const tabs = [["product", "صنف جديد"], ["recipe", "وصفة جديدة"], ["ingredient", "خامة جديدة"], ["branch", "فرع جديد"], ["supplier", "مورد جديد"], ["pay", "دفع مورد"], ["edit", "تعديل وإيقاف"]] as const;
+  const catalogGate = (title: string, exec: (token: string) => void,
+    binding?: { entityId?: string; amountPiasters?: number }) =>
+    setGate({ title, action: "catalog", binding, exec });
 
   return (
     <Panel className="min-h-0">
-      <div className="px-6 sm:px-8 pt-7 pb-5 shrink-0">
+      <div className="px-5 sm:px-8 pt-7 pb-5 shrink-0">
         <h2 className="text-[28px] font-bold leading-snug">الكتالوج والموردون</h2>
         <div className="flex flex-wrap gap-3 mt-5">
           {tabs.map(([k, label]) => (
@@ -48,7 +59,7 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
           ))}
         </div>
       </div>
-      <div className="px-6 sm:px-8 pb-8">
+      <div className="px-5 sm:px-8 pb-8">
         {tab === "product" && (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 items-end">
             <F label="اسم الصنف"><input aria-label="اسم الصنف" value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} className={bigInput} placeholder="مثال: أم علي" /></F>
@@ -65,10 +76,12 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
             <F label="صلاحية (أيام)"><input aria-label="صلاحية (أيام)" value={p.shelf} onChange={(e) => setP({ ...p, shelf: e.target.value })} inputMode="numeric" className={bigInput} /></F>
             <F label="حد أدنى للمخزون"><input aria-label="حد أدنى للمخزون" value={p.min} onChange={(e) => setP({ ...p, min: e.target.value })} inputMode="decimal" className={bigInput} placeholder="٠" /></F>
             <button disabled={pending || !p.name.trim() || !p.price} className={primary}
-              onClick={() => run(() => productCreateAction({ name: p.name, category: p.category, sellBy: p.sellBy,
-                pricePiasters: Math.round(parseNum(p.price) * 100), shelfLifeDays: Math.round(parseNum(p.shelf)),
-                minStockQtyMilli: Math.round(parseNum(p.min) * 1000) }),
-                () => setP({ ...p, name: "", price: "", min: "" }))}>
+              onClick={() => catalogGate("إنشاء صنف جديد", (token) =>
+                run(() => productCreateAction({ name: p.name, category: p.category, sellBy: p.sellBy,
+                  pricePiasters: Math.round(parseNum(p.price) * 100), shelfLifeDays: Math.round(parseNum(p.shelf)),
+                  minStockQtyMilli: Math.round(parseNum(p.min) * 1000),
+                  idempotencyKey: createKey.key, stepUpToken: token }),
+                  () => { createKey.rotate(); setP({ ...p, name: "", price: "", min: "" }); }))}>
               {pending ? "بيعمل…" : "اعمل الصنف"}</button>
           </div>
         )}
@@ -96,11 +109,11 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
               <p className="mt-2 text-[17px] text-grey">الكمية بوحدة الخامة (كجم/لتر/عدد)</p>
               <div className="flex flex-col gap-3.5 mt-4">
                 {lines.map((l, i) => (
-                  <div key={i} className="grid grid-cols-[1fr_180px_auto] gap-3.5 items-center">
+                  <div key={i} className="grid grid-cols-1 min-[520px]:grid-cols-[minmax(0,1fr)_160px_auto] gap-3.5 items-center">
                     <select aria-label={`مكون ${ar(i + 1)}`} value={l.ingredientId}
                       onChange={(e) => setLines(lines.map((x, j) => j === i ? { ...x, ingredientId: e.target.value } : x))}
                       className={`${bigInput} cursor-pointer`}>
-                      {data.ingredients.map((ing) => <option key={ing.id} value={ing.id}>{ing.name}</option>)}
+                      {activeIngredients.map((ing) => <option key={ing.id} value={ing.id}>{ing.name}</option>)}
                     </select>
                     <input aria-label={`كمية مكون ${ar(i + 1)}`} value={l.qty} inputMode="decimal" placeholder="٠"
                       onChange={(e) => setLines(lines.map((x, j) => j === i ? { ...x, qty: e.target.value } : x))}
@@ -110,11 +123,12 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
                   </div>
                 ))}
               </div>
-              <button onClick={() => setLines([...lines, { ingredientId: data.ingredients[0]?.id ?? "", qty: "" }])}
+              <button onClick={() => setLines([...lines, { ingredientId: activeIngredients[0]?.id ?? "", qty: "" }])}
                 className="mt-4 min-h-[52px] px-6 rounded-full bg-panel2 font-bold text-[17px] hover:text-accent">+ مكون</button>
             </div>
             <button disabled={pending || !r.yieldQty || lines.some((l) => !l.qty)} className={`${primary} self-start`}
-              onClick={() => run(() => recipeCreateAction({
+              onClick={() => catalogGate("إنشاء وصفة جديدة", (token) =>
+                run(() => recipeCreateAction({
                 productId: r.productId || noRecipe[0].id, batchLabel: r.label,
                 yieldQtyMilli: Math.round(parseNum(r.yieldQty) * 1000),
                 labourPiasters: Math.round(parseNum(r.labour) * 100),
@@ -122,7 +136,9 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
                 overheadPiasters: Math.round(parseNum(r.overhead) * 100),
                 expectedWasteBps: Math.round(parseNum(r.waste) * 100),
                 lines: lines.map((l) => ({ ingredientId: l.ingredientId, qtyMilli: Math.round(parseNum(l.qty) * 1000) })),
-              }), () => { setR({ ...r, productId: "", yieldQty: "" }); setLines([{ ingredientId: data.ingredients[0]?.id ?? "", qty: "" }]); })}>
+                idempotencyKey: createKey.key, stepUpToken: token,
+              }), () => { createKey.rotate(); setR({ ...r, productId: "", yieldQty: "" }); setLines([{ ingredientId: activeIngredients[0]?.id ?? "", qty: "" }]); }),
+                { entityId: r.productId || noRecipe[0].id })}>
               {pending ? "بيعمل…" : "اعمل الوصفة"}</button>
             </>)}
           </div>
@@ -139,10 +155,12 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
             <F label="تكلفة الوحدة (ج)"><input aria-label="تكلفة الوحدة (ج)" value={ing.cost} onChange={(e) => setIng({ ...ing, cost: e.target.value })} inputMode="decimal" className={`${bigInput} text-[24px] font-bold`} placeholder="٠" /></F>
             <F label="حد أدنى للمخزون"><input aria-label="حد أدنى لمخزون الخامة" value={ing.min} onChange={(e) => setIng({ ...ing, min: e.target.value })} inputMode="decimal" className={bigInput} placeholder="٠" /></F>
             <button disabled={pending || !ing.name.trim() || parseNum(ing.cost) <= 0} className={primary}
-              onClick={() => run(() => ingredientCreateAction({ name: ing.name.trim(), baseUnit: ing.baseUnit,
-                costPiastersPerUnit: Math.round(parseNum(ing.cost) * 100),
-                minStockQtyMilli: Math.round(parseNum(ing.min) * 1000) }),
-                () => setIng({ name: "", baseUnit: "KG", cost: "", min: "" }))}>
+              onClick={() => catalogGate("إنشاء خامة جديدة", (token) =>
+                run(() => ingredientCreateAction({ name: ing.name.trim(), baseUnit: ing.baseUnit,
+                  costPiastersPerUnit: Math.round(parseNum(ing.cost) * 100),
+                  minStockQtyMilli: Math.round(parseNum(ing.min) * 1000),
+                  idempotencyKey: createKey.key, stepUpToken: token }),
+                  () => { createKey.rotate(); setIng({ name: "", baseUnit: "KG", cost: "", min: "" }); }))}>
               {pending ? "بيعمل…" : "اعمل الخامة"}</button>
           </div>
         )}
@@ -152,8 +170,10 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
             <F label="اسم الفرع"><input aria-label="اسم الفرع" value={b.name} onChange={(e) => setB({ ...b, name: e.target.value })} className={bigInput} placeholder="مثال: شارع…" /></F>
             <F label="هدف اليوم (ج)"><input aria-label="هدف اليوم (ج)" value={b.target} onChange={(e) => setB({ ...b, target: e.target.value })} inputMode="decimal" className={`${bigInput} text-[24px] font-bold`} placeholder="٠" /></F>
             <button disabled={pending || !b.name.trim()} className={primary}
-              onClick={() => run(() => branchCreateAction({ name: b.name, dailyTargetPiasters: Math.round(parseNum(b.target) * 100) }),
-                () => setB({ name: "", target: "" }))}>
+              onClick={() => catalogGate("إنشاء فرع جديد", (token) =>
+                run(() => branchCreateAction({ name: b.name, dailyTargetPiasters: Math.round(parseNum(b.target) * 100),
+                  idempotencyKey: createKey.key, stepUpToken: token }),
+                  () => { createKey.rotate(); setB({ name: "", target: "" }); }))}>
               {pending ? "بيعمل…" : "اعمل الفرع"}</button>
           </div>
         )}
@@ -163,8 +183,10 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
             <F label="اسم المورد"><input aria-label="اسم المورد" value={s.name} onChange={(e) => setS({ ...s, name: e.target.value })} className={bigInput} /></F>
             <F label="الموبايل"><input aria-label="الموبايل" value={s.phone} onChange={(e) => setS({ ...s, phone: e.target.value })} className={bigInput} placeholder="٠١٠٠…" /></F>
             <button disabled={pending || !s.name.trim()} className={primary}
-              onClick={() => run(() => supplierCreateAction({ name: s.name, phone: s.phone || undefined }),
-                () => setS({ name: "", phone: "" }))}>
+              onClick={() => catalogGate("إنشاء مورد جديد", (token) =>
+                run(() => supplierCreateAction({ name: s.name, phone: s.phone || undefined,
+                  idempotencyKey: createKey.key, stepUpToken: token }),
+                  () => { createKey.rotate(); setS({ name: "", phone: "" }); }))}>
               {pending ? "بيعمل…" : "اعمل المورد"}</button>
           </div>
         )}
@@ -176,7 +198,7 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
                 <button key={x.supplierId} onClick={() => setPay({ ...pay, supplierId: x.supplierId })}
                   aria-pressed={pay.supplierId === x.supplierId}
                   className={`text-start rounded-[22px] px-6 py-6 ${pay.supplierId === x.supplierId ? "bg-accent text-onaccent ds-press" : "bg-panel2 hover:bg-pinksoft"}`}>
-                  <span className="block text-[20px] font-bold leading-snug">{x.name}</span>
+                  <span data-no-i18n className="block text-[20px] font-bold leading-snug">{x.name}</span>
                   <span className={`block mt-2.5 text-[17px] leading-relaxed ${pay.supplierId === x.supplierId ? "text-white/80" : "text-grey"}`}>
                     مشتريات {egp(x.purchasedPiasters)} ج · اتدفع {egp(x.paidPiasters)} ج</span>
                   <span className="block mt-3 text-[30px] font-bold leading-none">مستحق {egp(x.duePiasters)} ج</span>
@@ -195,15 +217,155 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
               </F>
               <F label="ملحوظة"><input aria-label="ملحوظة" value={pay.note} onChange={(e) => setPay({ ...pay, note: e.target.value })} className={bigInput} placeholder="دفعة من حساب…" /></F>
               <button disabled={pending || !pay.amount || !due || due.duePiasters <= 0} className={primary}
-                onClick={() => run(() => supplierPayAction({ supplierId: pay.supplierId,
-                  amountPiasters: Math.round(parseNum(pay.amount) * 100), method: pay.method, note: pay.note || undefined }),
-                  () => setPay({ ...pay, amount: "", note: "" }))}>
+                onClick={() => {
+                  const amountPiasters = Math.round(parseNum(pay.amount) * 100);
+                  const binding = { entityId: pay.supplierId, amountPiasters };
+                  const exec = (stepToken: string, managerToken?: string) =>
+                    run(() => supplierPayAction({ supplierId: pay.supplierId, amountPiasters,
+                      method: pay.method, note: pay.note || undefined,
+                      idempotencyKey: payKey.key, stepUpToken: stepToken, managerToken }),
+                      () => { payKey.rotate(); setPay({ ...pay, amount: "", note: "" }); });
+                  const stepGate = (managerToken?: string) => setGate({
+                    title: "دفع مستحق مورد", action: "supplier-pay", binding,
+                    exec: (token) => exec(token, managerToken) });
+                  if (amountPiasters > roleCap(data.user.role, "purchaseTotalPiasters"))
+                    setGate({ title: "موافقة مدير على دفع المورد", action: "manager-approve",
+                      manager: true, binding, exec: (mt) => stepGate(mt) });
+                  else stepGate();
+                }}>
                 {pending ? "بيدفع…" : "سجّل الدفع"}</button>
             </div>
-            {due && <p className="text-[17px] text-grey">المستحق لـ{due.name} دلوقتي {egp(due.duePiasters)} ج — الدفع أكبر من المستحق بيترفض.</p>}
+            {due && <p className="text-[17px] text-grey">المستحق لـ<span data-no-i18n>{due.name}</span> دلوقتي {egp(due.duePiasters)} ج — الدفع أكبر من المستحق بيترفض.</p>}
           </div>
         )}
+        {tab === "edit" && <CatalogEdit data={data} pending={pending} run={run} gate={catalogGate} />}
       </div>
+      {gate && <PinGate title={gate.title} action={gate.action} manager={gate.manager}
+        binding={gate.binding} onClose={() => setGate(null)}
+        onToken={(token) => { const g = gate; setGate(null); g.exec(token); }} />}
     </Panel>
+  );
+}
+
+/** تعديل وإيقاف الكتالوج: صنف/خامة/مورد/وصفة — كل حفظ بتأكيد رقم
+ *  مربوط بالكيان، والإيقاف ما بيمسحش تاريخ ولا أرصدة. */
+function CatalogEdit({ data, pending, run, gate }: {
+  data: Snapshot; pending: boolean;
+  run: (fn: () => Promise<import("@/app/actions").ActionResult>, onOk?: () => void) => void;
+  gate: (title: string, exec: (token: string) => void,
+    binding?: { entityId?: string; amountPiasters?: number }) => void;
+}) {
+  const [kind, setKind] = useState<"product" | "ingredient" | "supplier" | "recipe">("product");
+  const [id, setId] = useState("");
+  const product = data.products.find((x) => x.id === id) ?? data.products[0];
+  const ingredient = data.ingredients.find((x) => x.id === id) ?? data.ingredients[0];
+  const supplier = data.suppliers.find((x) => x.id === id) ?? data.suppliers[0];
+  const recipe = data.recipes.find((x) => x.id === id) ?? data.recipes[0];
+  const [form, setForm] = useState<Record<string, string>>({});
+  const currentId = kind === "product" ? product?.id : kind === "ingredient" ? ingredient?.id
+    : kind === "supplier" ? supplier?.id : recipe?.id;
+  useEffect(() => {
+    if (kind === "product" && product) setForm({ name: product.name, category: product.category,
+      price: String(product.pricePiasters / 100), shelf: String(product.shelfLifeDays),
+      min: String(product.minStockQtyMilli / 1000) });
+    else if (kind === "ingredient" && ingredient) setForm({ name: ingredient.name,
+      cost: String(ingredient.costPiastersPerUnit / 100), min: String(ingredient.minStockQtyMilli / 1000) });
+    else if (kind === "supplier" && supplier) setForm({ name: supplier.name, phone: supplier.phone ?? "" });
+    else if (kind === "recipe" && recipe) setForm({ label: recipe.batchLabel,
+      yieldQty: String(recipe.yieldQtyMilli / 1000), labour: String(recipe.labourPiasters / 100),
+      packaging: String(recipe.packagingPiasters / 100), overhead: String(recipe.overheadPiasters / 100),
+      waste: String(recipe.expectedWasteBps / 100),
+      ...Object.fromEntries(recipe.lines.map((l) => [`line:${l.ingredientId}`, String(l.qtyMilli / 1000)])) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, currentId]);
+  const kinds = [["product", "صنف"], ["ingredient", "خامة"], ["supplier", "مورد"], ["recipe", "وصفة"]] as const;
+  const active = kind === "product" ? product?.active : kind === "ingredient" ? ingredient?.active
+    : kind === "supplier" ? supplier?.active : recipe?.active;
+  const save = () => {
+    if (!currentId) return;
+    gate("حفظ تعديل الكتالوج", (token) => {
+      if (kind === "product") run(() => productUpdateAction(currentId, {
+        name: form.name, category: form.category,
+        pricePiasters: Math.round(parseNum(form.price) * 100),
+        shelfLifeDays: Math.round(parseNum(form.shelf)),
+        minStockQtyMilli: Math.round(parseNum(form.min) * 1000), stepUpToken: token }));
+      else if (kind === "ingredient") run(() => ingredientUpdateAction(currentId, {
+        name: form.name, costPiastersPerUnit: Math.round(parseNum(form.cost) * 100),
+        minStockQtyMilli: Math.round(parseNum(form.min) * 1000), stepUpToken: token }));
+      else if (kind === "supplier") run(() => supplierUpdateAction(currentId, {
+        name: form.name, phone: form.phone, stepUpToken: token }));
+      else if (recipe) run(() => recipeUpdateAction(currentId, {
+        batchLabel: form.label, yieldQtyMilli: Math.round(parseNum(form.yieldQty) * 1000),
+        labourPiasters: Math.round(parseNum(form.labour) * 100),
+        packagingPiasters: Math.round(parseNum(form.packaging) * 100),
+        overheadPiasters: Math.round(parseNum(form.overhead) * 100),
+        expectedWasteBps: Math.round(parseNum(form.waste) * 100),
+        lines: recipe.lines.map((l) => ({ ingredientId: l.ingredientId,
+          qtyMilli: Math.round(parseNum(form[`line:${l.ingredientId}`]) * 1000) })),
+        stepUpToken: token }));
+    }, { entityId: currentId });
+  };
+  const toggleActive = () => {
+    if (!currentId || active === undefined) return;
+    gate(active ? "إيقاف من الكتالوج" : "تفعيل في الكتالوج", (token) => {
+      if (kind === "product") run(() => productUpdateAction(currentId, { active: !active, stepUpToken: token }));
+      else if (kind === "ingredient") run(() => ingredientUpdateAction(currentId, { active: !active, stepUpToken: token }));
+      else if (kind === "supplier") run(() => supplierUpdateAction(currentId, { active: !active, stepUpToken: token }));
+      else run(() => recipeUpdateAction(currentId, { active: !active, stepUpToken: token }));
+    }, { entityId: currentId });
+  };
+  const field = (label: string, key: string, numeric = false) => (
+    <F label={label}><input aria-label={label} value={form[key] ?? ""}
+      onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+      inputMode={numeric ? "decimal" : undefined} className={bigInput} /></F>
+  );
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap gap-3">
+        {kinds.map(([k, label]) => (
+          <button key={k} onClick={() => { setKind(k); setId(""); }} aria-pressed={kind === k}
+            className={`min-h-[52px] px-6 rounded-full text-[18px] ${kind === k ? "bg-accent text-onaccent font-bold ds-elev-accent" : "bg-panel2 font-semibold hover:text-accent"}`}>
+            {label}</button>
+        ))}
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 items-end">
+        <F label="اختار">
+          <select aria-label="اختار من الكتالوج" value={currentId ?? ""}
+            onChange={(e) => setId(e.target.value)} className={`${bigInput} cursor-pointer`}>
+            {(kind === "product" ? data.products.map((x) => [x.id, `${x.name}${x.active ? "" : " (موقوف)"}`] as const)
+              : kind === "ingredient" ? data.ingredients.map((x) => [x.id, `${x.name}${x.active ? "" : " (موقوفة)"}`] as const)
+              : kind === "supplier" ? data.suppliers.map((x) => [x.id, `${x.name}${x.active ? "" : " (موقوف)"}`] as const)
+              : data.recipes.map((x) => [x.id, `${x.productName} — ${x.batchLabel}${x.active ? "" : " (موقوفة)"}`] as const))
+              .map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+          </select>
+        </F>
+        {kind === "product" && <>{field("اسم الصنف", "name")}{field("القسم", "category")}
+          {field("السعر (ج)", "price", true)}{field("صلاحية (أيام)", "shelf", true)}
+          {field("حد أدنى للمخزون", "min", true)}</>}
+        {kind === "ingredient" && <>{field("اسم الخامة", "name")}
+          {field("تكلفة الوحدة (ج)", "cost", true)}{field("حد أدنى للمخزون", "min", true)}</>}
+        {kind === "supplier" && <>{field("اسم المورد", "name")}{field("الموبايل", "phone")}</>}
+        {kind === "recipe" && <>{field("التشغيلة", "label")}{field("ناتج التشغيلة", "yieldQty", true)}
+          {field("عمالة (ج)", "labour", true)}{field("تغليف (ج)", "packaging", true)}
+          {field("مصروفات (ج)", "overhead", true)}{field("هالك متوقع (٪)", "waste", true)}
+          {recipe?.lines.map((l) => (
+            <F key={l.ingredientId} label={l.name}>
+              <input aria-label={`كمية ${l.name}`} value={form[`line:${l.ingredientId}`] ?? ""}
+                onChange={(e) => setForm({ ...form, [`line:${l.ingredientId}`]: e.target.value })}
+                inputMode="decimal" className={bigInput} /></F>
+          ))}</>}
+      </div>
+      <div className="facts on-panel">
+        <div className="fact"><span>الحالة</span><b>{active ? "نشط" : "موقوف"}</b></div>
+        {kind === "recipe" && recipe && <div className="fact"><span>نسخة الوصفة</span><b>{ar(recipe.version)}</b></div>}
+        <div className="fact"><span>الإيقاف</span><b>ما بيمسحش التاريخ</b></div>
+      </div>
+      <div className="flex flex-wrap gap-3">
+        <button disabled={pending || !currentId} onClick={save} className={primary}>احفظ التعديل</button>
+        <button disabled={pending || !currentId} onClick={toggleActive}
+          className="min-h-[60px] px-8 rounded-[16px] bg-panel2 text-danger text-[19px] font-bold disabled:opacity-45">
+          {active ? "إيقاف" : "تفعيل"}</button>
+      </div>
+    </div>
   );
 }

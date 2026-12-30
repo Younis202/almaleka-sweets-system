@@ -1,10 +1,10 @@
 import { chromium } from "playwright";
 import fs from "node:fs";
-const out="/home/hatch/workspace/almaleka/qa/owner10"; fs.mkdirSync(out,{recursive:true});
+const out="qa-out/owner10"; fs.mkdirSync(out,{recursive:true});
 const b=await chromium.launch(); const arD={"0":"٠","1":"١","2":"٢","3":"٣","4":"٤","5":"٥","6":"٦"};
 async function login(p,w,h){ const ctx=await b.newContext({viewport:{width:w,height:h}}); const pg=await ctx.newPage();
   pg.on("pageerror",e=>console.log("ERR",e.message));
-  await pg.goto("http://localhost:3123/login",{waitUntil:"networkidle"});
+  await pg.goto((process.env.BASE ?? "http://localhost:3123") + "/login",{waitUntil:"networkidle"});
   await pg.evaluate(()=>{localStorage.setItem("almaleka-locale","ar");sessionStorage.clear();});
   await pg.reload({waitUntil:"networkidle"});
   await pg.locator("input").first().fill("owner");

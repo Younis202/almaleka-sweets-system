@@ -3,7 +3,7 @@ const screens = [["حالة اليوم","v3-01-today"],["الكاشير","v3-02-
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
 page.on("pageerror", e => console.log("PAGEERROR", e.message));
-await page.goto("http://localhost:3111", { waitUntil: "networkidle" });
+await page.goto((process.env.BASE ?? "http://localhost:3123") + "", { waitUntil: "networkidle" });
 await page.waitForTimeout(1800);
 for (const [label, file] of screens) {
   await page.getByRole("button", { name: label, exact: true }).first().click();
@@ -12,7 +12,7 @@ for (const [label, file] of screens) {
     doc: [document.documentElement.scrollWidth, document.documentElement.scrollHeight],
     smallText: [...document.querySelectorAll("body *")].filter(el => el.children.length === 0 && el.textContent.trim() && parseFloat(getComputedStyle(el).fontSize) < 13).length,
   }));
-  await page.screenshot({ path: `/home/hatch/workspace/almaleka/qa/${file}.png` });
+  await page.screenshot({ path: `qa-out/${file}.png` });
   console.log(file, JSON.stringify(m));
 }
 // interaction smoke

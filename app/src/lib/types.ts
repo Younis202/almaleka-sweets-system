@@ -2,13 +2,13 @@
 export interface BranchDTO { id: string; code: string; name: string; kind: string; targetPiasters: number }
 export interface ProductDTO {
   id: string; code: string; name: string; category: string; sellBy: string;
-  pricePiasters: number; shelfLifeDays: number; minStockQtyMilli: number;
+  pricePiasters: number; shelfLifeDays: number; minStockQtyMilli: number; active: boolean;
   stockByBranch: Record<string, number>; nearestExpiryByBranch: Record<string, string | null>;
 }
 export interface RecipeDTO {
   id: string; productId: string; productName: string; sellBy: string; pricePiasters: number;
   batchLabel: string; yieldQtyMilli: number; labourPiasters: number; packagingPiasters: number;
-  overheadPiasters: number; expectedWasteBps: number; shelfLifeDays: number;
+  overheadPiasters: number; expectedWasteBps: number; shelfLifeDays: number; active: boolean; version: number;
   lines: { ingredientId: string; name: string; baseUnit: string; qtyMilli: number; costPiastersPerUnit: number; stockQtyMilli: number }[];
 }
 export interface ProductionDTO {
@@ -93,7 +93,7 @@ export interface OpsDTO {
 /* ---- النمو: مرتبات وحضور / توصيل / ولاء / ETA (عقد data.growth) ---- */
 export interface GrowthPayrollEmployeeDTO {
   id: string; name: string; role: string; branchName: string | null;
-  monthlyPiasters: number; presentDays: number; absentDays: number;
+  monthlyPiasters: number; presentDays: number; absentDays: number; leaveDays: number;
   lateMinutes: number; overtimeMinutes: number;
   advancesPiasters: number; netPiasters: number; paidPiasters: number;
   branchId?: string | null;
@@ -122,12 +122,16 @@ export interface GrowthDTO {
   payroll: {
     employees: GrowthPayrollEmployeeDTO[]; periodLabel: string;
     totalNetPiasters: number; totalPaidPiasters: number;
+    /** إجماليات كل الموظفين — قائمة الصفوف مسقوفة وما تصغّرش قرار اليوم */
+    totalEmployees: number; presentToday: number; unmarkedToday: number; totalDuePiasters: number;
   };
   delivery: {
     orders: GrowthDeliveryOrderDTO[]; openCount: number; todayRevenuePiasters: number;
+    openValuePiasters: number;
   };
   loyalty: {
     customers: GrowthLoyaltyCustomerDTO[]; pointsIssued: number; pointsRedeemed: number;
+    customerCount: number; pointsOut: number;
   };
   eta: {
     queued: number; ready: number; failed: number; submitted: number;
@@ -153,10 +157,17 @@ export interface Snapshot {
   growth: GrowthDTO;
   ops: OpsDTO;
   categories: string[];
-  ingredients: { id: string; name: string; baseUnit: string }[];
+  ingredients: { id: string; name: string; baseUnit: string; active: boolean;
+    costPiastersPerUnit: number; minStockQtyMilli: number }[];
+  purchases: { id: string; code: string; supplierId: string; supplierName: string;
+    branchId: string; branchName: string; status: string; totalPiasters: number;
+    returnedPiasters: number; createdAt: string;
+    lines: { id: string; ingredientId: string; ingredientName: string; baseUnit: string;
+      qtyMilli: number; returnedQtyMilli: number; unitCostPiasters: number }[] }[];
+  conversionAccrualPiasters: number;
   audit: { seq: number; action: string; summary: string; createdAt: string; hash: string }[];
   settings: { key: string; value: string }[];
-  suppliers: { id: string; name: string; phone: string | null }[];
+  suppliers: { id: string; name: string; phone: string | null; active: boolean }[];
   expenses: { id: string; branchName: string | null; category: string; amountPiasters: number; createdAt: string }[];
   deadLetters: { id: string; error: string; attempts: number; userName: string; branchName: string | null; firstSeenAt: string; totalPiasters: number }[];
   meta: { generatedAt: string; caps: Record<string, number>; truncated: Record<string, boolean> };

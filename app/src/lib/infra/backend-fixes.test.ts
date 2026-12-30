@@ -6,7 +6,7 @@ import { cairoDateKey } from "@/lib/domain/growth";
 
 /** إصلاحات الباك إند: إلغاء توصيل، إنشاء تشغيلي، ولاء/رصيد، ETA،
  *  تسويات وخامات، ورديات، مرتجعات بتخصيص، حدود كاشير، وتسريبات snapshot. */
-const DB_PATH = "/tmp/almaleka-backend-fixes-test.db";
+const DB_PATH = `${process.env.TMPDIR ?? process.env.TEMP ?? "/tmp"}/almaleka-backend-fixes-test-${process.pid}.db`;
 process.env.DATABASE_URL = `file:${DB_PATH}`;
 let db: PrismaClient;
 let svc: typeof import("./services");
@@ -30,7 +30,7 @@ const journalBalanced = async (sourceId: string, source?: string) => {
 
 beforeAll(async () => {
   rmSync(DB_PATH, { force: true });
-  execSync("npx prisma db push", { cwd: process.cwd(),
+  execSync(`"${process.execPath}" node_modules/prisma/build/index.js db push`, { cwd: process.cwd(),
     env: { ...process.env, DATABASE_URL: `file:${DB_PATH}`, CHECKPOINT_DISABLE: "1" }, stdio: "pipe" });
   const { makeClient } = await import("./db");
   db = makeClient(`file:${DB_PATH}`);
@@ -216,7 +216,7 @@ describe("ETA: إشعار دائن وطابور أقدم أولًا", () => {
       ["eta.activityCode", "1071"], ["eta.cert", "1"]] as const)
       await db.setting.upsert({ where: { key: k }, create: { key: k, value: v }, update: { value: v } });
     const queuedBefore = await db.etaDocument.count({ where: { status: "QUEUED" } });
-    const r = await svc.retryEtaQueue(db, owner, 200);
+    const r = await svc.retryEtaQueue(db, owner, 200, true); // إعادة يدوية فورية
     expect(r.retried).toBe(queuedBefore);
     expect(r.ready).toBeGreaterThan(0);
     expect(await db.etaDocument.count({ where: { status: "SUBMITTED" } })).toBe(0);
@@ -289,21 +289,22 @@ describe("وردية ودرج", () => {
     await expect(svc.openShift(db, cashier, { branchId, openingCashPiasters: 0 }))
       .rejects.toThrow("مفتوحة أصلًا");
   });
-  it("ورديتين متداخلين ما يعدّوش حركة بعض، وكاش التوصيل في درج صاحبه", async () => {
+  it("درج واحد مفتوح لكل فرع، وكاش التوصيل في درج صاحبه، والدفتر بيحاسب", async () => {
     const b3 = await db.branch.create({ data: { code: "branch3", name: "فرع تالت" } });
     const mkCashier = async (name: string) => {
       const u = await db.user.create({ data: { name, role: "CASHIER", branchId: b3.id, pinHash: "x" } });
       return { id: u.id, role: "CASHIER", branchId: b3.id };
     };
     const a = await mkCashier("كاشير أ"), b = await mkCashier("كاشير ب");
-    await db.inventoryBatch.create({ data: { branchId: b3.id, productId, qtyMilli: 50000,
-      unitCostPiasters: 12000, expiresAt: new Date(Date.now() + 2 * 86400_000) } });
+    await db.inventoryBatch.create({ data: { branchId: b3.id, productId,
+      qtyMilli: 50000, unitCostPiasters: 12000, expiresAt: new Date(Date.now() + 2 * 86400_000) } });
     const shiftA = await svc.openShift(db, a, { branchId: b3.id, openingCashPiasters: 10000 });
-    const shiftB = await svc.openShift(db, b, { branchId: b3.id, openingCashPiasters: 10000 });
+    // درج واحد: كاشير تاني ما يفتحش على نفس الفرع قبل القفل
+    await expect(svc.openShift(db, b, { branchId: b3.id, openingCashPiasters: 10000 }))
+      .rejects.toThrow("وردية مفتوحة أصلًا");
     await svc.createCakeOrder(db, a, { customerName: "زبون", customerPhone: "01077777777",
       description: "تورتة", branchId: b3.id, pickupAt: new Date(Date.now() + 86400_000),
       totalPiasters: 50000, depositPiasters: 20000 });
-    await svc.createExpense(db, b, { category: "أكياس", amountPiasters: 5000 });
     const del = await svc.createDeliveryOrder(db, a, { branchId: b3.id, customerName: "زبون توصيل",
       phone: "01088888888", address: "شارع طويل واضح", lines: [{ productId, qtyMilli: 1000 }],
       deliveryFeePiasters: 1000, paymentMethod: "CASH", idempotencyKey: key("shift-del") });
@@ -311,11 +312,14 @@ describe("وردية ودرج", () => {
     await svc.advanceDeliveryOrder(db, a, del.order.id);
     const delivered = await svc.advanceDeliveryOrder(db, a, del.order.id);
     expect(delivered.shiftId).toBe(shiftA.id);
-    const closedA = await svc.closeShift(db, a, { shiftId: shiftA.id, countedCashPiasters: 0 });
-    // عهدة ١٠٠ + عربون ٢٠٠ + توصيل ٢١٠ = ٥١٠، ومصروف ب مش محسوب عليه
+    const closedA = await svc.closeShift(db, a, { shiftId: shiftA.id, countedCashPiasters: 51000 });
+    // عهدة ١٠٠ + عربون ٢٠٠ + توصيل ٢١٠ = ٥١٠ من دفتر الدرج
     expect(closedA.expectedCashPiasters).toBe(51000);
+    expect(closedA.variancePiasters).toBe(0);
+    const shiftB = await svc.openShift(db, b, { branchId: b3.id, openingCashPiasters: 10000 });
+    await svc.createExpense(db, b, { category: "أكياس", amountPiasters: 5000 });
     const closedB = await svc.closeShift(db, b, { shiftId: shiftB.id, countedCashPiasters: 0 });
-    // عهدة ١٠٠ − مصروف ٥٠ = ٥٠، وعربون أ مش محسوب عليه
+    // عهدة ١٠٠ − مصروف ٥٠ = ٥٠، وحركة أ مش محسوبة عليه
     expect(closedB.expectedCashPiasters).toBe(5000);
     await expect(svc.closeShift(db, b, { shiftId: shiftB.id, countedCashPiasters: 0 }))
       .rejects.toThrow("مش مفتوحة");

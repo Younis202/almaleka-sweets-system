@@ -2,8 +2,8 @@ import {chromium} from "playwright";
 const screens=[["حالة اليوم","01-today"],["الكاشير","02-pos"],["الإنتاج والوصفات","03-production"],["الفروع والتحويلات","04-branches"],["طلبات التورت","05-cakes"],["المخزون والصلاحية","06-inventory"],["الورديات والقفل","07-shifts"],["تقارير المالك","08-owner"],["المحاسبة والأجهزة","09-accounting"],["الإعدادات والمستخدمون","10-settings"]];
 const b=await chromium.launch();const p=await b.newPage({viewport:{width:1920,height:1080}});
 p.on("pageerror",e=>console.log("ERR",e.message));
-await p.goto("http://localhost:3122/login",{waitUntil:"networkidle"});
-await p.screenshot({path:"/home/hatch/workspace/almaleka/qa/v23-light-00-login.png"});
+await p.goto((process.env.BASE ?? "http://localhost:3123") + "/login",{waitUntil:"networkidle"});
+await p.screenshot({path:"qa-out/v23-light-00-login.png"});
 await p.locator("input").first().fill("owner");
 for(const d of ["١","٢","٣","٤","٥","٦"]) await p.getByRole("button",{name:d,exact:true}).click();
 await p.waitForTimeout(400);
@@ -27,12 +27,12 @@ for(const theme of ["light","dark"]){
  for(const [label,file] of screens){
   await p.getByRole("button",{name:label}).first().click();await p.waitForTimeout(450);
   console.log(JSON.stringify(await audit(`${theme} ${label}`)));
-  await p.screenshot({path:`/home/hatch/workspace/almaleka/qa/v23-${theme}-${file}.png`});
+  await p.screenshot({path:`qa-out/v23-${theme}-${file}.png`});
  }
  // voice panel state
  await p.getByRole("button",{name:/اتكلم/}).first().click();await p.waitForTimeout(600);
  console.log(JSON.stringify(await audit(`${theme} voice`)));
- await p.screenshot({path:`/home/hatch/workspace/almaleka/qa/v23-${theme}-11-voice.png`});
+ await p.screenshot({path:`qa-out/v23-${theme}-11-voice.png`});
  await p.keyboard.press("Escape");
 }
 await b.close();

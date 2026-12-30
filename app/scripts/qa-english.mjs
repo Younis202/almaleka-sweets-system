@@ -1,6 +1,6 @@
 import { chromium } from "playwright";
 import fs from "node:fs";
-fs.mkdirSync("/home/hatch/workspace/almaleka/qa/english", { recursive: true });
+fs.mkdirSync("qa-out/english", { recursive: true });
 const b = await chromium.launch();
 const p = await b.newPage({ viewport: { width: 1920, height: 1080 } });
 p.on("pageerror", (e) => console.log("ERR", e.message));
@@ -17,9 +17,9 @@ const audit = async (label) => console.log(label, JSON.stringify(await p.evaluat
     arabicLeft: [...new Set(arabic)].slice(0, 12),
   };
 })));
-const shot = async (n) => { await audit(n); await p.screenshot({ path: `/home/hatch/workspace/almaleka/qa/english/${n}.png` }); };
+const shot = async (n) => { await audit(n); await p.screenshot({ path: `qa-out/english/${n}.png` }); };
 
-await p.goto("http://localhost:3123/login", { waitUntil: "networkidle" });
+await p.goto((process.env.BASE ?? "http://localhost:3123") + "/login", { waitUntil: "networkidle" });
 await p.evaluate(() => localStorage.removeItem("almaleka-locale"));
 await p.reload({ waitUntil: "networkidle" });
 await p.getByRole("button", { name: "English" }).click();

@@ -22,18 +22,21 @@ export async function writeAudit(tx: Tx, input: {
   actorId: string | null; action: string; entity: string; entityId?: string | null; summary: string;
 }) {
   await serializeLedger(tx);
+  const summary = arabize(String(input.summary ?? "").slice(0, 500));
+  const action = String(input.action ?? "").slice(0, 64);
+  const entity = String(input.entity ?? "").slice(0, 64);
   const last = await tx.auditEvent.findFirst({ orderBy: { seq: "desc" } });
   const seq = (last?.seq ?? 0) + 1;
   const prevHash = last?.hash ?? "GENESIS";
   const createdAt = new Date();
   const hash = auditHash({
-    seq, prevHash, actorId: input.actorId, action: input.action,
-    entity: input.entity, entityId: input.entityId ?? null, summary: arabize(input.summary), createdAt,
+    seq, prevHash, actorId: input.actorId, action,
+    entity, entityId: input.entityId ?? null, summary, createdAt,
   });
   return tx.auditEvent.create({
     data: {
       seq, prevHash, hash, createdAt, actorId: input.actorId,
-      action: input.action, entity: input.entity, entityId: input.entityId ?? null, summary: arabize(input.summary),
+      action, entity, entityId: input.entityId ?? null, summary,
     },
   });
 }

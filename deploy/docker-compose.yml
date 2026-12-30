@@ -1,15 +1,18 @@
-# نشر مركزي: Postgres واحد للفروع والمصنع + التطبيق. الكاشير أوفلاين يزامن.
-# الأسرار من .env جنب الملف ده (POSTGRES_PASSWORD قوية، مش في git).
+# نشر مركزي: Postgres واحد للفروع والمصنع + التطبيق. الأسرار في .env جنب
+# الملف ده (بره git): POSTGRES_PASSWORD قوية + ALMALEKA_PIN_PEPPER (١٦+)
+# + BACKUP_PASSPHRASE للنسخ. من غير أي واحد الـcompose بيقع بصوت عالي.
+# start-prod بيبنّي DATABASE_URL من POSTGRES_* بتشفير URL صح، فكلمة السر
+# ينفع يكون فيها أي رموز من غير ما تكسر الرابط.
 services:
   db:
     image: postgres:17-alpine
     environment:
-      POSTGRES_DB: almaleka
-      POSTGRES_USER: almaleka
+      POSTGRES_DB: ${POSTGRES_DB:-almaleka}
+      POSTGRES_USER: ${POSTGRES_USER:-almaleka}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD مطلوبة}
     volumes: [almaleka-pg:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U almaleka -d almaleka"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-almaleka} -d $${POSTGRES_DB:-almaleka}"]
       interval: 5s
       timeout: 3s
       retries: 12
@@ -20,9 +23,45 @@ services:
       db: { condition: service_healthy }
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://almaleka:${POSTGRES_PASSWORD}@db:5432/almaleka
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-almaleka}
+      POSTGRES_USER: ${POSTGRES_USER:-almaleka}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD مطلوبة}
+      PG_POOL_MAX: ${PG_POOL_MAX:-10}
+      # سر بصمات الأرقام السرية: إلزامي، يتحط مرة واحدة قبل أول تشغيل
+      # ويتثبّت — تغييره بعدين بيبطل مطابقة بصمات الأرقام القديمة.
+      ALMALEKA_PIN_PEPPER: ${ALMALEKA_PIN_PEPPER:?ALMALEKA_PIN_PEPPER مطلوبة (١٦+ حرف عشوائي، ثابتة)}
+      # حط 1 بس لما يكون في HTTPS فعلي قدام التطبيق (Caddy/Nginx):
+      ALMALEKA_HTTPS: ${ALMALEKA_HTTPS:-0}
     ports: ["127.0.0.1:3000:3000"]
-    # migrations قبل التشغيل؛ أول مالك مرة واحدة يدويًا (README) مش تلقائيًا.
-    command: ["sh", "-c", "npx prisma migrate deploy --config prisma.config.postgres.ts && npm run start"]
+    # CMD الافتراضي: env-check + migrate deploy + next start. أول مالك
+    # مرة واحدة يدويًا (README) — مفيش seed ديمو في الصورة أصلًا.
     restart: unless-stopped
-volumes: { almaleka-pg: {} }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 40s
+      retries: 3
+  # نسخ يومي مشفر ومتحقق منه على volume مستقل. فعّله بـ --profile backup
+  # وخد نسخة من الـvolume بره السيرفر — نسخة على نفس القرص مش نسخة.
+  backup:
+    profiles: ["backup"]
+    build: ../app
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      NODE_ENV: production
+      POSTGRES_HOST: db
+      POSTGRES_DB: ${POSTGRES_DB:-almaleka}
+      POSTGRES_USER: ${POSTGRES_USER:-almaleka}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD مطلوبة}
+      BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:?BACKUP_PASSPHRASE مطلوبة للنسخ}
+      BACKUP_DIR: /backups
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+    volumes: [almaleka-backups:/backups]
+    healthcheck: { disable: true }
+    entrypoint: ["sh", "-c", "while true; do node scripts/backup.mjs || echo backup-FAILED; sleep 86400; done"]
+    restart: unless-stopped
+volumes: { almaleka-pg: {}, almaleka-backups: {} }

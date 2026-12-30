@@ -29,6 +29,7 @@ export interface PayrollInput {
   overtimeMinutes: number;
   advancesPiasters: number;
   scheduledDays: number; // أيام عمل الشهر كله (من غير الراحة الأسبوعية)
+  restWorkedDays?: number; // شغل في يوم الراحة: بيتحسب بيوم ونص
 }
 export interface PayrollResult {
   earnedPiasters: number;
@@ -41,17 +42,54 @@ export interface PayrollResult {
  *  (بسعر الدقيقة من أجر ٣٠ يوم × ٨ ساعات)، زائد الإضافي بساعة ونص،
  *  ناقص السلف. الغياب بيقلل النسبة نفسها — مفيش خصم مزدوج. */
 export function payrollNet(i: PayrollInput): PayrollResult {
-  if (!Number.isInteger(i.monthlyPiasters) || i.monthlyPiasters < 0)
+  if (!Number.isInteger(i.monthlyPiasters) || i.monthlyPiasters < 0 || i.monthlyPiasters > 1_000_000_000)
     throw new Error("المرتب الأساسي مش سليم");
+  for (const v of [i.paidDays, i.absentDays, i.lateMinutes, i.overtimeMinutes, i.advancesPiasters])
+    if (!Number.isFinite(v) || v < 0) throw new Error("مدخلات المرتب مش سليمة");
   const scheduled = Math.max(1, i.scheduledDays);
   const paidDays = Math.min(Math.max(0, i.paidDays), scheduled);
-  const earnedPiasters = Math.round((i.monthlyPiasters * paidDays) / scheduled);
+  const restWorked = Math.min(Math.max(0, i.restWorkedDays ?? 0), 10);
+  const earnedPiasters = Math.round((i.monthlyPiasters * paidDays) / scheduled)
+    + Math.round((i.monthlyPiasters / scheduled) * restWorked * 1.5);
   const minuteRate = i.monthlyPiasters / (30 * 8 * 60);
   const lateDeductionPiasters = Math.round(Math.max(0, i.lateMinutes) * minuteRate);
   const overtimePiasters = Math.round(Math.max(0, i.overtimeMinutes) * minuteRate * 1.5);
   const netPiasters = Math.max(
     0, earnedPiasters - lateDeductionPiasters + overtimePiasters - Math.max(0, i.advancesPiasters));
   return { earnedPiasters, lateDeductionPiasters, overtimePiasters, netPiasters };
+}
+
+export interface AttendanceDay {
+  date: string; status: string; lateMinutes: number; overtimeMinutes: number;
+}
+/** حساب مرتب من سجلات الحضور — مصدر واحد لشاشة النمو ولصرف المرتب،
+ *  عشان زر «اصرف» ما يعرضش مستحق والخادم يصرف رقم تاني.
+ *  يوم الراحة: الشغل فيه (حاضر/متأخر) بيوم ونص، والإجازة المدفوعة
+ *  فيه ما بتزودش حاجة (الراحة مدفوعة أصلًا في الأساسي)، والغياب
+ *  فيه ما بيخصمش. */
+export function payrollFromRecords(input: {
+  monthlyPiasters: number; restWeekday: number; periodKey: string;
+  records: AttendanceDay[]; advancesPiasters: number;
+}) {
+  const weekdayOf = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
+  const isRest = (r: AttendanceDay) => weekdayOf(r.date) === input.restWeekday;
+  const worked = (r: AttendanceDay) => r.status === "PRESENT" || r.status === "LATE";
+  const presentDays = input.records.filter((r) => worked(r) && !isRest(r)).length;
+  const leaveDays = input.records.filter((r) => r.status === "LEAVE" && !isRest(r)).length;
+  const restWorkedDays = input.records.filter((r) => worked(r) && isRest(r)).length;
+  const absentDays = input.records.filter((r) => r.status === "ABSENT" && !isRest(r)).length;
+  const lateMinutes = input.records.filter((r) => r.status === "LATE")
+    .reduce((a, r) => a + r.lateMinutes, 0);
+  const overtimeMinutes = input.records.filter(worked)
+    .reduce((a, r) => a + r.overtimeMinutes, 0);
+  const net = payrollNet({
+    monthlyPiasters: input.monthlyPiasters,
+    paidDays: presentDays + leaveDays, absentDays, lateMinutes, overtimeMinutes,
+    advancesPiasters: input.advancesPiasters, restWorkedDays,
+    scheduledDays: scheduledDaysInMonth(input.periodKey, input.restWeekday),
+  });
+  return { presentDays, leaveDays, restWorkedDays, absentDays, lateMinutes,
+    overtimeMinutes, ...net };
 }
 
 /** جزء السلفة اللي بيتقفل مع دفعة مرتب: كله لو الدفعة بتكمل الصافي،
@@ -185,6 +223,20 @@ export function validateEtaDocument(cfg: EtaConfig, doc: EtaDocumentInput): EtaV
     return { status: "FAILED", error: "نوع المستند مش معروف" };
   if (!doc.lines.length)
     return { status: "FAILED", error: "المستند من غير سطور" };
+  if (!doc.internalId || doc.internalId.length > 64)
+    return { status: "FAILED", error: "رقم المستند الداخلي مش سليم" };
+  if (!(doc.issuedAt instanceof Date) || Number.isNaN(doc.issuedAt.getTime())
+      || doc.issuedAt.getTime() > Date.now() + 86400_000)
+    return { status: "FAILED", error: "تاريخ إصدار المستند مش سليم" };
+  if (!Number.isInteger(doc.totalPiasters) || doc.totalPiasters <= 0)
+    return { status: "FAILED", error: "إجمالي المستند لازم يكون أكبر من صفر" };
+  for (const l of doc.lines)
+    if (!l.description?.trim() || !l.itemCode?.trim() || !Number.isInteger(l.qtyMilli) || l.qtyMilli <= 0
+        || !Number.isInteger(l.unitPricePiasters) || l.unitPricePiasters < 0
+        || !Number.isInteger(l.lineTotalPiasters) || l.lineTotalPiasters < 0)
+      return { status: "FAILED", error: "سطر مستند مش سليم" };
+  if (doc.receiverTaxId && !/^\d{9}$/.test(doc.receiverTaxId))
+    return { status: "FAILED", error: "رقم تسجيل المستلم مش سليم" };
   const gross = doc.lines.reduce((a, l) => a + l.lineTotalPiasters, 0) + (doc.deliveryFeePiasters ?? 0);
   if (gross - (doc.discountPiasters ?? 0) !== doc.totalPiasters)
     return { status: "FAILED", error: "إجمالي المستند مش مطابق لمجموع سطوره" };

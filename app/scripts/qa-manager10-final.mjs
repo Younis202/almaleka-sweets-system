@@ -3,7 +3,7 @@ const b = await chromium.launch();
 for (const locale of ["ar", "en"]) {
   const ctx = await b.newContext({ viewport: { width: 1920, height: 1080 } });
   const p = await ctx.newPage();
-  await p.goto("http://localhost:3123/login", { waitUntil: "networkidle" });
+  await p.goto((process.env.BASE ?? "http://localhost:3123") + "/login", { waitUntil: "networkidle" });
   await p.evaluate((l) => { localStorage.setItem("almaleka-locale", l); sessionStorage.clear(); }, locale);
   await p.reload({ waitUntil: "networkidle" });
   await p.locator("input").first().fill("admin");
@@ -18,7 +18,7 @@ for (const locale of ["ar", "en"]) {
   await inp.fill(locale === "ar" ? "مين ما قفلش ورديته؟" : "who has not closed their shift?");
   await inp.press("Enter"); await p.waitForTimeout(600);
   console.log(locale, await p.locator('[role="status"]').first().innerText().catch(() => "?"));
-  await p.screenshot({ path: `/home/hatch/workspace/almaleka/qa/manager10/final-${locale}-simple.png` });
+  await p.screenshot({ path: `qa-out/manager10/final-${locale}-simple.png` });
   await ctx.close();
 }
 await b.close();

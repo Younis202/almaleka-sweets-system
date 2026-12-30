@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { Minus, Plus } from "lucide-react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, ingredientQtyLabel, num, parseNum, pct, qtyLabel, unitLabel } from "@/lib/format";
-import { Panel, PinGate } from "./shared";
+import { Panel, PinGate, daysLabel, useIdempotencyKey } from "./shared";
 import { productionAction } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
 import { marginPct, recipeBatchCost } from "@/lib/domain/core";
@@ -14,13 +14,16 @@ import { OpsPlan } from "./ops-panel";
 export default function Production({ data, notify }: { data: Snapshot; notify: Notify }) {
   const factory = data.branches.find((b) => b.kind === "FACTORY")!;
   const isFactory = data.user.role === "FACTORY"; // التكلفة للمصنع، والهامش والإيراد للإدارة
-  const [selId, setSelId] = useState(data.recipes[0]?.id ?? "");
+  const activeRecipes = data.recipes.filter((x) => x.active);
+  const [selId, setSelId] = useState(activeRecipes[0]?.id ?? "");
   const [batches, setBatches] = useState(4);
   const [actual, setActual] = useState<string | null>(null);
   const [wasteReason, setWasteReason] = useState("");
   const [pinOpen, setPinOpen] = useState(false);
+  const [managerOpen, setManagerOpen] = useState(false);
+  const [managerToken, setManagerToken] = useState<string | undefined>(undefined);
   const { pending, run } = useAction(notify);
-  const r = data.recipes.find((x) => x.id === selId) ?? data.recipes[0];
+  const r = activeRecipes.find((x) => x.id === selId) ?? activeRecipes[0];
 
   const wasteByItem = useMemo(() => {
     const map = new Map<string, { expected: number; waste: number; cost: number }>();
@@ -35,9 +38,10 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
       .sort((a, b) => b.pct - a.pct).slice(0, 4);
   }, [data.production]);
 
+  const prodKey = useIdempotencyKey();
   if (!r) return (
     <Panel className="flex-1">
-      <div className="px-8 pt-7 pb-4"><h2 className="text-[26px] font-bold">الإنتاج والوصفات</h2></div>
+      <div className="px-5 sm:px-8 pt-7 pb-4"><h2 className="text-[26px] font-bold">الإنتاج والوصفات</h2></div>
       <p className="px-8 text-[18px] text-grey leading-relaxed">مفيش وصفات لسه.</p>
     </Panel>
   );
@@ -60,20 +64,34 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
   const shortage = r.lines.filter((l) => l.stockQtyMilli < l.qtyMilli * batches);
   const wasteNeedsReason = wasteQty > 0 && !wasteReason.trim();
 
-  const submit = (stepUpToken: string) => run(
+  // هالك فوق المسموح أو ناتج فوق المتوقع بكتير: موافقة مدير الأول
+  // (نفس حساب الخادم) وبعدها رقمك — من غيرها التسجيل كان بيترفض دايمًا.
+  const wastePct = expectedQty > 0 ? (wasteQty / expectedQty) * 100 : 0;
+  const gainPct = expectedQty > 0 ? ((actualQtyMilli - expectedQty) / expectedQty) * 100 : 0;
+  const allowedWastePct = Math.max(r.expectedWasteBps, data.wasteLimitBps) / 100 + 5;
+  const needsManager = data.user.role !== "OWNER"
+    && (wastePct > allowedWastePct || gainPct > 10);
+  const submit = (stepUpToken: string) => {
+    const mt = managerToken; setManagerToken(undefined);
+    return run(
     () => productionAction({
       recipeId: r.id, branchId: factory.id, batchCount: batches,
       actualQtyMilli, wasteReason: wasteReason || undefined, stepUpToken,
+      managerToken: mt, idempotencyKey: prodKey.key,
     }),
-    () => { setActual(null); setWasteReason(""); },
-  );
+    () => { setActual(null); setWasteReason(""); prodKey.rotate(); },
+    );
+  };
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto scroll-thin pe-1 flex flex-col">
     {/* مسؤول المصنع بيفتح على شغلانته (تسجيل التشغيلة) مش على تقرير — الخطة بعده.
         المالك/المدير بيفتحوا على الخطة لأن قرارهم هو الإنتاج نفسه. */}
     <div className={isFactory ? "order-2 mt-5" : "order-1"}><OpsPlan data={data} /></div>
-    {pinOpen && <PinGate title={`تسجيل ${ar(batches)} تشغيلة ${r.productName}`} action="production"
+    {managerOpen && <PinGate manager title="موافقة مدير على هالك/ناتج التشغيلة" action="manager-approve" binding={{ entityId: r.id }}
+      onClose={() => setManagerOpen(false)}
+      onToken={(t) => { setManagerToken(t); setManagerOpen(false); setPinOpen(true); }} />}
+    {pinOpen && <PinGate title={`تسجيل ${ar(batches)} تشغيلة ${r.productName}`} action="production" binding={{ entityId: r.id }}
       onClose={() => setPinOpen(false)} onToken={(t) => { setPinOpen(false); submit(t); }} />}
     <div className={`${isFactory ? "order-1" : "order-2 mt-5"} grid grid-cols-1 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-5 xl:min-h-[calc(100vh-220px)]`}>
       {/* ===== حاسبة التشغيلة ===== */}
@@ -85,7 +103,7 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
               <div className="fact"><span>تشغيلات</span><b>{ar(batches)}</b></div>
               <div className="fact"><span>إنتاج متوقع</span><b>{qtyLabel(expectedQty, r.sellBy)}</b></div>
               {!isFactory && <div className="fact"><span>إيراد متوقع</span><b>{egp(revenue)} ج</b></div>}
-              <div className="fact"><span>صلاحية</span><b>{ar(r.shelfLifeDays)} أيام</b></div>
+              <div className="fact"><span>صلاحية</span><b>{daysLabel(r.shelfLifeDays)}</b></div>
             </div>
           </div>
           <span className="flex flex-wrap items-center gap-3 shrink-0 pt-1 max-w-full">
@@ -137,24 +155,24 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
         </div>
 
         {/* بلاطات: تكلفة التشغيلة / الوحدة بعد الهالك / الهامش */}
-        <div className="shrink-0 grid grid-cols-1 sm:grid-cols-3 gap-4 px-5 sm:px-8 pt-5">
-          <div className="bg-panel2 rounded-[22px] px-7 py-6">
+        <div className="shrink-0 grid grid-cols-3 gap-2.5 sm:gap-4 px-5 sm:px-8 pt-5">
+          <div className="bg-panel2 rounded-[22px] px-4 sm:px-7 py-4 sm:py-6 min-w-0">
             <div className="text-[17px] text-grey font-semibold">تكلفة التشغيلة</div>
-            <div className="mt-3 text-[40px] font-bold leading-none">{egp(cost)} <span className="text-[19px] text-grey">ج</span></div>
+            <div className="mt-2 sm:mt-3 text-[clamp(20px,5vw,40px)] font-bold leading-none break-words">{egp(cost)} <span className="text-[19px] text-grey">ج</span></div>
           </div>
-          <div className="bg-panel2 rounded-[22px] px-7 py-6">
+          <div className="bg-panel2 rounded-[22px] px-4 sm:px-7 py-4 sm:py-6 min-w-0">
             <div className="text-[17px] text-grey font-semibold">تكلفة {unitLabel(r.sellBy)} بعد الهالك</div>
-            <div className="mt-3 text-[40px] font-bold leading-none">{egp(unitAfterWaste)} <span className="text-[19px] text-grey">ج</span></div>
+            <div className="mt-2 sm:mt-3 text-[clamp(20px,5vw,40px)] font-bold leading-none break-words">{egp(unitAfterWaste)} <span className="text-[19px] text-grey">ج</span></div>
           </div>
           {isFactory ? (
-          <div className="bg-accent text-onaccent rounded-[22px] px-7 py-6">
+          <div className="bg-accent text-onaccent rounded-[22px] px-4 sm:px-7 py-4 sm:py-6 min-w-0">
             <div className="text-[17px] font-semibold text-white/75">تكلفة {unitLabel(r.sellBy)} بالفعلي اللي كتبته</div>
-            <div className="mt-3 text-[40px] font-bold leading-none">{egp(actualQtyMilli > 0 ? Math.round((cost * 1000) / actualQtyMilli) : 0)} <span className="text-[19px] text-white/75">ج</span></div>
+            <div className="mt-2 sm:mt-3 text-[clamp(20px,5vw,40px)] font-bold leading-none break-words">{egp(actualQtyMilli > 0 ? Math.round((cost * 1000) / actualQtyMilli) : 0)} <span className="text-[19px] text-white/75">ج</span></div>
           </div>
           ) : (
-          <div className="bg-accent text-onaccent rounded-[22px] px-7 py-6">
+          <div className="bg-accent text-onaccent rounded-[22px] px-4 sm:px-7 py-4 sm:py-6 min-w-0">
             <div className="text-[17px] font-semibold text-white/75">هامش {unitLabel(r.sellBy)} · {pct(margin)}</div>
-            <div className="mt-3 text-[40px] font-bold leading-none">{egp(marginPerUnit)} <span className="text-[19px] text-white/75">ج</span></div>
+            <div className="mt-2 sm:mt-3 text-[clamp(20px,5vw,40px)] font-bold leading-none break-words">{egp(marginPerUnit)} <span className="text-[19px] text-white/75">ج</span></div>
           </div>
           )}
         </div>
@@ -175,8 +193,8 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
               placeholder="حواف صاج، بات، مكسور…"
               className={`w-full h-[60px] bg-panel2 rounded-[16px] px-5 text-[18px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/50 placeholder:text-faint ${wasteNeedsReason ? "ring-[3px] ring-danger/60" : ""}`} />
           </label>
-          <button onClick={() => setPinOpen(true)} disabled={pending || actualQtyMilli <= 0 || shortage.length > 0 || wasteNeedsReason}
-            className="h-[60px] px-9 w-full sm:w-auto shrink-0 bg-accent text-onaccent text-[19px] font-bold rounded-[16px] ds-press hover:bg-accentlight active:translate-y-px disabled:opacity-45 disabled:shadow-none whitespace-nowrap">
+          <button onClick={() => needsManager ? setManagerOpen(true) : setPinOpen(true)} disabled={pending || actualQtyMilli <= 0 || shortage.length > 0 || wasteNeedsReason}
+            className="h-[60px] px-9 w-full sm:w-auto shrink-0 bg-accent text-onaccent text-[19px] font-bold rounded-[16px] ds-press hover:bg-accentlight active:translate-y-px disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none whitespace-nowrap">
             {pending ? "بيسجّل…" : shortage.length ? "خامة ناقصة" : wasteNeedsReason ? "اكتب سبب الهالك" : "تسجيل التشغيلة"}
           </button>
         </div>
@@ -185,11 +203,11 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
       {/* ===== الوصفات + الهالك + التشغيلات ===== */}
       <div className="min-h-0 flex flex-col gap-5">
         <Panel className="flex-[1.15] min-h-0">
-          <div className="px-8 pt-7 pb-4 shrink-0">
+          <div className="px-5 sm:px-8 pt-7 pb-4 shrink-0">
             <h2 className="text-[26px] font-bold">الوصفات وتكلفتها</h2>
           </div>
-          <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 pb-7 space-y-3.5">
-            {data.recipes.map((x) => {
+          <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 pb-7 space-y-3.5">
+            {activeRecipes.map((x) => {
               const c = recipeBatchCost({
                 lines: x.lines, labourPiasters: x.labourPiasters,
                 packagingPiasters: x.packagingPiasters, overheadPiasters: x.overheadPiasters,
@@ -214,11 +232,11 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
         </Panel>
 
         <Panel className="shrink-0">
-          <div className="flex items-center justify-between gap-4 px-8 pt-6 pb-2">
+          <div className="flex items-center justify-between gap-4 px-5 sm:px-8 pt-6 pb-2">
             <h2 className="text-[24px] font-bold">الهالك حسب الصنف</h2>
             <span className="text-[16px] text-grey font-semibold">الحد {pct(data.wasteLimitBps / 100)}</span>
           </div>
-          <div className="px-8 pb-6 space-y-4">
+          <div className="px-5 sm:px-8 pb-6 space-y-4">
             {wasteByItem.length === 0 && <p className="text-grey text-[17px] leading-relaxed pt-2">لسه مفيش هالك متسجل من تشغيلات.</p>}
             {wasteByItem.map((w) => (
               <div key={w.item}>
@@ -236,11 +254,11 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
         </Panel>
 
         <Panel className="flex-1 min-h-0">
-          <div className="flex items-center justify-between gap-4 px-8 pt-6 pb-4 shrink-0">
+          <div className="flex items-center justify-between gap-4 px-5 sm:px-8 pt-6 pb-4 shrink-0">
             <h2 className="text-[24px] font-bold">تشغيلات الإنتاج</h2>
             <span className="text-[16px] text-grey font-semibold">المصنع · {ar(data.production.length)} تشغيلة</span>
           </div>
-          <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 pb-7 space-y-3.5">
+          <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 pb-7 space-y-3.5">
             {data.production.length === 0 && (
               <p className="text-grey text-[17px] leading-relaxed">مفيش تشغيلات لسه — سجّل أول تشغيلة من الحاسبة.</p>
             )}

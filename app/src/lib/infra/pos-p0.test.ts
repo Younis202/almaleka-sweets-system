@@ -5,7 +5,7 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { makeClient } from "./db";
 import * as svc from "./services";
 
-const DB_PATH = "/tmp/almaleka-pos-p0-test.db";
+const DB_PATH = `${process.env.TMPDIR ?? process.env.TEMP ?? "/tmp"}/almaleka-pos-p0-test-${process.pid}.db`;
 let db: PrismaClient;
 let branchId = "", productId = "";
 const owner = { id: "", role: "OWNER" };
@@ -13,7 +13,7 @@ const cashier = { id: "", role: "CASHIER", branchId: "" };
 
 beforeAll(async () => {
   rmSync(DB_PATH, { force: true });
-  execSync("npx prisma db push", { cwd: process.cwd(), env: { ...process.env, DATABASE_URL: `file:${DB_PATH}`, CHECKPOINT_DISABLE: "1" }, stdio: "pipe" });
+  execSync(`"${process.execPath}" node_modules/prisma/build/index.js db push`, { cwd: process.cwd(), env: { ...process.env, DATABASE_URL: `file:${DB_PATH}`, CHECKPOINT_DISABLE: "1" }, stdio: "pipe" });
   db = makeClient(`file:${DB_PATH}`);
   const branch = await db.branch.create({ data: { code: "matafi", name: "ميدان المطافي" } });
   branchId = branch.id; cashier.branchId = branch.id;
@@ -75,6 +75,12 @@ describe("P0 الكاشير", () => {
     const recalled = await svc.recallInvoice(db, cashier, held.id);
     expect(recalled.cart[productId]).toBe(750);
     expect(recalled.discountBps).toBe(500);
+    // الاستدعاء ما بيستهلكش — الاستهلاك بنجاح البيع بس
+    const again = await svc.recallInvoice(db, cashier, held.id);
+    expect(again.cart[productId]).toBe(750);
+    await svc.createSale(db, cashier, { idempotencyKey: "p0-held-sale", branchId,
+      paymentMethod: "CASH", paidPiasters: 20000, heldInvoiceId: held.id,
+      clientCreatedAt: new Date().toISOString(), lines: [{ productId, qtyMilli: 750 }] });
     await expect(svc.recallInvoice(db, cashier, held.id)).rejects.toThrow();
   });
   it("الكاشير يطلب تحويل من المصنع لفرعه، ومش لفرع تاني", async () => {
@@ -101,9 +107,9 @@ describe("P0 الكاشير", () => {
   });
   it("قفل الوردية: كاش المقسم ناقص مرتجع الكاش بس", async () => {
     const shift = await db.shift.findFirst({ where: { branchId, status: "OPEN" } });
-    // عهدة 100 + بيع خصم كاش 180 + كاش مقسم 120 − مرتجع 100 = 300 جنيه
-    const closed = await svc.closeShift(db, cashier, { shiftId: shift!.id, countedCashPiasters: 30000 });
-    expect(closed.expectedCashPiasters).toBe(30000);
+    // عهدة 100 + بيع خصم كاش 180 + كاش مقسم 120 − مرتجع 100 + بيع معلقة 150 = 450 جنيه
+    const closed = await svc.closeShift(db, cashier, { shiftId: shift!.id, countedCashPiasters: 45000 });
+    expect(closed.expectedCashPiasters).toBe(45000);
     expect(closed.variancePiasters).toBe(0);
   });
 });

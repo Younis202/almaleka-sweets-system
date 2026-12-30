@@ -1,7 +1,7 @@
 import { chromium } from "playwright";
 const b=await chromium.launch(); const p=await (await b.newContext({viewport:{width:1920,height:1080}})).newPage();
 const arD={"2":"٢","6":"٦"};
-await p.goto("http://localhost:3123/login",{waitUntil:"networkidle"});
+await p.goto((process.env.BASE ?? "http://localhost:3123") + "/login",{waitUntil:"networkidle"});
 await p.evaluate(()=>{localStorage.setItem("almaleka-locale","ar");sessionStorage.clear();});
 await p.reload({waitUntil:"networkidle"});
 await p.locator("input").first().fill("admin");

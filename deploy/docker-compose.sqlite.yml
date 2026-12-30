@@ -1,11 +1,35 @@
-# نشر خادم واحد بصدق: SQLite على volume ثابت + نسخ مشفر.
-# تعدد الفروع مركزيًا على Postgres غير موصّل بعد (المخطط قابل للنقل،
-# لكن adapter الحالي SQLite) — لا تدّعِ غير ذلك قبل توصيله واختباره.
+# بايلوت خادم واحد: SQLite على volume ثابت + نسخ مشفر على volume مستقل.
+# الإنتاج المركزي متعدد الفروع على docker-compose.yml (Postgres).
+# مفيش db push في الإنتاج: start-prod بيطبّق migrations بس.
 services:
   app:
     build: ../app
-    environment: { DATABASE_URL: "file:/data/almaleka.db", NODE_ENV: production }
+    environment:
+      DATABASE_URL: "file:/data/almaleka.db"
+      NODE_ENV: production
+      # سر بصمات الأرقام السرية: إلزامي، يتحط مرة واحدة قبل أول تشغيل
+      # ويتثبّت — تغييره بعدين بيبطل مطابقة بصمات الأرقام القديمة.
+      ALMALEKA_PIN_PEPPER: ${ALMALEKA_PIN_PEPPER:?ALMALEKA_PIN_PEPPER مطلوبة (١٦+ حرف عشوائي، ثابتة)}
+      ALMALEKA_HTTPS: ${ALMALEKA_HTTPS:-0}
     ports: ["127.0.0.1:3000:3000"]
     volumes: [almaleka-data:/data]
-    command: ["sh", "-c", "npx prisma db push && npm run start"]
-volumes: { almaleka-data: {} }
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 40s
+      retries: 3
+  backup:
+    profiles: ["backup"]
+    build: ../app
+    environment:
+      DATABASE_URL: "file:/data/almaleka.db"
+      BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:?BACKUP_PASSPHRASE مطلوبة للنسخ}
+      BACKUP_DIR: /backups
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+    volumes: [almaleka-data:/data, almaleka-backups:/backups]
+    healthcheck: { disable: true }
+    entrypoint: ["sh", "-c", "while true; do node scripts/backup.mjs || echo 'backup FAILED — راجع اللوج'; sleep 86400; done"]
+    restart: unless-stopped
+volumes: { almaleka-data: {}, almaleka-backups: {} }

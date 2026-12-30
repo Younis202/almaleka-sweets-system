@@ -1,7 +1,7 @@
 import { chromium } from "playwright";
 import fs from "node:fs";
-const out="/home/hatch/workspace/almaleka/qa/or-voice"; fs.mkdirSync(out,{recursive:true});
-const base="http://localhost:3123"; const b=await chromium.launch();
+const out="qa-out/or-voice"; fs.mkdirSync(out,{recursive:true});
+const base=(process.env.BASE ?? "http://localhost:3123") + ""; const b=await chromium.launch();
 const arD={"0":"٠","1":"١","2":"٢","3":"٣","4":"٤","5":"٥","6":"٦","7":"٧","8":"٨","9":"٩"};
 async function login(p,locale,code,pin){
   await p.goto(`${base}/login`,{waitUntil:"networkidle"});

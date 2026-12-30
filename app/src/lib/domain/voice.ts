@@ -7,19 +7,19 @@ export type VoiceTopic =
   | "messages" | "forecast" | "price" | "transfers" | "reorder"
   | "best-branch" | "target" | "decisions" | "briefing" | "expenses"
   | "weakest-branch" | "yesterday" | "suppliers" | "branch-needs"
-  | "held" | "discount" | "returns";
+  | "held" | "discount" | "returns" | "net-profit" | "month-sales";
 export interface VoiceItem { productQuery: string; qtyMilli: number; unit: "kg" | "g" | "piece" | "box" | null; explicitQty: boolean }
 export type VoiceIntent =
   | { kind: "navigate"; screen: string; readback: string }
   | { kind: "pos-add"; productQuery: string; qtyMilli: number; items: VoiceItem[]; readback: string }
   | { kind: "query"; topic: VoiceTopic; productQuery?: string; readback: string }
-  | { kind: "production"; productQuery: string; batches: number; readback: string; needsPin: true }
+  | { kind: "production"; productQuery: string; batches: number; actualQtyMilli?: number; wasteReason?: string; readback: string; needsPin: true }
   | { kind: "transfer-approve"; branchQuery?: string; readback: string; needsPin: true }
   | { kind: "transfer-create"; productQuery: string; qtyMilli: number; unit: VoiceItem["unit"]; branchQuery?: string; readback: string }
   | { kind: "cake-advance"; nameQuery?: string; readback: string; needsPin: true }
   | { kind: "message-send"; text: string; scope: "all" | "branch" | "factory"; branchQuery?: string; readback: string }
   | { kind: "transfer-receive"; readback: string; needsPin: true }
-  | { kind: "waste-record"; productQuery: string; qtyMilli: number; unit: VoiceItem["unit"]; reason: string; readback: string; needsPin: true }
+  | { kind: "waste-record"; productQuery: string; qtyMilli: number; unit: VoiceItem["unit"]; reason: string; branchQuery?: string; readback: string; needsPin: true }
   | { kind: "cake-deliver"; nameQuery?: string; readback: string; needsPin: true }
   | { kind: "pos-hold"; readback: string }
   | { kind: "pos-recall"; readback: string }
@@ -44,7 +44,7 @@ const norm = (s: string) => s.toLowerCase()
 
 const NUM: Record<string, number> = {
   صفر: 0, واحد: 1, واحده: 1, وحده: 1, اتنين: 2, اثنين: 2, تنين: 2, تلاته: 3, ثلاثه: 3, تلات: 3, ثلاث: 3,
-  اربعه: 4, اربع: 4, خمسه: 5, خمس: 5, سته: 6, ست: 6, سبعه: 7, سبع: 7, تمانيه: 8, ثمانيه: 8, تمن: 8,
+  اربعه: 4, اربع: 4, خمسه: 5, خمس: 5, سته: 6, ست: 6, سبعه: 7, سبع: 7, تمانيه: 8, ثمانيه: 8, تمان: 8, ثمان: 8,
   تسعه: 9, تسع: 9, عشره: 10, عشر: 10, حداشر: 11, احداشر: 11, اتناشر: 12, اثناشر: 12, تلاتاشر: 13,
   اربعتاشر: 14, خمستاشر: 15, ستاشر: 16, سبعتاشر: 17, تمنتاشر: 18, تسعتاشر: 19, عشرين: 20, تلاتين: 30,
   اربعين: 40, خمسين: 50, ستين: 60, سبعين: 70, تمانين: 80, تسعين: 90,
@@ -91,9 +91,35 @@ const arNum = (n: number) => String(Math.round(n * 1000) / 1000)
 
 const FILLER = /(^|\s)(من فضلك|لو سمحت|بعد اذنك|بسرعه|يلا|علي الفاتوره|للفاتوره|في الفاتوره|علي الحساب|please|for me|to the invoice|on the invoice)(?=\s|$)/g;
 const QTY_WORDS = new Set([...Object.keys(NUM), "كيلو", "كيلوين", "كجم", "جرام", "جم", "علبه", "علبتين", "علب", "قطعه", "قطعتين", "قطع", "واحده", "kilo", "kilos", "kg", "gram", "grams", "g", "box", "boxes", "piece", "pieces", "الا", "و", "and", "a", "an", "of"]);
+const isQtyToken = (w: string) => QTY_WORDS.has(w) || /^\d+(?:\.\d+)?$/.test(w) || w === "تمن" || (w.startsWith("و") && QTY_WORDS.has(w.slice(1)));
 function cleanProduct(seg: string): string {
-  return seg.split(" ").filter((w) => w && !QTY_WORDS.has(w) && !/^\d+(?:\.\d+)?$/.test(w))
-    .join(" ").replace(/\s+/g, " ").trim();
+  // كلمات العدد جوه اسم الصنف («بسبوسة خمس نجوم») جزء من الاسم مش كمية —
+  // بنشيل عبارة الكمية من الأول أو الآخر بس، مش من النص.
+  const toks = seg.split(" ").filter(Boolean);
+  let a = 0, b = toks.length;
+  while (a < b && isQtyToken(toks[a])) a++;
+  while (b > a && isQtyToken(toks[b - 1])) b--;
+  return toks.slice(a, b).join(" ").trim();
+}
+/** تقسيم أصناف مركّبة: «و» بتفصل صنف جديد بس لو اللي قبلها فيه اسم
+ *  صنف فعلًا — «خمسة وعشرين كيلو» و«اتنين كيلو ونص» كمية واحدة. */
+function splitItems(rest: string): string[] {
+  const toks = rest.split(" ").filter(Boolean);
+  const segs: string[] = []; let cur: string[] = [];
+  const hasProduct = () => cur.some((w) => !isQtyToken(w) && !/^(ضيف|حط|زود|add|put)$/.test(w));
+  for (let i = 0; i < toks.length; i++) {
+    const w = toks[i];
+    const next = toks[i + 1] ?? "";
+    const wQty = w.startsWith("و") && w.length > 1 && isQtyToken(w.slice(1));
+    if (cur.length && hasProduct() && (wQty || ((w === "و" || w === "and") && isQtyToken(next)))) {
+      segs.push(cur.join(" "));
+      cur = wQty ? [w.slice(1)] : [];
+      continue;
+    }
+    cur.push(w);
+  }
+  if (cur.length) segs.push(cur.join(" "));
+  return segs.map((x) => x.replace(/^(ضيف|حط|زود|add|put)\s*/, "")).filter(Boolean);
 }
 
 /** كمية شريحة واحدة: «نص كيلو»، «كيلو إلا ربع»، «٢٥٠ جرام»، «علبتين»، "half a kilo". */
@@ -101,6 +127,10 @@ function parseItem(segRaw: string): VoiceItem {
   const seg = norm(segRaw).replace(FILLER, " ").replace(/\s+/g, " ").trim();
   const n = parseMasriNumber(seg);
   let qtyMilli: number; let unit: VoiceItem["unit"] = null; let explicit = n != null;
+  // «تمن كيلو» = ثُمن كيلو في سياق كمية — مش تمنية ومش سعر
+  if (/(^|\s)(تمن|ثمن)(\s|$)/.test(seg) && /(كيلو|كجم|kg|kilo)/.test(seg) || /^تمن\s/.test(seg)) {
+    return { productQuery: cleanProduct(seg), qtyMilli: 125, unit: "kg", explicitQty: true };
+  }
   if (/كيلوين|two kilos/.test(seg)) { qtyMilli = 2000; unit = "kg"; explicit = true; }
   else if (/علبتين|two boxes/.test(seg)) { qtyMilli = 2000; unit = "box"; explicit = true; }
   else if (/قطعتين|two pieces/.test(seg)) { qtyMilli = 2000; unit = "piece"; explicit = true; }
@@ -108,7 +138,8 @@ function parseItem(segRaw: string): VoiceItem {
   else if (/كيلو|كجم|kilos?\b|\bkg\b/.test(seg)) {
     unit = "kg";
     // «كيلو ونص» بلا عدد قبلها = ١٫٥ مش ٠٫٥؛ «نص كيلو» = ٠٫٥
-    const base = /تمن كيلو/.test(seg) && n === 8 ? 0.125 : n == null ? 1 : ((/كيلو\s+و(نص|ربع|تلت)/.test(seg) && n < 1) || n < 0 ? 1 + n : n);
+    const base = n == null ? 1
+      : (/^كيلو\s+و/.test(seg) || (/كيلو\s+و(نص|ربع|تلت)/.test(seg) && n < 1) || n < 0 ? 1 + n : n);
     qtyMilli = Math.round(base * 1000); explicit = true;
   } else if (/علبه|علب|boxes?\b/.test(seg)) { qtyMilli = Math.round((n ?? 1) * 1000); unit = "box"; explicit = true; }
   else if (/قطعه|قطع|pieces?\b/.test(seg)) { qtyMilli = Math.round((n ?? 1) * 1000); unit = "piece"; explicit = true; }
@@ -124,6 +155,17 @@ const itemLabel = (it: VoiceItem) => {
     : arNum(it.qtyMilli / 1000);
   return `${q} ${it.productQuery}`;
 };
+
+/** حارس كمية كبيرة لكل الأوامر بنفس المنطق — والبديل جرام للوزن بس،
+ *  مش لقطع وعلب («٥٠ قطعة قصدك جرام؟» كانت كذبة واجهة). */
+function largeQtyClarify(it: VoiceItem, confirmOption: string, gramOption?: string): VoiceIntent | null {
+  if (it.qtyMilli <= 30000) return null;
+  return {
+    kind: "clarify", code: "large-qty",
+    options: gramOption ? [gramOption, confirmOption] : [confirmOption],
+    readback: `${itemLabel(it)} كمية كبيرة — ${gramOption ? "قصدك جرام ولا كيلو فعلًا؟" : "متأكد من العدد ده؟"}`,
+  };
+}
 
 const SCREENS: [string, string[]][] = [
   ["executive", ["مراسلات", "رسايل", "messages", "inbox"]],
@@ -153,6 +195,10 @@ export function parseVoice(rawInput: string, ctx: VoiceContext = {}): VoiceInten
   const sure = /متاكد|اكيد|\bconfirmed\b/.test(t);
   const body = t.replace(/متاكد|اكيد|\bconfirmed\b/g, "").replace(/\s+/g, " ").trim();
   if (!body) return { kind: "unknown", readback: "ما سمعتش أمر. قول: ضيف نص كيلو كنافة، أو باقي البسبوسة كام." };
+  /* نفي صريح ما يتنفذش ولا يتفسر كطلب: «ما تضيفش/مش عايز كنافة» */
+  if (/^(ما|لا|مش|بلاش|اوعي|اوعى)\s/.test(body) && /(تضيف|ضيف|تعمل|تنتج|تحول|تبعت|تسجل|تخصم|تشيل|عايز|عاوز|هنتج|هنحول)/.test(body)
+      || /^(مش عايز|مش عاوز|لا شكرا|no thanks|don'?t add|do not add)/.test(body))
+    return { kind: "control", action: "cancel", readback: "تمام، ما نفذتش حاجة. لو عايز تشيل صنف من الفاتورة قول: شيل الكنافة." };
 
   /* ---- تحكم: إلغاء/تراجع/تكرار/تأكيد صوتي (لا ينفذ فلوس وحده) ---- */
   if (/^(لا|لأ|الغاء|الغي|بلاش|وقف|سيبك|خلاص بلاش|cancel|stop|never ?mind|no)$/.test(body) || /^(الغي|الغاء) (الامر|ده|كده)/.test(body))
@@ -211,7 +257,9 @@ export function parseVoice(rawInput: string, ctx: VoiceContext = {}): VoiceInten
   if (/^(سجل|سجلي|record)(\s|$)/.test(body) && /(هالك|waste)/.test(body)) {
     const rest = body.replace(/^(سجل|سجلي|record)\s*/, "").replace(/^(هالك|waste)\s*/, "");
     const reasonSplit = rest.split(/\s+(?:عشان|بسبب|لأن|لان|because|reason)\s+/);
-    const item = parseItem(reasonSplit[0]);
+    const branchSplit = reasonSplit[0].split(/\s+(?:في فرع|لفرع|في|at branch|at)\s+/);
+    const wasteBranchQuery = branchSplit.length > 1 ? branchSplit.slice(1).join(" ").trim() || undefined : undefined;
+    const item = parseItem(branchSplit[0]);
     const reason = (reasonSplit[1] ?? "").trim();
     if (!item.productQuery)
       return { kind: "clarify", code: "missing-product", options: [], readback: "هالك إيه؟ قول: سجل هالك نص كيلو كنافة عشان صلاحيتها خلصت." };
@@ -223,8 +271,12 @@ export function parseVoice(rawInput: string, ctx: VoiceContext = {}): VoiceInten
       return { kind: "clarify", code: "missing-target",
         options: [`سجل هالك ${itemLabel(item)} عشان صلاحيتها خلصت`, `سجل هالك ${itemLabel(item)} عشان تلف`, `سجل هالك ${itemLabel(item)} عشان وقع`],
         readback: "سبب الهالك إيه؟ اختار أو قول: سجل هالك … عشان …" };
+    const bigWaste = largeQtyClarify(item,
+      `سجل هالك ${itemLabel(item)}${wasteBranchQuery ? ` في فرع ${wasteBranchQuery}` : ""} عشان ${reason} متأكد`,
+      item.unit === "kg" ? `سجل هالك ${item.qtyMilli} جرام ${item.productQuery} عشان ${reason}` : undefined);
+    if (bigWaste && !sure) return bigWaste;
     return { kind: "waste-record", productQuery: item.productQuery, qtyMilli: item.qtyMilli, unit: item.unit,
-      reason, needsPin: true, readback: `تسجيل هالك ${itemLabel(item)} — السبب: ${reason}؟` };
+      reason, branchQuery: wasteBranchQuery, needsPin: true, readback: `تسجيل هالك ${itemLabel(item)}${wasteBranchQuery ? ` في فرع ${wasteBranchQuery}` : ""} — السبب: ${reason}؟` };
   }
   /* قفل الوردية ومصروف الدرج: عدّ وفلوس باللمس — الصوت يودّي للشاشة بصراحة */
   if (/^(اقفل|قفل|close)(\s|$)/.test(body) && /(ورديه|ورديتي|shift)/.test(body))
@@ -250,6 +302,10 @@ export function parseVoice(rawInput: string, ctx: VoiceContext = {}): VoiceInten
       return { kind: "clarify", code: "zero-qty", options: [], readback: "الكمية صفر — قول كمية أكبر من صفر." };
     if (!item.explicitQty)
       return { kind: "clarify", code: "missing-product", options: [], readback: `تحوّل قد إيه ${item.productQuery}؟ قول الكمية، زي: حوّل خمسة كيلو ${item.productQuery} لفرع ميدان المطافي.` };
+    const bigTransfer = largeQtyClarify(item,
+      `حول ${itemLabel(item)} لفرع ${branchQuery ?? ""} متأكد`,
+      item.unit === "kg" ? `حول ${item.qtyMilli} جرام ${item.productQuery} لفرع ${branchQuery ?? ""}` : undefined);
+    if (bigTransfer && !sure) return bigTransfer;
     return { kind: "transfer-create", productQuery: item.productQuery, qtyMilli: item.qtyMilli, unit: item.unit,
       branchQuery, readback: `تحويل ${itemLabel(item)} من المصنع${branchQuery ? ` لفرع ${branchQuery}` : ""}؟ هيستنى اعتماد المدير.` };
   }
@@ -271,6 +327,10 @@ export function parseVoice(rawInput: string, ctx: VoiceContext = {}): VoiceInten
       return { kind: "clarify", code: "missing-product", options: [], readback: `تطلب قد إيه ${item.productQuery}؟ قول الكمية، زي: اطلب خمسة كيلو ${item.productQuery} من المصنع.` };
     if (item.qtyMilli <= 0)
       return { kind: "clarify", code: "zero-qty", options: [], readback: "الكمية صفر — قول كمية أكبر من صفر." };
+    const bigRequest = largeQtyClarify(item,
+      `اطلب ${itemLabel(item)} من المصنع متأكد`,
+      item.unit === "kg" ? `اطلب ${item.qtyMilli} جرام ${item.productQuery} من المصنع` : undefined);
+    if (bigRequest && !sure) return bigRequest;
     return { kind: "transfer-create", productQuery: item.productQuery, qtyMilli: item.qtyMilli, unit: item.unit,
       readback: `طلب تحويل ${itemLabel(item)} من المصنع لفرعك؟ هيستنى اعتماد المدير.` };
   }
@@ -308,14 +368,23 @@ export function parseVoice(rawInput: string, ctx: VoiceContext = {}): VoiceInten
   /* ---- إنتاج ---- */
   if (/^(انتج|شغل|اعمل|جهز|produce|make|run)(\s|$)/.test(body) && /(تشغيل|انتاج|batch|batches)/.test(body)
       || /^(انتج|produce)(\s|$)/.test(body) || /تشغيلتين|تشغيلات|تشغيله/.test(body) && /^(تشغيل|اعمل|شغل)/.test(body)) {
-    const batches = /تشغيلتين|two batches/.test(body) ? 2 : Math.round(parseMasriNumber(body) ?? 1);
-    const product = cleanProduct(body
+    // «فعلي ٤٨» ناتج مش عدد تشغيلات — بيتنزع قبل حساب التشغيلات
+    const actualMatch = body.match(/(?:الفعلي|فعلي|actual)\s+([\d.]+|\S+(?:\s+و\S+)?)/);
+    const actualQtyMilli = actualMatch ? Math.round((parseMasriNumber(actualMatch[1]) ?? 0) * 1000) || undefined : undefined;
+    const reasonMatch = body.match(/(?:سبب الهالك|السبب|because|reason)\s+(.+)$/);
+    const prodBody = body
+      .replace(/(?:الفعلي|فعلي|actual)\s+[\d.]+/g, " ")
+      .replace(/(?:سبب الهالك|السبب|because|reason)\s+.+$/, " ");
+    const batches = /تشغيلتين|two batches/.test(prodBody) ? 2 : Math.round(parseMasriNumber(prodBody) ?? 1);
+    const product = cleanProduct(prodBody
       .replace(/^(انتج|شغل|اعمل|جهز|produce|make|run)\s*/, "")
       .replace(/تشغيلتين|تشغيلات|تشغيله|batches|batch|من/g, " "));
     if (!product) return { kind: "clarify", code: "missing-product", options: [], readback: "تنتج إيه؟ اختار وصفة من اللي تحت أو قول اسمها." };
     if (batches <= 0) return { kind: "clarify", code: "zero-qty", options: [], readback: "عدد التشغيلات صفر — قول عدد أكبر من صفر." };
     if (batches > 20 && !sure) return { kind: "clarify", code: "large-batches", options: [`انتج ${batches} تشغيلة ${product} متأكد`], readback: `${arNum(batches)} تشغيلة ${product} عدد كبير — متأكد؟` };
-    return { kind: "production", productQuery: product, batches, needsPin: true, readback: `تسجيل ${arNum(batches)} تشغيلة ${product}؟ أكد بالرقم السري.` };
+    return { kind: "production", productQuery: product, batches, actualQtyMilli,
+      wasteReason: reasonMatch?.[1]?.trim() || undefined, needsPin: true,
+      readback: `تسجيل ${arNum(batches)} تشغيلة ${product}${actualQtyMilli ? `، الفعلي ${arNum(actualQtyMilli / 1000)}` : ""}؟ أكد بالرقم السري.` };
   }
 
   /* ---- أسئلة الشغل التقيل ---- */
@@ -326,15 +395,19 @@ export function parseVoice(rawInput: string, ctx: VoiceContext = {}): VoiceInten
   if (/مصروفات|مصاريف|expenses?|spending/.test(body))
     return { kind: "query", topic: "expenses", readback: "المصروفات" };
   if (/اضعف فرع|اقل فرع|اوحش فرع|weakest branch|worst branch|lowest branch/.test(body))
-    return { kind: "query", topic: "weakest-branch", readback: "أضعف فرع" };
+    return { kind: "query", topic: "weakest-branch", productQuery: /النهارده|today/.test(body) ? "today" : undefined, readback: "أضعف فرع" };
   if (/موردين|ديون|علينا كام|مديونيه|suppliers?|what do we owe|owed/.test(body))
     return { kind: "query", topic: "suppliers", readback: "الموردين والديون" };
   if (/(امبارح|امس|yesterday)/.test(body) && /(بيعنا|بعنا|مبيعات|ايراد|sales|sold|sell|revenue)/.test(body))
     return { kind: "query", topic: "yesterday", readback: "مبيعات امبارح" };
   if (/احسن فرع|افضل فرع|best branch|top branch/.test(body))
-    return { kind: "query", topic: "best-branch", readback: "أحسن فرع" };
+    return { kind: "query", topic: "best-branch", productQuery: /النهارده|today/.test(body) ? "today" : undefined, readback: "أحسن فرع" };
   if (/هدف|target|goal/.test(body) && /كام|وصلنا|فين|how|progress/.test(body))
     return { kind: "query", topic: "target", readback: "الهدف وصلنا لفين" };
+  if (/صافي|net profit/.test(body))
+    return { kind: "query", topic: "net-profit", readback: "صافي الربح" };
+  if (/(مبيعات|بيعنا|ايراد|sales|revenue)/.test(body) && /(الشهر|الفتره|period|month)/.test(body))
+    return { kind: "query", topic: "month-sales", readback: "مبيعات الفترة" };
   if (/هامش|كسبنا|ربحنا|margin|profit/.test(body))
     return { kind: "query", topic: "margin", readback: "الهامش" };
   if (/بيعنا|بعنا|مبيعات|ايراد|sales|revenue|how much did we sell|sold today/.test(body))
@@ -347,8 +420,11 @@ export function parseVoice(rawInput: string, ctx: VoiceContext = {}): VoiceInten
     return { kind: "query", topic: "expiry", readback: "اللي قربت صلاحيته تخلص" };
   if (/تحويلات|التحويل|transfers?/.test(body) && /مستني|وصل|فين|كام|pending|status/.test(body))
     return { kind: "query", topic: "transfers", readback: "حالة التحويلات" };
-  if (/بكام|سعر|تمن|price|how much is/.test(body)) {
-    const q = cleanProduct(body.replace(/بكام|سعر|تمن|الكيلو|price|how much is/g, " "));
+  // سعر بس بصيغة سعر صريحة — «ضيف تمن كيلو» كمية ثُمن، مش سؤال سعر
+  if (!/^(ضيف|حط|زود|هات|بيع|اديني|add|put|get me|sell)(\s|$)/.test(body)
+      && (/بكام|price|how much is/.test(body) || /^(سعر|تمن)\s/.test(body)
+        || /(سعر|تمن)/.test(body) && /كام/.test(body))) {
+    const q = cleanProduct(body.replace(/بكام|سعر|تمن|الكيلو|كام|price|how much is/g, " "));
     if (q) return { kind: "query", topic: "price", productQuery: q, readback: `سعر ${q}` };
   }
   if (/تورت|طلبات|تسليم|cakes?/.test(body) && !/^(افتح|روح|open|go)/.test(body))
@@ -374,30 +450,19 @@ export function parseVoice(rawInput: string, ctx: VoiceContext = {}): VoiceInten
 
   /* ---- إضافة للفاتورة: فعل صريح أو اختصار كاشير «نص كيلو كنافة» ---- */
   const posVerb = /^(ضيف|حط|زود|هات|بيع|اديني|add|put|get me|sell)(\s|$)/.test(body);
-  const shorthand = /^(نص|ربع|تلت|كيلو|كيلوين|علبه|علبتين|قطعه|قطعتين|\d|واحد|اتنين|تلاته|اربعه|خمسه|half|quarter|one|two|three)(\s|$)/.test(body)
+  const shorthand = /^(تمن|نص|ربع|تلت|كيلو|كيلوين|علبه|علبتين|قطعه|قطعتين|\d|واحد|اتنين|تلاته|اربعه|خمسه|half|quarter|one|two|three)(\s|$)/.test(body)
     && /(كيلو|جرام|علبه|قطعه|kilo|kg|gram|box|piece)/.test(body);
   if (posVerb || shorthand) {
     const rest = body.replace(/^(ضيف|حط|زود|هات|بيع|اديني|add|put|get me|sell)\s*/, "");
-    const rawSegs = rest.split(/\s+و\s+|\s+و(?=نص|ربع|تلت|كيلو|كيلوين|علبه|علبتين|قطعه|قطعتين|واحد|اتنين|تلاته|تلات|اربعه|اربع|خمسه|خمس|سته|ست|سبعه|سبع|تمانيه|تمن|تسعه|تسع|عشره|عشر|\d)|\s+and\s+/)
-      .map((s) => s.replace(/^(ضيف|حط|زود|add|put)\s*/, "")).filter(Boolean);
-    // «كيلو ونص بسبوسة» كمية واحدة مش صنفين: شريحة كيلو لوحدها تلزق في اللي بعدها
-    const segs: string[] = [];
-    for (const seg of rawSegs) {
-      if (segs.length && /^(كيلو|كيلوين)$/.test(segs[segs.length - 1].trim()))
-        segs[segs.length - 1] = `${segs[segs.length - 1]} و${seg}`;
-      else segs.push(seg);
-    }
+    const segs = splitItems(rest);
     const items = segs.map(parseItem);
     if (!items.length || items.some((i) => !i.productQuery))
       return { kind: "clarify", code: "missing-product", options: [], readback: "تضيف إيه للفاتورة؟ قول الصنف والكمية، زي: ضيف نص كيلو كنافة." };
     if (items.some((i) => i.qtyMilli <= 0))
       return { kind: "clarify", code: "zero-qty", options: [], readback: "الكمية صفر — قول كمية أكبر من صفر." };
     const big = items.find((i) => i.qtyMilli > 30000);
-    if (big && !sure) return {
-      kind: "clarify", code: "large-qty",
-      options: [`ضيف ${big.qtyMilli} جرام ${big.productQuery}`, `${body} متأكد`],
-      readback: `${itemLabel(big)} كمية كبيرة — قصدك جرام ولا كيلو فعلًا؟`,
-    };
+    if (big && !sure) return largeQtyClarify(big, `${body} متأكد`,
+      big.unit === "kg" || big.unit === null ? `ضيف ${big.qtyMilli} جرام ${big.productQuery}` : undefined)!;
     return {
       kind: "pos-add", productQuery: items[0].productQuery, qtyMilli: items[0].qtyMilli, items,
       readback: `إضافة ${items.map(itemLabel).join(" و")} للفاتورة؟`,
@@ -428,27 +493,37 @@ export const customerSafe = (topic: string) =>
 
 /** صلاحية الدور قبل القراءة الراجعة أصلًا — مش بعد ما يوصل للتأكيد. */
 export function roleCan(role: string, intent: VoiceIntent): boolean {
+  const known = ["OWNER", "ADMIN", "CASHIER", "FACTORY"].includes(role);
+  if (!known) return false; // دور مش معروف = رفض، مش سماح افتراضي
   const owner = role === "OWNER" || role === "ADMIN";
-  if (intent.kind === "pos-add") return role !== "FACTORY";
-  if (intent.kind === "production") return owner || role === "FACTORY";
-  if (intent.kind === "transfer-approve") return owner;
-  if (intent.kind === "transfer-create") return true; // المصنع يحوّل، الكاشير يطلب لفرعه — السيرفر بيحسم الطرف
-  if (intent.kind === "cake-advance") return true; // كل الأدوار عندها cake.advance
-  if (intent.kind === "cake-deliver") return role !== "FACTORY"; // التسليم وقبض الباقي للفرع
-  if (intent.kind === "transfer-receive") return role !== "FACTORY";
-  if (intent.kind === "waste-record") return true;
-  if (intent.kind === "pos-hold" || intent.kind === "pos-recall" || intent.kind === "pos-remove" || intent.kind === "pos-discount")
-    return role !== "FACTORY";
-  if (intent.kind === "message-send") return true; // الإعلان العام بيتحسم في السيرفر (مالك/مدير)
-  if (intent.kind === "query") {
-    if (owner) return true;
-    // المصنع له ملخصه وقراراته هو (تشغيلات/تورت/نقص/صلاحية) — من غير فلوس إدارة
-    if (role === "FACTORY") return ["waste", "stock", "cakes", "expiry", "messages", "forecast", "transfers", "reorder", "price", "branch-needs", "briefing", "decisions"].includes(intent.topic);
-    // الكاشير له ملخصه وقراراته هو (بيع فرعه/تورت/معلقات/نقص/رسايل) — من غير هامش ولا إدارة
-    if (role === "CASHIER") return ["sales", "waste", "stock", "cakes", "shift", "expiry", "messages", "forecast", "price", "transfers", "branch-needs", "briefing", "decisions", "target", "yesterday", "held", "discount", "returns"].includes(intent.topic);
-    return false;
+  switch (intent.kind) {
+    case "control": case "clarify": case "unknown": return true;
+    case "navigate": {
+      const screens: Record<string, string[] | null> = {
+        today: null, branches: null, cakes: null, inventory: null, executive: null,
+        pos: ["OWNER", "ADMIN", "CASHIER"], shifts: ["OWNER", "ADMIN", "CASHIER"],
+        production: ["OWNER", "ADMIN", "FACTORY"],
+        owner: ["OWNER", "ADMIN"], accounting: ["OWNER", "ADMIN"], settings: ["OWNER", "ADMIN"],
+      };
+      if (!(intent.screen in screens)) return false;
+      const roles = screens[intent.screen];
+      return roles === null || roles.includes(role);
+    }
+    case "pos-add": case "pos-hold": case "pos-recall": case "pos-remove": case "pos-discount":
+    case "cake-deliver": case "transfer-receive":
+      return role !== "FACTORY";
+    case "production": return owner || role === "FACTORY";
+    case "transfer-approve": return owner;
+    case "transfer-create": case "cake-advance": case "waste-record": return true;
+    case "message-send": return intent.scope === "all" ? owner : true;
+    case "query": {
+      if (owner) return true;
+      if (role === "FACTORY") return ["waste", "stock", "cakes", "expiry", "messages", "forecast", "transfers", "reorder", "price", "branch-needs", "briefing", "decisions"].includes(intent.topic);
+      if (role === "CASHIER") return ["sales", "waste", "stock", "cakes", "shift", "expiry", "messages", "forecast", "price", "transfers", "branch-needs", "briefing", "decisions", "target", "yesterday", "held", "discount", "returns"].includes(intent.topic);
+      return false;
+    }
+    default: return false;
   }
-  return true;
 }
 
 export interface VoiceExample { label: string; labelEn: string; command: string; commandEn: string }

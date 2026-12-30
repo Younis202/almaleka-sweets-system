@@ -1,7 +1,7 @@
 "use client";
 /** وضع المدير: متابعة سريعة (اسأل + قرارات + رسايل مستنية) أو كامل (قنوات ومراسلات بقواعد). */
 import { useMemo, useState, type ReactNode } from "react";
-import { useI18n } from "@/lib/i18n";
+import { useI18n, translateText } from "@/lib/i18n";
 import { Mic, Send, Check, CheckCheck, Crown, ArrowLeft, LayoutGrid, MessageSquare } from "lucide-react";
 import type { Snapshot, WorkMessageDTO } from "@/lib/types";
 import { ar, egp, pct, qtyLabel } from "@/lib/format";
@@ -12,7 +12,34 @@ import { useAction } from "./use-action";
 const KIND: Record<string,string> = { ANNOUNCE:"إعلان", TASK:"مهمة", REQUEST:"طلب", ALERT:"تنبيه", NOTE:"ملحوظة" };
 const CH: Record<string,string> = { ALL:"الكل", BRANCH:"فرع", FACTORY:"المصنع", MANAGEMENT:"الإدارة" };
 
-const EN_Q:[RegExp,string][]=[[/needs my decision|decisions waiting/i,"إيه اللي مستني قراري"],[/briefing|summary of today|how is today/i,"كلمني عن النهاردة"],[/not closed|open shifts?|who.*shift/i,"مين ما قفلش ورديته"],[/transfers?/i,"التحويلات المستنية إيه"],[/late cakes?|cakes?.*late/i,"فيه تورت متأخرة"],[/expenses|spending/i,"مصروفاتنا كام"],[/weakest|worst branch/i,"أضعف فرع"],[/suppliers|what do we owe/i,"الموردين"],[/yesterday/i,"بيعنا امبارح كام"],[/how much.*sell|sales today|revenue/i,"بيعنا كام"],[/best branch/i,"أحسن فرع"],[/waste/i,"الهالك كام في كل فرع"],[/cakes?/i,"التورت"],[/drawer|cash/i,"الدرج"],[/running low|expir/i,"اللي قرب يخلص"],[/messages?/i,"رسايل مستنية"],[/target/i,"هدف"],[/margin/i,"هامش"],[/forecast|tomorrow|produce/i,"خطة بكرة"]];
+/** تطبيع بحث: همزات/ة/ى/تشكيل/أرقام عربية — «المطافى» تلاقي «المطافي» */
+export const normSearch = (x: string) => x.toLowerCase()
+  .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+  .replace(/[ً-ٰٟـ]/g, "")
+  .replace(/[إأآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي")
+  .replace(/ؤ/g, "و").replace(/ئ/g, "ي")
+  .replace(/[؟?!،؛:()"«»]/g, " ").replace(/\s+/g, " ").trim();
+const searchTokens = (x: string) => normSearch(x).split(" ")
+  .map((w) => w.replace(/^ال/, "")).filter((w) => w.length > 2);
+/** مطابقة كيان بالاسم العربي أو ترجمته الإنجليزية — كل كلمات الاسم أو
+ *  كلمة مميزة واحدة، والغامض بيرجع أكتر من واحد بدل اختيار صامت. */
+function matchEntities<T extends { name: string }>(list: T[], q: string): T[] {
+  const nq = normSearch(q), qt = new Set(searchTokens(q));
+  const scored = list.map((x) => {
+    const names = [x.name, translateText(x.name)];
+    let best = 0;
+    for (const name of names) {
+      const nn = normSearch(name), nt = searchTokens(name);
+      if (nn && nq.includes(nn)) best = Math.max(best, 100);
+      else if (nt.length && nt.every((w) => qt.has(w))) best = Math.max(best, 80);
+      else if (nt.some((w) => w.length >= 4 && qt.has(w))) best = Math.max(best, 50);
+    }
+    return { x, best };
+  }).filter((r) => r.best > 0).sort((a, b) => b.best - a.best);
+  if (!scored.length) return [];
+  return scored.filter((r) => r.best === scored[0].best).map((r) => r.x);
+}
+
 /** اللي مستني قرار المالك — مصدر واحد للبسيط والسؤال، عشان العدد ما يختلفش */
 export function decisionLines(data: Snapshot): {text:string;meta:string;screen:string;action:string;transferId?:string}[] {
   const out:{text:string;meta:string;screen:string;action:string;transferId?:string}[]=[
@@ -22,81 +49,172 @@ export function decisionLines(data: Snapshot): {text:string;meta:string;screen:s
   const late=data.cakes.filter(c=>c.status!=="DELIVERED"&&c.status!=="CANCELLED"&&new Date(c.pickupAt).getTime()<Date.now());
   if(late.length) out.push({text:`${ar(late.length)} طلب تورتة متأخر عن ميعاده`,meta:late[0].branchName,screen:"cakes",action:"افتح الطلبات"});
   if(data.owner.wastePct>data.wasteLimitBps/100) out.push({text:`الهالك ${pct(data.owner.wastePct,1)} فوق الحد ${pct(data.wasteLimitBps/100)}`,meta:"آخر ٢٥ يوم إنتاج",screen:"production",action:"راجع الهالك"});
-  const exp=data.inventory.find(i=>i.expiresAt&&new Date(i.expiresAt).getTime()<Date.now()+18*3600_000&&!i.isIngredient);
-  if(exp) out.push({text:`${exp.itemName} — صلاحيته بتخلص الليلة`,meta:exp.branchName,screen:"inventory",action:"راجع المخزون"});
+  const expired=data.inventory.find(i=>i.expiresAt&&new Date(i.expiresAt).getTime()<=Date.now()&&!i.isIngredient);
+  const exp=expired??data.inventory.find(i=>i.expiresAt&&new Date(i.expiresAt).getTime()<Date.now()+18*3600_000&&!i.isIngredient);
+  if(exp) out.push({text:expired?`${exp.itemName} — صلاحيته انتهت، اعزله`:`${exp.itemName} — صلاحيته بتخلص الليلة`,meta:exp.branchName,screen:"inventory",action:"راجع المخزون"});
   const plan=data.ops.forecast.filter(f=>f.suggestedBatches!==null&&f.suggestedBatches>0);
-  if(plan.length) out.push({text:`خطة بكرة: ${plan.slice(0,2).map(f=>`${ar(f.suggestedBatches!)} تشغيلة ${f.productName}`).join("، ")}`,meta:data.ops.mapePct!==null?`خطأ التوقّع آخر أسبوع ${pct(data.ops.mapePct,1)}`:"من بيع ٢٨ يوم والمخزون",screen:"production",action:"شوف الخطة"});
+  if(plan.length) out.push({text:`خطة بكرة: ${plan.slice(0,2).map(f=>`${ar(f.suggestedBatches!)} تشغيلة ${f.productName}`).join("، ")}${plan.length>2?` ولسه ${ar(plan.length-2)} صنف`:""}`,meta:data.ops.wapePct!=null?`خطأ التوقّع WAPE آخر أسبوع ${pct(data.ops.wapePct,1)}`:"من بيع ٢٨ يوم والمخزون",screen:"production",action:"شوف الخطة"});
   const reorder=data.ops.reorder[0];
   if(reorder&&reorder.coverDays<5) out.push({text:`${reorder.name} يكفي ${ar(Math.round(reorder.coverDays))} أيام بس`,meta:`اطلب قبل ما يقف الإنتاج`,screen:"inventory",action:"اشتري خامات"});
-  const urgent=data.messages.filter(m=>m.status!=="DONE"&&m.priority==="URGENT");
-  if(urgent.length) out.push({text:`${ar(urgent.length)} رسالة عاجلة مستنية`,meta:urgent[0].title,screen:"executive",action:"افتح المراسلات"});
+  const urgent=data.messages.filter(m=>m.status!=="DONE"&&m.priority==="URGENT")
+    .sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
+  if(urgent.length) out.push({text:`${ar(urgent.length)} رسالة عاجلة مستنية`,meta:`أقدمها: ${urgent[0].title}`,screen:"executive",action:"افتح المراسلات"});
   return out;
 }
 export function answerQuestion(data: Snapshot, q: string): string {
   const raw = q.trim(); if (!raw) return "";
   if (data.user.role !== "OWNER" && data.user.role !== "ADMIN")
     return "دي من بيانات الإدارة. اسأل من زرار «اتكلم» عن شغل دورك.";
-  // سؤال مركّب يتجاوب مركّب، زي الصوت بالظبط
-  const parts = raw.split(/\s+و(?=[\u0600-\u06FF])|\s+and\s+/i).map(x=>x.trim()).filter(Boolean);
+  // مركّب يتفصل عند موضوع جديد بس — «و» جوه اسم صنف/فرع ما تكسرش السؤال
+  const parts = raw.split(/\s+و(?=(?:الهامش|المبيعات|بيعنا|الهالك|المصروفات|الموردين|الدرج|التورت|الرسايل|خطة|أحسن|احسن|أضعف|اضعف|صافي|الهدف|هدف|الورديات|التحويلات|الصلاحية))|\s+and\s+(?=(?:the\s+)?(?:margin|sales|waste|expenses|suppliers|drawer|cakes|messages|forecast|best|weakest|net|target|shifts|transfers))/i)
+    .map(x=>x.trim()).filter(Boolean);
   if (parts.length > 1) {
     const answers = [...new Set(parts.map(p=>answerOne(data,p)))].filter(a=>a && !a.startsWith("اسألني عن:"));
-    if (answers.length > 1) return answers.join(" ");
-    if (answers.length === 1 && parts.length > 1) return answers[0];
+    if (answers.length) return answers.join(" ");
   }
   return answerOne(data, raw);
 }
 function answerOne(data: Snapshot, q: string): string {
-  let t = q.trim(); if (!t) return "";
-  for (const [re,ar] of EN_Q) if (re.test(t)) { t = ar; break; }
-  const sales = data.branchDay.reduce((a,b)=>a+b.salesPiasters,0);
-  const yest = data.branchDay.reduce((a,b)=>a+b.yesterdayPiasters,0);
-  const open = data.messages.filter(m=>m.status!=="DONE");
-  const intent = parseVoice(t);
-  if (/مستني قراري|قراراتي|محتاج قراري/.test(t)) { const d=decisionLines(data);
-    return d.length ? `عندك ${ar(d.length)} قرار مستني: ${d.slice(0,4).map(x=>x.text).join("؛ ")}.${d.length>4?` ولسه ${ar(d.length-4)} تحت في «مستني قرارك».`:""}` : "مفيش حاجة مستنية قرارك. الدنيا نضيفة."; }
-  if (/كلمني عن النهاردة|ملخص النهاردة|ملخص اليوم|أخبار الشغل/.test(t)) {
-    const m=data.owner.monthSalesPiasters?((data.owner.monthSalesPiasters-data.owner.monthCostPiasters)/data.owner.monthSalesPiasters)*100:0;
-    const best=[...data.owner.rows].sort((a,b)=>b.salesPiasters-a.salesPiasters)[0];
-    const d=decisionLines(data);
-    return `${sales?`بيعنا النهاردة ${egp(sales)} ج في ${ar(data.branchDay.reduce((a,b)=>a+b.invoices,0))} فاتورة${yest?`، ${sales>=yest?"أعلى":"أقل"} من امبارح بـ${pct(Math.abs((sales-yest)/yest*100),1)}`:""}`:`لسه مفيش بيع النهاردة، وامبارح بيعنا ${egp(yest)} ج`}. هامش الفترة ${pct(m,1)}، والأدراج ${egp(data.owner.drawerCashPiasters)} ج.${best?` أحسن فرع ${best.branchName} بـ${pct(best.targetPct)} من الهدف.`:""} ${d.length?`مستني قرارك ${ar(d.length)}، أولهم: ${d[0].text}.`:"مفيش قرارات مستنية."}${open.length?` ورسايل مفتوحة ${ar(open.length)}.`:""}`; }
-  if (/مصروفات|مصاريف/.test(t)) { const top=data.expenses.slice(0,3);
-    return `مصروفات الفترة ${egp(data.owner.monthExpensesPiasters)} ج.${top.length?` آخرها: ${top.map(e=>`${e.category} ${egp(e.amountPiasters)} ج`).join("، ")}.`:""}`; }
-  if (/أضعف فرع|اضعف فرع|أقل فرع/.test(t)) { const r=[...data.owner.rows].sort((a,b)=>a.salesPiasters-b.salesPiasters)[0];
-    return r?`أضعف فرع في الفترة ${r.branchName}: ${egp(r.salesPiasters)} ج، ${pct(r.targetPct)} من الهدف، هامش ${pct(r.marginPct)} وهالك ${pct(r.wastePct,1)}.`:"لسه مفيش بيانات فروع."; }
-  if (/موردين|ديون|علينا كام/.test(t)) { const due=data.ops.supplierBalances.filter(x=>x.duePiasters>0).sort((a,b)=>b.duePiasters-a.duePiasters);
-    const total=due.reduce((a,x)=>a+x.duePiasters,0);
-    return due.length?`علينا للموردين ${egp(total)} ج. أكبرهم: ${due.slice(0,3).map(x=>`${x.name} ${egp(x.duePiasters)} ج`).join("، ")}.`:"مفيش مستحقات موردين مفتوحة. حساباتهم خالصة."; }
-  if (/(امبارح|أمس)/.test(t) && /(بيعنا|بعنا|مبيعات)/.test(t))
-    return `بيعنا امبارح ${egp(yest)} ج، والنهاردة لحد دلوقتي ${egp(sales)} ج.`;
-  // فرع بعينه: «ميدان المطافي باع كام؟»
-  const branchHit = data.branches.filter(b=>b.kind==="SHOP").find(b=>t.includes(b.name));
-  if (branchHit && /(باع|بيع|مبيعات|كام)/.test(t)) {
-    const day=data.branchDay.find(b=>b.branchId===branchHit.id);
-    const row=data.owner.rows.find(r=>r.branchId===branchHit.id);
-    return `${branchHit.name} باع النهاردة ${egp(day?.salesPiasters??0)} ج في ${ar(day?.invoices??0)} فاتورة${row?`، وفي الفترة ${egp(row.salesPiasters)} ج (${pct(row.targetPct)} من الهدف، هامش ${pct(row.marginPct)})`:""}.`; }
-  if (/بكرة|خطة|توقع|ننتج/.test(t)) { const o=data.ops;
-    if(!o.ready) return `لسه بنجمّع بيانات — خطة بكرة بعد ٧ أيام بيع كاملة (عندنا ${ar(o.activeDays)}).`;
-    const top=o.forecast.filter(f=>f.suggestedBatches!==null&&f.suggestedBatches>0).slice(0,3);
-    return `مبيعات بكرة المتوقعة ${o.tomorrowSalesPiasters!==null?egp(o.tomorrowSalesPiasters)+" ج":"—"}${o.mapePct!==null?` (خطأ آخر أسبوع ${pct(o.mapePct,1)})`:""}. ${top.length?"الإنتاج المقترح: "+top.map(f=>`${ar(f.suggestedBatches!)} تشغيلة ${f.productName}`).join("، ")+".":"المخزون يكفي بكرة."}`; }
-  if (/تحويل/.test(t)) { const pend=data.transfers.filter(x=>x.status==="PENDING"), diff=data.transfers.filter(x=>x.status==="RECEIVED_DIFF"), transit=data.transfers.filter(x=>x.status==="IN_TRANSIT");
-    if(!pend.length&&!diff.length&&!transit.length) return "مفيش تحويلات مستنية ولا في الطريق.";
-    return `${pend.length?`${ar(pend.length)} تحويل مستني اعتمادك: ${pend.map(x=>`${x.code} من ${x.fromName} لـ${x.toName}`).join("؛ ")}. `:""}${diff.length?`${ar(diff.length)} وصل بفرق ومستني تقفله: ${diff.map(x=>x.code).join("، ")}. `:""}${transit.length?`${ar(transit.length)} في الطريق.`:""}`.trim(); }
-  if (/ما قفل|مقفلش|قفلش|ورديات مفتوحة|وردية مفتوحة|الدرج/.test(t)) { const openS=data.shifts.filter(s=>s.status==="OPEN");
-    return openS.length?`${ar(openS.length)} وردية لسه ما اتقفلتش: ${openS.map(s=>`${s.userName} في ${s.branchName}`).join("، ")}. المتوقع في الأدراج ${egp(data.owner.drawerCashPiasters)} ج بنفس حساب القفل.`:"كل الورديات مقفولة. مفيش درج مفتوح."; }
-  if (/متأخر/.test(t) && /تورت|طلب/.test(t)) { const late=data.cakes.filter(c=>c.status!=="DELIVERED"&&c.status!=="CANCELLED"&&new Date(c.pickupAt).getTime()<Date.now());
-    return late.length?`${ar(late.length)} طلب تورتة متأخر عن ميعاده: ${late.slice(0,4).map(c=>`${c.customerName} (${c.branchName})`).join("، ")}${late.length>4?` ولسه ${ar(late.length-4)}`:""}.`:"مفيش تورت متأخرة عن ميعادها."; }
-  if (/رسايل|مراسلات/.test(t)) return open.length ? `عندك ${ar(open.length)} رسالة مفتوحة، منهم ${ar(open.filter(m=>m.priority==="URGENT").length)} عاجلة. أقدمهم: «${open[open.length-1].title}».` : "مفيش رسايل مفتوحة. الدنيا نضيفة.";
-  if (/احسن فرع|أحسن فرع|افضل فرع|أفضل فرع/.test(t)) { const r=[...data.owner.rows].sort((a,b)=>b.salesPiasters-a.salesPiasters)[0]; return r?`أحسن فرع في الفترة ${r.branchName}: ${egp(r.salesPiasters)} ج، ${pct(r.targetPct)} من الهدف، هامش ${pct(r.marginPct)}.`:"لسه مفيش بيانات فروع."; }
-  if (/هدف/.test(t)) return data.owner.rows.map(r=>`${r.branchName} ${pct(r.targetPct)}`).join(" · ");
-  if (intent.kind==="query") {
-    if (intent.topic==="sales"||intent.topic==="margin") { const m=data.owner.monthSalesPiasters?((data.owner.monthSalesPiasters-data.owner.monthCostPiasters)/data.owner.monthSalesPiasters)*100:0; return sales?`بيعنا النهاردة ${egp(sales)} ج${yest?` (\u2066${sales>=yest?"+":"−"}${pct(Math.abs((sales-yest)/yest*100),1)}\u2069 عن أمس)`:""}، وهامش الفترة ${pct(m)}.`:`لسه مفيش بيع النهاردة، وامبارح بيعنا ${egp(yest)} ج، وهامش الفترة ${pct(m)}.`; }
-    if (intent.topic==="waste") return `الهالك ${pct(data.owner.wastePct,1)} والحد المسموح ${pct(data.wasteLimitBps/100)}. كل فرع: ${data.owner.rows.map(r=>`${r.branchName} ${pct(r.wastePct,1)}`).join("، ")}.`;
-    if (intent.topic==="cakes") { const o=data.cakes.filter(c=>c.status!=="DELIVERED"&&c.status!=="CANCELLED"); return `طلبات تورت مفتوحة ${ar(o.length)}، جاهز منها ${ar(o.filter(c=>c.status==="READY").length)}، وعربونات ملتزمين بيها ${egp(data.owner.depositLiabilityPiasters)} ج.`; }
-    if (intent.topic==="shift") { const openS=data.shifts.filter(s=>s.status==="OPEN"); return openS.length?`${ar(openS.length)} وردية لسه ما اتقفلتش: ${openS.map(s=>`${s.userName} في ${s.branchName}`).join("، ")}. المتوقع في الأدراج ${egp(data.owner.drawerCashPiasters)} ج.`:"كل الورديات مقفولة."; }
-    if (intent.topic==="expiry") { const soon=data.inventory.filter(i=>i.expiresAt&&new Date(i.expiresAt).getTime()<Date.now()+86400000); return soon.length?`قرب يخلص: ${soon.slice(0,4).map(i=>`${i.itemName} (${i.branchName})`).join("، ")}.`:"مفيش حاجة صلاحيتها بتخلص النهاردة."; }
-    if (intent.topic==="stock") { const low=data.products.filter(p=>Object.values(p.stockByBranch).some(v=>v<p.minStockQtyMilli)); return low.length?`قرب يخلص: ${low.slice(0,5).map(p=>p.name).join("، ")}.`:"المخزون فوق الحد الأدنى في كل الفروع."; }
+  const t = q.trim(); if (!t) return "";
+  const n = normSearch(t);
+  const has = (re: RegExp) => re.test(n) || re.test(t.toLowerCase());
+  // مدير مربوط بفرع نطاقه فرعه — حتى لو الـsnapshot فيها الكل
+  const scopeBranch = data.user.role === "ADMIN" && data.user.branchId ? data.user.branchId : null;
+  const branchDay = scopeBranch ? data.branchDay.filter(b=>b.branchId===scopeBranch) : data.branchDay;
+  const rows = scopeBranch ? data.owner.rows.filter(r=>r.branchId===scopeBranch) : data.owner.rows;
+  const sales = branchDay.reduce((a,b)=>a+b.salesPiasters,0);
+  const yest = branchDay.reduce((a,b)=>a+b.yesterdayPiasters,0);
+  const open = data.messages.filter(m=>m.status!=="DONE")
+    .sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
+  const month = has(/الشهر|الفتره|period|month/);
+  const todayScope = has(/النهارده|اليوم|today/);
+  const branchHits = matchEntities(data.branches.filter(b=>b.kind==="SHOP"), t);
+  const productHits = matchEntities(data.products.filter(p=>p.active), t);
+  const supplierHits = matchEntities(data.ops.supplierBalances, t);
+
+  /* رسايل: أحدث/أقدم/بحث جوه العنوان والنص */
+  if (has(/رسايل|مراسلات|messages?|inbox/)) {
+    const term = t.split(/\s+عن\s+/)[1]?.trim();
+    if (term && !/^(النهارده|امبارح)/.test(term)) {
+      const hits = data.messages.filter(m=>normSearch(`${m.title} ${m.body}`).includes(normSearch(term)));
+      return hits.length
+        ? `لقيت ${ar(hits.length)} رسالة عن «${term}»، أحدثها: «${[...hits].sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0].title}».`
+        : `مفيش رسايل عن «${term}».`;
+    }
+    if (!open.length) return "مفيش رسايل مفتوحة. الدنيا نضيفة.";
+    const urgent = open.filter(m=>m.priority==="URGENT").length;
+    return `عندك ${ar(open.length)} رسالة مفتوحة${urgent?`، منهم ${ar(urgent)} عاجلة`:""}. أحدثهم: «${open[open.length-1].title}»، وأقدمهم: «${open[0].title}»${data.meta.truncated.messages?" (القائمة مسقوفة — فيه أقدم في المراسلات)":""}.`;
   }
-  return "اسألني عن: كلمني عن النهاردة، إيه اللي مستني قراري، مين ما قفلش ورديته، التحويلات المستنية، التورت المتأخرة، بيعنا كام، خطة بكرة، الهالك في كل فرع، المصروفات، الموردين، أو الدرج.";
+  if (has(/مستني قراري|قراراتي|محتاج قراري|needs my decision|decisions waiting/)) { const d=decisionLines(data);
+    return d.length ? `عندك ${ar(d.length)} قرار مستني: ${d.slice(0,4).map(x=>x.text).join("؛ ")}.${d.length>4?` ولسه ${ar(d.length-4)} تحت في «مستني قرارك».`:""}` : "مفيش حاجة مستنية قرارك. الدنيا نضيفة."; }
+  if (has(/كلمني عن النهارده|ملخص|اخبار الشغل|briefing|summary of today|how is today/) && !branchHits.length && !productHits.length) {
+    const m=data.owner.monthSalesPiasters?((data.owner.monthSalesPiasters-data.owner.monthCostPiasters)/data.owner.monthSalesPiasters)*100:0;
+    const best=[...rows].sort((a,b)=>b.salesPiasters-a.salesPiasters)[0];
+    const d=decisionLines(data);
+    return `${sales?`بيعنا النهاردة ${egp(sales)} ج في ${ar(branchDay.reduce((a,b)=>a+b.invoices,0))} فاتورة${yest?`، ${sales>=yest?"أعلى":"أقل"} من امبارح بـ${pct(Math.abs((sales-yest)/yest*100),1)}`:""}`:`لسه مفيش بيع النهاردة، وامبارح بيعنا ${egp(yest)} ج`}. هامش آخر ٢٥ يوم ${pct(m,1)}، والأدراج ${egp(data.owner.drawerCashPiasters)} ج.${best?` أحسن فرع ${best.branchName} بـ${pct(best.targetPct)} من الهدف.`:""} ${d.length?`مستني قرارك ${ar(d.length)}، أولهم: ${d[0].text}.`:"مفيش قرارات مستنية."}${open.length?` ورسايل مفتوحة ${ar(open.length)}.`:""}`; }
+  /* صافي ربح الفترة — بعد تكلفة البضاعة والمصروفات، ومتسمي باسمه */
+  if (has(/صافي|net profit|bottom line/)) {
+    if (branchHits.length === 1) {
+      const r = rows.find(x=>x.branchId===branchHits[0].id);
+      return r ? `صافي ${r.branchName} لوحده مش محسوب (المصروفات مش متقسمة فرع هنا) — هامشه الإجمالي ${pct(r.marginPct)} على مبيعات ${egp(r.salesPiasters)} ج آخر ٢٥ يوم.` : "لسه مفيش بيانات للفرع ده.";
+    }
+    const net = data.owner.monthSalesPiasters - data.owner.monthCostPiasters - data.owner.monthExpensesPiasters;
+    return `صافي آخر ٢٥ يوم ${egp(net)} ج — مبيعات ${egp(data.owner.monthSalesPiasters)} ج ناقص تكلفة بضاعة ${egp(data.owner.monthCostPiasters)} ج ومصروفات ${egp(data.owner.monthExpensesPiasters)} ج.`;
+  }
+  /* مورد بعينه / رصيد دائن / إجمالي المستحق */
+  if (supplierHits.length && has(/مورد|علينا|رصيد|دائن|حساب|supplier|owe|credit|balance/)) {
+    return supplierHits.map(x=>x.duePiasters>0
+      ? `علينا لـ${x.name} ${egp(x.duePiasters)} ج (مشتريات ${egp(x.purchasedPiasters)} ج، اتدفع ${egp(x.paidPiasters)} ج).`
+      : x.duePiasters<0
+        ? `${x.name} ليه رصيد دائن عندنا ${egp(-x.duePiasters)} ج — دفعنا زيادة عن مشترياته.`
+        : `حساب ${x.name} خالص، مفيش مستحق.`).join(" ");
+  }
+  if (has(/موردين|ديون|علينا كام|suppliers?|what do we owe/)) {
+    const due=data.ops.supplierBalances.filter(x=>x.duePiasters>0).sort((a,b)=>b.duePiasters-a.duePiasters);
+    const credit=data.ops.supplierBalances.filter(x=>x.duePiasters<0);
+    const total=due.reduce((a,x)=>a+x.duePiasters,0);
+    if (!due.length && !credit.length) return "مفيش مستحقات موردين مفتوحة. حساباتهم خالصة.";
+    return `${due.length?`علينا للموردين ${egp(total)} ج. أكبرهم: ${due.slice(0,3).map(x=>`${x.name} ${egp(x.duePiasters)} ج`).join("، ")}.`:"مفيش مستحق موردين."}${credit.length?` وفيه رصيد دائن لينا عند ${credit.map(x=>`${x.name} ${egp(-x.duePiasters)} ج`).join("، ")}.`:""}`; }
+  /* صنف بعينه: سعر/باقي/توقّع — والمكرر بالاسم يتعرض كله */
+  if (productHits.length && has(/بكام|سعر|تمن|price|باقي|مخزون|عندنا|stock|left|توقع|بكره|forecast/)) {
+    const branch = branchHits.length === 1 ? branchHits[0] : null;
+    return productHits.map(p=>{
+      if (has(/بكام|سعر|تمن|price/))
+        return `${p.name}${productHits.length>1?` (${p.category})`:""}: ${egp(p.pricePiasters)} ج ${p.sellBy==="WEIGHT"?"الكيلو":p.sellBy==="BOX"?"العلبة":"القطعة"}.`;
+      if (has(/توقع|بكره|forecast/)) {
+        const f = data.ops.forecast.find(x=>x.productId===p.id);
+        return f ? `${p.name} متوقع بكرة ${qtyLabel(f.forecastQtyMilli,p.sellBy)}، ومخزونه ${qtyLabel(f.stockQtyMilli,p.sellBy)}${f.suggestedBatches?`، والمقترح ${ar(f.suggestedBatches)} تشغيلة`:""}.`
+          : `${p.name} لسه مالوش توقّع كافي — مخزونه ${qtyLabel(Object.values(p.stockByBranch).reduce((a,b)=>a+b,0),p.sellBy)}.`;
+      }
+      const stock = branch ? (p.stockByBranch[branch.id] ?? 0)
+        : Object.entries(p.stockByBranch).filter(([id])=>data.branches.find(b=>b.id===id)?.kind==="SHOP")
+            .reduce((a,[,v])=>a+v,0);
+      const exp = branch ? p.nearestExpiryByBranch[branch.id] : null;
+      return `باقي ${p.name}${productHits.length>1?` (${p.category})`:""} ${qtyLabel(stock,p.sellBy)}${branch?` في ${branch.name}`:" في الفروع"}${exp?new Date(exp).getTime()<=Date.now()?"، وفيه تشغيلة منتهية اعزلها":`, وأقرب صلاحية ${new Date(exp).toLocaleDateString("ar-EG",{day:"numeric",month:"long"})}`:""}.`;
+    }).join(" ");
+  }
+  /* فرع بعينه قبل المواضيع العامة */
+  if (branchHits.length > 1 && has(/باع|بيع|مبيعات|كام|هالك|هامش|هدف|sales|waste|margin|target/))
+    return `قصدك أنهي فرع؟ ${branchHits.map(b=>b.name).join(" ولا ")}؟`;
+  if (branchHits.length === 1) {
+    const b = branchHits[0];
+    if (scopeBranch && b.id !== scopeBranch) return `نطاقك ${data.branches.find(x=>x.id===scopeBranch)?.name ?? "فرعك"} بس — بيانات ${b.name} مش في نطاقك.`;
+    const day=data.branchDay.find(x=>x.branchId===b.id);
+    const row=data.owner.rows.find(r=>r.branchId===b.id);
+    if (has(/هالك|waste/)) return `هالك ${b.name} ${pct(row?.wastePct ?? day?.wastePct ?? 0,1)} والحد ${pct(data.wasteLimitBps/100)}.`;
+    if (has(/هامش|margin/)) return row?`هامش ${b.name} آخر ٢٥ يوم ${pct(row.marginPct)} على مبيعات ${egp(row.salesPiasters)} ج.`:"لسه مفيش بيانات هامش للفرع ده.";
+    if (has(/هدف|target/)) return row?`${b.name} ${pct(row.targetPct)} من هدف الفترة، وبيع النهاردة ${egp(day?.salesPiasters??0)} ج من هدف يومي ${egp(b.targetPiasters)} ج.`:"لسه مفيش هدف مسجل للفرع ده.";
+    if (has(/امبارح|yesterday/)) return `${b.name} باع امبارح ${egp(day?.yesterdayPiasters??0)} ج، والنهاردة لحد دلوقتي ${egp(day?.salesPiasters??0)} ج.`;
+    if (has(/باع|بيع|مبيعات|كام|sales/))
+      return month && row
+        ? `${b.name} باع آخر ٢٥ يوم ${egp(row.salesPiasters)} ج (${pct(row.targetPct)} من الهدف، هامش ${pct(row.marginPct)}).`
+        : `${b.name} باع النهاردة ${egp(day?.salesPiasters??0)} ج في ${ar(day?.invoices??0)} فاتورة${row?`، وفي آخر ٢٥ يوم ${egp(row.salesPiasters)} ج (${pct(row.targetPct)} من الهدف)`:""}.`;
+  }
+  if (has(/اضعف فرع|اقل فرع|اوحش فرع|weakest|worst branch/)) {
+    if (todayScope) { const d=[...branchDay].sort((a,b)=>a.salesPiasters-b.salesPiasters)[0];
+      const name=data.branches.find(b=>b.id===d?.branchId)?.name;
+      return d?`أضعف فرع النهاردة ${name}: ${egp(d.salesPiasters)} ج في ${ar(d.invoices)} فاتورة.`:"لسه مفيش بيانات فروع."; }
+    const r=[...rows].sort((a,b)=>a.salesPiasters-b.salesPiasters)[0];
+    return r?`أضعف فرع آخر ٢٥ يوم ${r.branchName}: ${egp(r.salesPiasters)} ج، ${pct(r.targetPct)} من الهدف، هامش ${pct(r.marginPct)} وهالك ${pct(r.wastePct,1)}.`:"لسه مفيش بيانات فروع."; }
+  if (has(/احسن فرع|افضل فرع|best branch|top branch/)) {
+    if (todayScope) { const d=[...branchDay].sort((a,b)=>b.salesPiasters-a.salesPiasters)[0];
+      const name=data.branches.find(b=>b.id===d?.branchId)?.name;
+      return d?`أحسن فرع النهاردة ${name}: ${egp(d.salesPiasters)} ج في ${ar(d.invoices)} فاتورة.`:"لسه مفيش بيانات فروع."; }
+    const r=[...rows].sort((a,b)=>b.salesPiasters-a.salesPiasters)[0];
+    return r?`أحسن فرع آخر ٢٥ يوم ${r.branchName}: ${egp(r.salesPiasters)} ج، ${pct(r.targetPct)} من الهدف، هامش ${pct(r.marginPct)}.`:"لسه مفيش بيانات فروع."; }
+  if (has(/مصروفات|مصاريف|expenses|spending/)) { const top=data.expenses.slice(0,3);
+    return `مصروفات آخر ٢٥ يوم ${egp(data.owner.monthExpensesPiasters)} ج.${top.length?` آخرها: ${top.map(e=>`${e.category} ${egp(e.amountPiasters)} ج`).join("، ")}.`:""}`; }
+  if (has(/امبارح|امس|yesterday/) && has(/بيعنا|بعنا|مبيعات|sales|sold/))
+    return `بيعنا امبارح ${egp(yest)} ج، والنهاردة لحد دلوقتي ${egp(sales)} ج.`;
+  if (has(/بكره|خطه|توقع|ننتج|forecast|tomorrow/)) { const o=data.ops;
+    if(!o.ready) return `لسه بنجمّع بيانات — خطة بكرة بعد ٧ أيام بيع كاملة (عندنا ${ar(o.activeDays)}).`;
+    const top=o.forecast.filter(f=>f.suggestedBatches!==null&&f.suggestedBatches>0);
+    return `مبيعات بكرة المتوقعة ${o.tomorrowSalesPiasters!==null?egp(o.tomorrowSalesPiasters)+" ج":"—"}${o.wapePct!=null?` (خطأ التوقّع WAPE ${pct(o.wapePct,1)})`:""}. ${top.length?"الإنتاج المقترح: "+top.slice(0,3).map(f=>`${ar(f.suggestedBatches!)} تشغيلة ${f.productName}`).join("، ")+(top.length>3?` ولسه ${ar(top.length-3)} صنف`:"")+".":"المخزون يكفي بكرة."}${o.expiryRisk.length?` وخطر انتهاء: ${o.expiryRisk.slice(0,2).map(r=>`${r.productName} في ${r.branchName}`).join("، ")}.`:""}`; }
+  if (has(/تحويل|transfers?/)) { const pend=data.transfers.filter(x=>x.status==="PENDING"), diff=data.transfers.filter(x=>x.status==="RECEIVED_DIFF"), transit=data.transfers.filter(x=>x.status==="IN_TRANSIT");
+    if(!pend.length&&!diff.length&&!transit.length) return "مفيش تحويلات مستنية ولا في الطريق.";
+    return `${pend.length?`${ar(pend.length)} تحويل مستني اعتمادك: ${pend.slice(0,4).map(x=>`${x.code} من ${x.fromName} لـ${x.toName}`).join("؛ ")}${pend.length>4?` ولسه ${ar(pend.length-4)}`:""}. `:""}${diff.length?`${ar(diff.length)} وصل بفرق ومستني تقفله: ${diff.map(x=>x.code).join("، ")}. `:""}${transit.length?`${ar(transit.length)} في الطريق.`:""}`.trim(); }
+  if (has(/ما قفل|مقفلش|قفلش|ورديات|ورديه|الدرج|drawer|shift|not closed/)) { const openS=data.shifts.filter(s=>s.status==="OPEN");
+    return openS.length?`${ar(openS.length)} وردية لسه ما اتقفلتش: ${openS.slice(0,4).map(s=>`${s.userName} في ${s.branchName}`).join("، ")}${openS.length>4?` ولسه ${ar(openS.length-4)}`:""}. المتوقع في الأدراج ${egp(data.owner.drawerCashPiasters)} ج بنفس حساب القفل${data.meta.truncated.shifts?" (قائمة الورديات مسقوفة)":""}.`:"كل الورديات مقفولة. مفيش درج مفتوح."; }
+  if (has(/تورت|cakes?/)) { const o=data.cakes.filter(c=>c.status!=="DELIVERED"&&c.status!=="CANCELLED");
+    const late=o.filter(c=>new Date(c.pickupAt).getTime()<Date.now());
+    if (has(/متاخر|late/)) return late.length?`${ar(late.length)} طلب تورتة متأخر عن ميعاده: ${late.slice(0,4).map(c=>`${c.customerName} (${c.branchName})`).join("، ")}${late.length>4?` ولسه ${ar(late.length-4)}`:""}.`:"مفيش تورت متأخرة عن ميعادها.";
+    return `طلبات تورت مفتوحة ${ar(o.length)}، جاهز منها ${ar(o.filter(c=>c.status==="READY").length)}${late.length?`، ومتأخر ${ar(late.length)}`:""}، وعربونات ملتزمين بيها ${egp(data.owner.depositLiabilityPiasters)} ج.`; }
+  if (has(/هدف|target/)) return rows.length?rows.map(r=>`${r.branchName} ${pct(r.targetPct)} من الهدف`).join(" · ")+".":"لسه مفيش أهداف مسجلة.";
+  if (has(/هالك|هدر|waste/)) return `الهالك ${pct(data.owner.wastePct,1)} والحد المسموح ${pct(data.wasteLimitBps/100)}. كل فرع: ${rows.map(r=>`${r.branchName} ${pct(r.wastePct,1)}`).join("، ")}.`;
+  if (has(/صلاحي|منتهي|expir/)) {
+    const expired=data.inventory.filter(i=>i.expiresAt&&new Date(i.expiresAt).getTime()<=Date.now());
+    const soon=data.inventory.filter(i=>i.expiresAt&&new Date(i.expiresAt).getTime()>Date.now()&&new Date(i.expiresAt).getTime()<Date.now()+86400000);
+    if (!expired.length&&!soon.length) return "مفيش حاجة منتهية ولا صلاحيتها بتخلص النهاردة.";
+    return `${expired.length?`منتهي واعزله: ${expired.slice(0,4).map(i=>`${i.itemName} (${i.branchName})`).join("، ")}${expired.length>4?` ولسه ${ar(expired.length-4)}`:""}. `:""}${soon.length?`صلاحيته بتخلص النهاردة: ${soon.slice(0,4).map(i=>`${i.itemName} (${i.branchName})`).join("، ")}.`:""}`.trim(); }
+  if (has(/هامش|margin|ربح|profit/)) { const m=data.owner.monthSalesPiasters?((data.owner.monthSalesPiasters-data.owner.monthCostPiasters)/data.owner.monthSalesPiasters)*100:0;
+    return `هامش آخر ٢٥ يوم ${pct(m,1)} على مبيعات ${egp(data.owner.monthSalesPiasters)} ج، وبيع النهاردة ${egp(sales)} ج.`; }
+  if (has(/بيعنا|بعنا|مبيعات|ايراد|sales|revenue|sold/)) {
+    if (month) return `مبيعات آخر ٢٥ يوم ${egp(data.owner.monthSalesPiasters)} ج، وبيع النهاردة لحد دلوقتي ${egp(sales)} ج.`;
+    const m=data.owner.monthSalesPiasters?((data.owner.monthSalesPiasters-data.owner.monthCostPiasters)/data.owner.monthSalesPiasters)*100:0;
+    return sales?`بيعنا النهاردة ${egp(sales)} ج${yest?` (⁦${sales>=yest?"+":"−"}${pct(Math.abs((sales-yest)/yest*100),1)}⁩ عن أمس)`:""}، وهامش آخر ٢٥ يوم ${pct(m)}.`:`لسه مفيش بيع النهاردة، وامبارح بيعنا ${egp(yest)} ج، وهامش آخر ٢٥ يوم ${pct(m)}.`; }
+  if (has(/مخزون|باقي|stock|left/)) { const low=data.products.filter(p=>p.active&&Object.values(p.stockByBranch).some(v=>v<p.minStockQtyMilli));
+    return low.length?`تحت الحد الأدنى: ${low.slice(0,5).map(p=>p.name).join("، ")}${low.length>5?` ولسه ${ar(low.length-5)} صنف`:""}.`:"المخزون فوق الحد الأدنى في كل الفروع."; }
+  return "اسألني عن: كلمني عن النهاردة، إيه اللي مستني قراري، صافي الربح، مين ما قفلش ورديته، التحويلات المستنية، التورت المتأخرة، بيعنا كام، خطة بكرة، الهالك في كل فرع، المصروفات، الموردين، سعر أو باقي صنف، أو الدرج.";
 }
 
 
@@ -118,7 +236,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
   const [channel,setChannel]=useState("ALL");
   const [approveId,setApproveId]=useState<string|null>(null); const [approvePin,setApprovePin]=useState("");
   const approveTransfer=(id:string)=>run(async()=>{
-    const ok=await verifyPinAction(approvePin,"transfer-approve");
+    const ok=await verifyPinAction(approvePin,"transfer-approve",{entityId:id});
     if(!ok.ok) return ok;
     return transferApproveAction(id, ok.token);
   },()=>{ setApproveId(null); setApprovePin(""); refresh?.(); });
@@ -157,7 +275,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
 
   /* صف رسالة في البسيط: من غير نقطة، وزرار مارون واحد بس في القسم كله */
   const simpleMsg=(m:WorkMessageDTO, primary:boolean)=>(
-    <article key={m.id} className="flex items-center gap-5 px-7 py-6 rounded-[22px] bg-panel2 shrink-0">
+    <article key={m.id} className="flex flex-col min-[560px]:flex-row min-[560px]:items-center gap-4 min-[560px]:gap-5 px-6 sm:px-7 py-6 rounded-[22px] bg-panel2 shrink-0">
       <div className="flex-1 min-w-0">
         <b data-no-i18n className="text-[24px] leading-snug block">{m.title}</b>
         <span className="block mt-2.5 text-[17px] text-grey">{metaOf(m)}</span>
@@ -176,8 +294,8 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
     <div className="min-h-screen xl:h-screen overflow-y-auto xl:overflow-hidden flex flex-col bg-porcelain text-ink px-4 sm:px-6 xl:px-10 pt-6 xl:pt-8 pb-6 xl:pb-8">
       <header className="shrink-0 flex flex-wrap items-center gap-x-4 gap-y-3 xl:gap-8 relative pb-5 xl:pb-7">
         <div>
-          <h1 className="text-[clamp(30px,2.6vw,44px)] font-bold leading-tight whitespace-nowrap">{new Date().getHours()<12?"صباح الخير":"مساء الخير"}</h1>
-          <p className="text-grey text-[18px]">{data.user.name} · الملكة · {data.todayLabel}{data.demoData?" · بيانات تجريبية للعرض":""}</p>
+          <h1 className="text-[clamp(28px,2.6vw,44px)] font-bold leading-tight">{new Date().getHours()<12?"صباح الخير":"مساء الخير"}</h1>
+          <p className="text-grey text-[18px]"><span data-no-i18n>{data.user.name}</span> · الملكة · {data.todayLabel}{data.demoData?" · بيانات تجريبية للعرض":""}</p>
         </div>
         <span className="hidden min-[1400px]:block absolute left-1/2 -translate-x-1/2 text-[21px] font-semibold text-grey">النهاردة · كل الفروع</span>
         <div className="ms-auto flex flex-wrap items-center gap-2.5">
@@ -200,7 +318,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
                 [ "ورديات مفتوحة", ar(data.shifts.filter(s=>s.status==="OPEN").length) ]].map(([l,v])=>(
                 <span key={l} className="block rounded-[20px] bg-white/13 px-6 py-5">
                   <span className="block text-[18px] text-white/80">{l}</span>
-                  <span className="block text-[clamp(26px,2vw,36px)] font-bold mt-4 leading-none whitespace-nowrap">{v}</span>
+                  <span className="block text-[clamp(22px,2vw,36px)] font-bold mt-4 leading-none whitespace-nowrap">{v}</span>
                 </span>))}
             </div>
           </div>
@@ -210,7 +328,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
               [ "هامش الفترة", pct(data.owner.monthSalesPiasters?((data.owner.monthSalesPiasters-data.owner.monthCostPiasters)/data.owner.monthSalesPiasters)*100:0) ]].map(([l,v])=>(
               <span key={l} className="block rounded-[20px] bg-black/20 px-6 py-5">
                 <span className="block text-[18px] text-white/80">{l}</span>
-                <span className="block text-[clamp(24px,1.8vw,32px)] font-bold mt-3 leading-none whitespace-nowrap">{v}</span>
+                <span className="block text-[clamp(21px,1.8vw,32px)] font-bold mt-3 leading-none whitespace-nowrap">{v}</span>
               </span>))}
           </div>
           {/* السؤال هو شغلانة البسيط — على الموبايل يفضل لازق تحت عينه مش تحت أرقام */}
@@ -243,8 +361,8 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
           <h2 className="text-[32px] font-bold shrink-0">مستني قرارك</h2>
           <div className="flex flex-col gap-4 mt-6 shrink-0">
             {decisions.length ? decisions.map((d,i)=>(
-              <div key={i} className="px-7 py-6 rounded-[22px] bg-panel2">
-                <div className="flex items-center gap-5">
+              <div key={i} className="px-6 sm:px-7 py-6 rounded-[22px] bg-panel2">
+                <div className="flex flex-col min-[560px]:flex-row min-[560px]:items-center gap-4 min-[560px]:gap-5">
                   <div className="flex-1 min-w-0"><b className="text-[24px] block leading-snug">{d.text}</b>
                     <span className="block mt-2.5 text-[17px] text-grey">{d.meta}</span></div>
                   <button onClick={()=>{ if(d.transferId){ setApproveId(approveId===d.transferId?null:d.transferId); setApprovePin(""); }
@@ -273,6 +391,12 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
               : <p className="text-[19px] text-grey py-4">مفيش رسايل مفتوحة.</p>}
           </div>
           {open.length>4 && <p className="text-[17px] text-grey mt-4 shrink-0">ولسه {ar(open.length-4)} رسالة في المراسلات.</p>}
+          <div className="facts on-panel mt-8 shrink-0">
+            <div className="fact"><span>قرارات مستنية</span><b>{ar(decisions.length)}</b></div>
+            <div className="fact"><span>رسايل مفتوحة</span><b>{ar(open.length)}</b></div>
+            <div className="fact"><span>منها عاجلة</span><b>{ar(open.filter(m=>m.priority==="URGENT").length)}</b></div>
+            <div className="fact"><span>اتقفلت</span><b>{ar(data.messages.filter(m=>m.status==="DONE").length)}</b></div>
+          </div>
           <button onClick={()=>onSwitch("full")}
             className="mt-auto pt-8 self-start min-h-[52px] px-6 inline-flex items-center gap-2.5 rounded-full bg-panel2 text-[18px] font-bold hover:text-accent shrink-0">
             <MessageSquare size={22}/> كل المراسلات والقواعد <ArrowLeft size={20}/></button>
@@ -302,31 +426,30 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
     const done = m.status==="DONE";
     return (
     <article key={m.id}
-      className={`max-w-[86%] rounded-[26px] px-8 py-7 shrink-0 ${acked
-        ? "bg-brand text-white self-end"
-        : done ? "bg-panel2 self-start opacity-80" : "bg-panel ds-elev-panel self-start"}`}>
-      <b data-no-i18n className="text-[25px] leading-snug block">{m.title}</b>
-      <p data-no-i18n className={`text-[19px] mt-3 leading-relaxed ${acked?"text-white/90":"text-grey"}`}>{m.body}</p>
+      className={`max-w-full sm:max-w-[86%] rounded-[26px] px-6 sm:px-8 py-6 sm:py-7 shrink-0 ${acked
+        ? "bg-pinksoft self-end"
+        : done ? "bg-panel2 self-start opacity-80"
+        : `bg-panel ds-elev-panel self-start${m.priority==="URGENT" ? " ring-2 ring-danger/60" : ""}`}`}>
+      <b data-no-i18n className="text-[23px] sm:text-[25px] leading-snug block">{m.title}</b>
+      <p data-no-i18n className="text-[19px] mt-3 leading-relaxed text-grey">{m.body}</p>
       <div className="flex flex-wrap items-center gap-2.5 mt-5">
-        <span className={`px-4 py-1.5 rounded-full text-[16px] font-semibold ${acked?"bg-white/15":"bg-panel2"}`}>
+        <span className={`px-4 py-1.5 rounded-full text-[16px] font-semibold ${acked?"bg-panel":"bg-panel2"}`}>
           {KIND[m.kind]}{m.priority==="URGENT"?" عاجلة":""}</span>
-        <span className={`px-4 py-1.5 rounded-full text-[16px] font-semibold ${acked?"bg-white/15":"bg-panel2"}`}>
-          {m.branchName??CH[m.channel]}</span>
-        {m.assigneeName && <span className={`px-4 py-1.5 rounded-full text-[16px] font-semibold ${acked?"bg-white/15":"bg-panel2"}`}>
-          المسؤول: {m.assigneeName}</span>}
-        <span className={`px-4 py-1.5 rounded-full text-[16px] font-semibold ${acked?"bg-white/15":"bg-panel2"}`}>
-          من {m.createdByName}</span>
-        {m.ackedByName && <span className={`px-4 py-1.5 rounded-full text-[16px] font-semibold ${acked?"bg-white/15":"bg-panel2"}`}>
-          شافها {m.ackedByName}</span>}
+        <span className={`px-4 py-1.5 rounded-full text-[16px] font-semibold ${acked?"bg-panel":"bg-panel2"}`}>
+          <span data-no-i18n>{m.branchName??CH[m.channel]}</span></span>
+        {m.assigneeName && <span className={`px-4 py-1.5 rounded-full text-[16px] font-semibold ${acked?"bg-panel":"bg-panel2"}`}>
+          المسؤول: <span data-no-i18n>{m.assigneeName}</span></span>}
+        <span className={`px-4 py-1.5 rounded-full text-[16px] font-semibold ${acked?"bg-panel":"bg-panel2"}`}>
+          من <span data-no-i18n>{m.createdByName}</span></span>
+        {m.ackedByName && <span className={`px-4 py-1.5 rounded-full text-[16px] font-semibold ${acked?"bg-panel":"bg-panel2"}`}>
+          شافها <span data-no-i18n>{m.ackedByName}</span></span>}
       </div>
       <div className="flex gap-2.5 mt-5">
         {m.status==="OPEN" && <button disabled={busy} onClick={()=>run(()=>messageAckAction(m.id))}
           className="min-h-[50px] px-6 rounded-full bg-panel2 font-bold text-[17px] inline-flex items-center gap-2 hover:text-accent"><Check size={19}/> شفتها</button>}
         {acked && <span className="min-h-[50px] px-6 rounded-full bg-successsoft text-successdeep font-bold text-[17px] inline-flex items-center gap-2"><Check size={19}/> شفتها</span>}
         {m.status!=="DONE" && canDone(m) && <button disabled={busy} onClick={()=>run(()=>messageDoneAction(m.id))}
-          className={`min-h-[50px] px-7 rounded-full font-bold text-[17px] inline-flex items-center gap-2 ${acked
-            ? "bg-white/85 text-brand hover:bg-white"
-            : "bg-accent text-onaccent ds-press hover:bg-accentlight"}`}><CheckCheck size={19}/> خلصت</button>}
+          className="min-h-[50px] px-7 rounded-full font-bold text-[17px] inline-flex items-center gap-2 bg-accent text-onaccent ds-press hover:bg-accentlight"><CheckCheck size={19}/> خلصت</button>}
         {done && <span className="min-h-[50px] px-6 rounded-full bg-panel font-bold text-[17px] text-success inline-flex items-center gap-2"><CheckCheck size={19}/> اتقفلت</span>}
       </div>
     </article>);};
@@ -334,14 +457,14 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
   return (
     <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-visible scroll-thin grid grid-cols-1 lg:grid-cols-[280px_minmax(0,1fr)] 2xl:grid-cols-[330px_minmax(0,1fr)_420px] gap-6">
       {/* القنوات */}
-      <aside className="bg-panel rounded-[32px] px-7 py-8 flex flex-col min-h-0">
+      <aside className="bg-panel rounded-[32px] px-5 sm:px-7 py-8 flex flex-col min-h-0">
         <h2 className="text-[30px] font-bold shrink-0">القنوات</h2>
-        <div className="flex lg:flex-col gap-4 mt-6 overflow-x-auto lg:overflow-y-auto scroll-thin pe-1 pb-1 lg:pb-0">
+        <div className="grid grid-cols-2 lg:flex lg:flex-col gap-4 mt-6 lg:overflow-y-auto scroll-thin pe-1">
           {channels.map(([c,label,sub])=>{
             const active = channel===c; const n = openIn(c);
             return (
             <button key={c} onClick={()=>setChannel(c)} aria-pressed={active}
-              className={`text-start px-6 lg:px-7 py-5 lg:py-6 rounded-[22px] shrink-0 min-w-[210px] lg:min-w-0 ${active
+              className={`text-start px-5 lg:px-7 py-5 lg:py-6 rounded-[22px] shrink-0 min-w-0 ${active
                 ? "bg-brand text-white ds-press"
                 : "bg-panel2 hover:text-accent"}`}>
               <span className="block text-[24px] font-bold leading-snug">{label}</span>
@@ -349,14 +472,20 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
                 {n ? `${ar(n)} مفتوحة · ${sub}` : `مفيش مفتوح · ${sub}`}</span>
             </button>);})}
         </div>
+        <div className="facts on-panel mt-6 shrink-0">
+          <div className="fact"><span>مفتوحة</span><b>{ar(open.length)}</b></div>
+          <div className="fact"><span>عاجلة</span><b>{ar(open.filter(m=>m.priority==="URGENT").length)}</b></div>
+          <div className="fact"><span>شافها ومستنية تقفل</span><b>{ar(data.messages.filter(m=>m.status==="ACKED").length)}</b></div>
+          <div className="fact"><span>اتقفلت</span><b>{ar(data.messages.filter(m=>m.status==="DONE").length)}</b></div>
+        </div>
         {privileged && <button onClick={()=>onSwitch("simple")}
           className="mt-auto pt-6 self-start min-h-[52px] px-6 rounded-full bg-panel2 font-bold text-[18px] inline-flex items-center gap-2.5 hover:text-accent shrink-0">
           <Crown size={21}/> ارجع للبسيط</button>}
       </aside>
 
       {/* الفقاعات */}
-      <section className="bg-porcelain rounded-[32px] px-9 py-8 flex flex-col min-h-0">
-        <div className="flex items-baseline justify-between gap-4 shrink-0">
+      <section className="bg-porcelain rounded-[32px] px-5 sm:px-9 py-8 flex flex-col min-h-0">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 shrink-0">
           <h2 className="text-[32px] font-bold">{channelName}</h2>
           <span className="text-[17px] text-grey">آخر {ar(shown.length)} رسالة · {ar(openIn(channel))} مفتوحة</span>
         </div>
@@ -369,7 +498,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
       </section>
 
       {/* القواعد + رسالة جديدة */}
-      <aside className="bg-panel rounded-[32px] px-8 py-8 overflow-y-auto scroll-thin min-h-0">
+      <aside className="bg-panel rounded-[32px] px-5 sm:px-8 py-8 overflow-y-auto scroll-thin min-h-0">
         <h2 className="text-[30px] font-bold">القواعد</h2>
         <ol className="mt-6 flex flex-col">
           {["الإعلان العام للمالك والمدير بس",

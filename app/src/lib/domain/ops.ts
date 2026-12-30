@@ -110,6 +110,10 @@ export interface Forecast {
   category: DemandClass;
   /** مؤشر يوم أسبوع بكرة بعد الانكماش (١ = يوم عادي) */
   weekdayFactor: number;
+  /** أيام صفر متتالية في آخر السلسلة — منتج ميت بيبان هنا مش بيختفي */
+  trailingZeroDays: number;
+  /** لا بيع من أسبوعين+: التوقّع مضمحل ولازم يتعامل كراكد مش كطلب حي */
+  stale: boolean;
 }
 
 interface CoreForecast { qty: number; level: number; trendPerDay: number; factor: number; method: Forecast["method"]; category: DemandClass }
@@ -126,8 +130,19 @@ function weekdayIndices(series: number[], weekdays: number[]): number[] {
   });
 }
 
+/** أصفار قبل أول بيع (محل/صنف جديد) مش طلب صفري — بتتقص قبل أي حساب،
+ *  وإلا صنف اتولد من أسبوع يبان متقطع وتوقّعه ينهار. الأصفار اللي بعد
+ *  أول بيع حقيقية وبتفضل. */
+export function trimLeadingZeros(series: number[], weekdays: number[]): { xs: number[]; wd: number[] } {
+  const cleanXs = series.map(clean);
+  const first = cleanXs.findIndex((v) => v > 0);
+  if (first <= 0) return { xs: cleanXs, wd: weekdays.slice(0, cleanXs.length) };
+  return { xs: cleanXs.slice(first), wd: weekdays.slice(first, cleanXs.length) };
+}
+
 function coreForecast(series: number[], weekdays: number[], tomorrowWeekday: number): CoreForecast | null {
-  const xs = series.map(clean);
+  const { xs, wd } = trimLeadingZeros(series, weekdays);
+  weekdays = wd;
   const profile = classifyDemand(xs);
   if (!profile || mean(xs) <= 0) return null;
   const idx = weekdayIndices(xs, weekdays);
@@ -136,6 +151,9 @@ function coreForecast(series: number[], weekdays: number[], tomorrowWeekday: num
   if (profile.category === "intermittent" || profile.category === "lumpy") {
     // SBA: حجم بيع z وفترة بين بيع p، كل واحد EWMA ‏α=0.15، وتصحيح (1−α/2).
     // موسمية الأسبوع في بيانات متقطعة ضعيفة الدليل → انكماش إضافي للنص.
+    // SBA (Croston مصحح) + اضمحلال رقابي: لو آخر بيع من أطول من الفترة
+    // المعتادة بين البيع، التوقّع بيضمحل أسيًا — منتج مات ما يفضلش عايش
+    // على آخر حجم، والمتقطع المنتظم ما بيتعاقبش في أيام الصفر العادية.
     const alpha = 0.15;
     let z = 0, p = 1, since = 0, seen = false;
     for (const v of xs) {
@@ -147,8 +165,10 @@ function coreForecast(series: number[], weekdays: number[], tomorrowWeekday: num
       }
     }
     if (!seen || p <= 0) return null;
-    const base = (1 - alpha / 2) * (z / p);
-    const f = 1 + (factor - 1) / 2;
+    const overdue = Math.max(0, since - p);
+    const decay = Math.exp(-overdue / Math.max(1, p));
+    const base = (1 - alpha / 2) * (z / p) * decay;
+    const f = 1; // موسمية أسبوع على متقطع ضجيج — من غير عامل
     return { qty: Math.max(0, base * f), level: base, trendPerDay: 0, factor: f, method: "sba", category: profile.category };
   }
 
@@ -195,21 +215,27 @@ const quantile = (sorted: number[], q: number) => {
  *  يوم أسبوع بكرة (0=الأحد) وأيام أسبوع السلسلة بنفس الترتيب.
  *  بوابة صدق: أقل من ٧ أيام كاملة أو أقل من ٤ أيام بيع = لا توقّع. */
 export function forecastTomorrow(series: number[], weekdays: number[], tomorrowWeekday: number): Forecast | null {
-  const xs = series.map(clean);
+  const { xs, wd } = trimLeadingZeros(series, weekdays);
+  weekdays = wd;
   if (xs.length < 7 || xs.filter((v) => v > 0).length < 4) return null; // بوابة صدق
   const core = coreForecast(xs, weekdays, tomorrowWeekday);
   if (!core) return null;
+  let trailingZeroDays = 0;
+  for (let i = xs.length - 1; i >= 0 && xs[i] <= 0; i--) trailingZeroDays++;
   const dailyAvg = mean(xs);
   const last7 = mean(xs.slice(-7));
   const prev7 = mean(xs.slice(-14, -7));
   const residuals = rollingResiduals(xs, weekdays);
   let sigmaQty: number | null = null, loQty: number | null = null, hiQty: number | null = null;
   if (residuals.length >= 3) {
-    sigmaQty = Math.round(Math.sqrt(mean(residuals.map((e) => e * e))));
+    // أرضية عدم يقين: بواقي صفر (سلسلة ثابتة) مش يقين — σ ما تنزلش عن
+    // ٣٪ من التوقّع، والفترة ما تنكمشش لنقطة واحدة كاذبة.
+    const sigmaFloor = Math.max(1, core.qty * 0.03);
+    sigmaQty = Math.round(Math.max(Math.sqrt(mean(residuals.map((e) => e * e))), sigmaFloor));
     if (residuals.length >= 8) {
       const s = [...residuals].sort((a, b) => a - b);
-      loQty = Math.max(0, Math.round(Math.min(core.qty, core.qty + quantile(s, 0.1))));
-      hiQty = Math.round(Math.max(core.qty, core.qty + quantile(s, 0.9)));
+      loQty = Math.max(0, Math.round(Math.min(core.qty, core.qty + quantile(s, 0.1), core.qty - 1.2816 * sigmaFloor)));
+      hiQty = Math.round(Math.max(core.qty, core.qty + quantile(s, 0.9), core.qty + 1.2816 * sigmaFloor));
     } else {
       loQty = Math.max(0, Math.round(core.qty - 1.2816 * sigmaQty));
       hiQty = Math.round(core.qty + 1.2816 * sigmaQty);
@@ -224,6 +250,7 @@ export function forecastTomorrow(series: number[], weekdays: number[], tomorrowW
     loQty, hiQty, sigmaQty,
     method: core.method, category: core.category,
     weekdayFactor: Math.round(core.factor * 1000) / 1000,
+    trailingZeroDays, stale: trailingZeroDays >= 14,
   };
 }
 
@@ -232,7 +259,8 @@ export function forecastTomorrow(series: number[], weekdays: number[], tomorrowW
 export function forecastHorizon(
   series: number[], weekdays: number[], futureWeekdays: number[],
 ): { qty: number; loQty: number | null; hiQty: number | null; sigmaQty: number | null }[] | null {
-  const xs = series.map(clean);
+  const { xs, wd } = trimLeadingZeros(series, weekdays);
+  weekdays = wd;
   const first = futureWeekdays.length ? coreForecast(xs, weekdays, futureWeekdays[0]) : null;
   if (!first) return null;
   const idx = weekdayIndices(xs, weekdays);
@@ -243,7 +271,7 @@ export function forecastHorizon(
     const steps = h + 1;
     const trendSum = first.method === "sba" ? 0
       : clamp(first.trendPerDay * ((1 - phi ** steps) / (1 - phi)), -0.15 * first.level * steps, 0.15 * first.level * steps);
-    const factor = first.method === "sba" ? 1 + ((idx[wd] ?? 1) - 1) / 2 : (idx[wd] ?? 1);
+    const factor = first.method === "sba" ? 1 : (idx[wd] ?? 1);
     const qty = Math.max(0, (first.level + trendSum) * factor);
     const sigma = sigma1 === null ? null : sigma1 * Math.sqrt(steps);
     return {
@@ -269,7 +297,8 @@ export interface Backtest {
  *  اللي كانت قبله بس، ونقارن بالفعلي. أيام الصفر بتتحسب في WAPE/Bias
  *  (توقّع بيع في يوم صفر خطأ حقيقي) وبتخرج من MAPE بس. */
 export function backtestMape(series: number[], weekdays: number[]): Backtest | null {
-  const xs = series.map(clean);
+  const { xs, wd } = trimLeadingZeros(series, weekdays);
+  weekdays = wd;
   const pctErrs: number[] = [];
   let absSum = 0, actSum = 0, errSum = 0, sqSum = 0, scored = 0, covered = 0, coverable = 0;
   for (let i = Math.max(7, xs.length - 7); i < xs.length; i++) {
@@ -280,9 +309,11 @@ export function backtestMape(series: number[], weekdays: number[]): Backtest | n
     if (xs[i] > 0) pctErrs.push(Math.abs(err) / xs[i]);
     if (f.loQty !== null && f.hiQty !== null) { coverable++; if (xs[i] >= f.loQty && xs[i] <= f.hiQty) covered++; }
   }
-  if (pctErrs.length < 3 || actSum <= 0) return null;
+  // المتقطع: أيام البيع في آخر أسبوع ممكن تبقى ١–٢، وWAPE لسه صالحة —
+  // اشتراط ٣ أيام بيع كان بيخفي الخطأ بالظبط عند الأصناف المتقطعة.
+  if (scored < 3 || actSum <= 0) return null;
   return {
-    mapePct: mean(pctErrs) * 100,
+    mapePct: pctErrs.length >= 3 ? mean(pctErrs) * 100 : (absSum / actSum) * 100,
     days: scored,
     wapePct: (absSum / actSum) * 100,
     biasPct: (errSum / actSum) * 100,
@@ -357,6 +388,8 @@ export interface NewsvendorPlan {
   expectedShortageQtyMilli: number;
   /** احتمال خدمة فعلي عند الهدف */
   servicePct: number;
+  /** سعر/تكلفة صفر أو ناقصة: الاقتصاديات مش كاملة والهدف مش مبني عليها */
+  economicsIncomplete: boolean;
 }
 /** هدف مخزون/إنتاج لقابل للتلف: Q* = μ + z(CF)·σ حيث
  *  CF = Cu/(Cu+Co)، Cu هامش ضايع (+عقوبة نفاد)، Co تكلفة − قيمة متبقية.
@@ -364,9 +397,13 @@ export interface NewsvendorPlan {
 export function newsvendorPlan(input: NewsvendorInput): NewsvendorPlan | null {
   const mu = clean(input.forecastQtyMilli), sigma = clean(input.sigmaQtyMilli);
   let cf: number, basis: NewsvendorPlan["basis"];
-  if (input.pricePiasters !== undefined && input.unitCostPiasters !== undefined) {
-    const cu = Math.max(0, input.pricePiasters - input.unitCostPiasters) + clean(input.stockoutPenaltyPiasters ?? 0);
-    const co = Math.max(0, input.unitCostPiasters - clean(input.salvagePiasters ?? 0));
+  // تكلفة صفر مش «هالك ببلاش» — دي تكلفة مش متسجلة. CF=١ كان بيضخّم
+  // الهدف لآخره على اقتصاديات كاذبة؛ من غير سعر وتكلفة حقيقيين مفيش
+  // أساس اقتصادي، ومستوى الخدمة الصريح بس هو اللي يمشي ومعلَّم.
+  const econComplete = (input.pricePiasters ?? 0) > 0 && (input.unitCostPiasters ?? 0) > 0;
+  if (econComplete) {
+    const cu = Math.max(0, input.pricePiasters! - input.unitCostPiasters!) + clean(input.stockoutPenaltyPiasters ?? 0);
+    const co = Math.max(0, input.unitCostPiasters! - clean(input.salvagePiasters ?? 0));
     if (cu + co <= 0) return null;
     cf = cu / (cu + co); basis = "economics";
   } else if (input.serviceLevel !== undefined && input.serviceLevel > 0 && input.serviceLevel < 1) {
@@ -381,6 +418,7 @@ export function newsvendorPlan(input: NewsvendorInput): NewsvendorPlan | null {
     expectedLeftoverQtyMilli: Math.round(expectedLeftover(mu, sigma, target)),
     expectedShortageQtyMilli: Math.round(expectedShortage(mu, sigma, target)),
     servicePct: round1((sigma > 0 ? normCdf((target - mu) / sigma) : target >= mu ? 1 : 0) * 100),
+    economicsIncomplete: !econComplete,
   };
 }
 
@@ -432,6 +470,39 @@ export function expiryRisk(input: {
   };
 }
 
+/** انتهاء من التشغيلات نفسها (FEFO): كل تشغيلة بأفقها الحقيقي، مش
+ *  عمر صلاحية الصنف مطبق على كل المخزون. المنتهي فعلًا بيتحسب كامل،
+ *  والمتوقع = أكبر فائض متوقع عند أي أفق انتهاء (طلب الأفق ~N(μd,σ²d)
+ *  مقابل التراكمي اللي بينتهي لحد الأفق ده). */
+export function batchExpiryRisk(input: {
+  batches: { qtyMilli: number; daysToExpiry: number }[];
+  forecastDailyQtyMilli: number; sigmaDailyQtyMilli?: number;
+}): { expiredQtyMilli: number; expectedExpiredQtyMilli: number; atRiskQtyMilli: number; nearestDaysToExpiry: number | null } {
+  const mu = clean(input.forecastDailyQtyMilli);
+  const sigma = input.sigmaDailyQtyMilli !== undefined ? clean(input.sigmaDailyQtyMilli) : null;
+  const live = input.batches.filter((b) => b.qtyMilli > 0)
+    .sort((a, b) => a.daysToExpiry - b.daysToExpiry);
+  const expired = live.filter((b) => b.daysToExpiry <= 0)
+    .reduce((a, b) => a + b.qtyMilli, 0);
+  let cum = 0, expected = 0, atRisk = 0;
+  for (const b of live) {
+    if (b.daysToExpiry <= 0) continue;
+    cum += b.qtyMilli;
+    const d = b.daysToExpiry;
+    const leftover = sigma === null
+      ? Math.max(0, cum - mu * d)
+      : expectedLeftover(mu * d, sigma * Math.sqrt(d), cum);
+    expected = Math.max(expected, leftover);
+    atRisk = Math.max(atRisk, Math.max(0, cum - mu * d));
+  }
+  return {
+    expiredQtyMilli: Math.round(expired),
+    expectedExpiredQtyMilli: Math.round(expired + expected),
+    atRiskQtyMilli: Math.round(expired + atRisk),
+    nearestDaysToExpiry: live.length ? Math.min(...live.map((b) => b.daysToExpiry)) : null,
+  };
+}
+
 /* ================= خطة إنتاج: تشغيلات بسقف صلاحية وحد أدنى ================= */
 export interface ProductionPlanInput {
   forecastQtyMilli: number; stockQtyMilli: number; inTransitQtyMilli: number;
@@ -457,6 +528,8 @@ export interface ProductionPlan {
   raisedToMinBatch: boolean;
   /** الحد الأدنى نفسه بيعدي سقف الصلاحية — تعارض لازم يتشاف مش يتخفي */
   minBatchExceedsShelfCap: boolean;
+  /** سعر/تكلفة ناقصة: الهدف متوسط خام مش newsvendor اقتصادي */
+  economicsIncomplete: boolean;
 }
 export function productionPlan(input: ProductionPlanInput): ProductionPlan | null {
   const mu = clean(input.forecastQtyMilli);
@@ -467,6 +540,7 @@ export function productionPlan(input: ProductionPlanInput): ProductionPlan | nul
   const netYield = yieldQty * (1 - wasteRate);
 
   let target = mu;
+  let economicsIncomplete = !((input.pricePiasters ?? 0) > 0 && (input.unitCostPiasters ?? 0) > 0);
   if (input.sigmaQtyMilli !== undefined) {
     const nv = newsvendorPlan({
       forecastQtyMilli: mu, sigmaQtyMilli: input.sigmaQtyMilli,
@@ -474,7 +548,7 @@ export function productionPlan(input: ProductionPlanInput): ProductionPlan | nul
       salvagePiasters: input.salvagePiasters, stockoutPenaltyPiasters: input.stockoutPenaltyPiasters,
       serviceLevel: input.serviceLevel,
     });
-    if (nv) target = nv.targetQtyMilli;
+    if (nv) { target = nv.targetQtyMilli; economicsIncomplete = nv.economicsIncomplete; }
   }
   const need = Math.max(0, target - stock - transit);
   let batches = need === 0 ? 0 : Math.ceil(need / netYield);
@@ -507,6 +581,7 @@ export function productionPlan(input: ProductionPlanInput): ProductionPlan | nul
     cappedByShelfLife: capped,
     raisedToMinBatch: raised,
     minBatchExceedsShelfCap: conflict,
+    economicsIncomplete,
   };
 }
 
@@ -517,6 +592,7 @@ export function suggestedBatches(input: ProductionPlanInput): ProductionPlan {
     batches: 0, targetQtyMilli: Math.round(clean(input.forecastQtyMilli)), producedNetQtyMilli: 0,
     expectedLeftoverQtyMilli: null, expectedShortageQtyMilli: null,
     cappedByShelfLife: false, raisedToMinBatch: false, minBatchExceedsShelfCap: false,
+    economicsIncomplete: true,
   };
 }
 
@@ -640,10 +716,23 @@ export function reorderPlan(input: ReorderInput): ReorderPlan | null {
   if (input.dailyUseSeriesQtyMilli && input.dailyUseSeriesQtyMilli.length >= 7) {
     const xs = input.dailyUseSeriesQtyMilli.map(clean);
     if (mean(xs) <= 0) return null;
-    // مستوى EWMA للاستهلاك + σ بواقي حوله (استهلاك بيتحرك مع الإنتاج)
-    let level = xs[0];
+    // خامة ماتت: لا استهلاك آخر ١٤ يوم = لا إعادة طلب مهما كان تاريخها،
+    // حتى لو المخزون صفر — طلبها بيحوّل راكد جديد.
+    if (xs.slice(-14).every((v) => v <= 0)) return null;
+    // متانة: يوم تشغيلة شاذ (١٠٠ ضعف) ما يحرّكش μ ولا σ — winsorize عند
+    // وسيط + ٥×MAD (أو ٣× وسيط لو MAD صفر)، وبعدين EWMA على المقصوص.
+    const sorted = [...xs].sort((a, b) => a - b);
+    const median = sorted[Math.floor(sorted.length / 2)];
+    const mad = [...xs].map((v) => Math.abs(v - median)).sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+    const cap = mad > 0 ? median + 5 * 1.4826 * mad : median > 0 ? median * 3 : mean(xs);
+    const wins = xs.map((v) => Math.min(v, cap));
+    let level = wins[0];
     const resid: number[] = [];
-    for (let i = 1; i < xs.length; i++) { resid.push(xs[i] - level); level = 0.25 * xs[i] + 0.75 * level; }
+    for (let i = 1; i < wins.length; i++) {
+      const innov = clamp(wins[i] - level, -Math.max(level, cap * 0.5), Math.max(level, cap * 0.5));
+      resid.push(innov);
+      level = Math.max(0, level + 0.25 * innov);
+    }
     dailyUse = level;
     dailySigma = Math.sqrt(mean(resid.map((e) => e * e)));
   } else {

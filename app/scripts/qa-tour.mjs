@@ -1,12 +1,12 @@
 import { chromium } from "playwright";
 import fs from "node:fs";
-const out="/home/hatch/workspace/almaleka/qa/tour"; fs.mkdirSync(out,{recursive:true});
+const out="qa-out/tour"; fs.mkdirSync(out,{recursive:true});
 const b=await chromium.launch();
 const roles=[
  ["owner","owner","123456"],["admin","admin","222222"],["factory","factory","3333"],["cashier","matafi1","4444"],
 ];
 async function login(p,code,pin){
- await p.goto("http://localhost:3123/login",{waitUntil:"networkidle"});
+ await p.goto((process.env.BASE ?? "http://localhost:3123") + "/login",{waitUntil:"networkidle"});
  await p.evaluate(()=>localStorage.setItem("almaleka-locale","ar"));
  await p.reload({waitUntil:"networkidle"});
  await p.locator("input").first().fill(code);

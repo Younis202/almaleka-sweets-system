@@ -6,7 +6,7 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { canonicalSale, queueHashOf } from "./offline";
 
 /** طبقات: dead-letter أوفلاين + أقسام snapshot بصفحات + bootstrap. */
-const DB_PATH = "/tmp/almaleka-layers-test.db";
+const DB_PATH = `${process.env.TMPDIR ?? process.env.TEMP ?? "/tmp"}/almaleka-layers-test-${process.pid}.db`;
 process.env.DATABASE_URL = `file:${DB_PATH}`;
 let db: PrismaClient;
 let svc: typeof import("./services");
@@ -28,7 +28,7 @@ const signedSale = (idempotencyKey: string, prevHash: string, qtyMilli: number, 
 
 beforeAll(async () => {
   rmSync(DB_PATH, { force: true });
-  execSync("npx prisma db push", { cwd: process.cwd(),
+  execSync(`"${process.execPath}" node_modules/prisma/build/index.js db push`, { cwd: process.cwd(),
     env: { ...process.env, DATABASE_URL: `file:${DB_PATH}`, CHECKPOINT_DISABLE: "1" }, stdio: "pipe" });
   const { makeClient } = await import("./db");
   db = makeClient(`file:${DB_PATH}`);
@@ -106,11 +106,11 @@ describe("أقسام snapshot بصفحات ونطاق دور", () => {
 
 describe("bootstrap أول مالك", () => {
   it("بيعمل مالك وفروع مرة واحدة وبيرفض التانية والرقم الضعيف", () => {
-    const path = "/tmp/almaleka-bootstrap-test.db";
+    const path = `${process.env.TMPDIR ?? process.env.TEMP ?? "/tmp"}/almaleka-bootstrap-test-${process.pid}.db`;
     rmSync(path, { force: true });
     const env = { ...process.env, DATABASE_URL: `file:${path}`, CHECKPOINT_DISABLE: "1" };
-    execSync("npx prisma db push", { cwd: process.cwd(), env, stdio: "pipe" });
-    const run = (pin: string) => execSync("npx tsx scripts/bootstrap-owner.ts", {
+    execSync(`"${process.execPath}" node_modules/prisma/build/index.js db push`, { cwd: process.cwd(), env, stdio: "pipe" });
+    const run = (pin: string) => execSync(`"${process.execPath}" node_modules/tsx/dist/cli.mjs scripts/bootstrap-owner.ts`, {
       cwd: process.cwd(), stdio: "pipe",
       env: { ...env, BOOTSTRAP_OWNER_NAME: "المالك", BOOTSTRAP_OWNER_CODE: "owner",
         BOOTSTRAP_OWNER_PIN: pin, BOOTSTRAP_BRANCHES: "ميدان المطافي,سيراميك الجارحي" } });

@@ -257,16 +257,69 @@ const CORE: Record<string, string> = {
   "حوّل لفرع": "Transfer to a branch",
   "راجع الخامات": "Check ingredients",
   "خامة قربت تخلص من المخزن — اطلب من بدري": "Ingredient running low in stock — order early",
+  "صافي آخر ٢٥ يوم": "Net for the last 25 days",
+  "ناقص تكلفة بضاعة": "minus cost of goods",
+  "ومصروفات": "and expenses",
+  "هامش آخر ٢٥ يوم": "Margin, last 25 days",
+  "مبيعات آخر ٢٥ يوم": "Sales, last 25 days",
+  "مصروفات آخر ٢٥ يوم": "Expenses, last 25 days",
+  "أحسن فرع آخر ٢٥ يوم": "Best branch, last 25 days",
+  "أضعف فرع آخر ٢٥ يوم": "Weakest branch, last 25 days",
+  "أحسن فرع النهاردة": "Best branch today",
+  "أضعف فرع النهاردة": "Weakest branch today",
+  "خطأ التوقّع WAPE": "Forecast error (WAPE)",
+  "منتهي واعزله": "Expired — isolate it",
+  "صلاحيته انتهت": "has expired",
+  "اعزله": "isolate it",
+  "مفيش حاجة منتهية ولا صلاحيتها بتخلص النهاردة": "Nothing is expired or expiring today",
+  "أحدثهم": "Latest",
+  "وأقدمهم": "and oldest",
+  "القائمة مسقوفة": "list is capped",
+  "رصيد دائن": "credit balance",
+  "ليينا عند": "in our favour with",
+  "حساب": "Account",
+  "خالص، مفيش مستحق": "is settled, nothing due",
+  "تحت الحد الأدنى": "Below the minimum",
+  "صنف في الخطة": "more items in the plan",
+  "مفيش تشغيلات مقترحة لبكرة — المخزون الحالي يكفي التوقّع": "No batches suggested for tomorrow — current stock covers the forecast",
+  "البيانات كافية بس مفيش صنف ليه توقّع أو احتياج دلوقتي": "Data is enough, but no item has a forecast or a need right now",
+  "نقطة الطلب": "reorder point",
+  "متوقع ينتهي": "expected to expire",
+  "تمام، ما نفذتش حاجة": "OK, I did not do anything",
+  "ده شغل داخلي والزبون واقف. اقفل وضع زبون واقف الأول": "That is internal work while a customer is present. Turn customer mode off first",
+  "اكتب أو قول الناتج الفعلي اللي طلع فعلًا": "Enter or say the actual output",
+  "هالك أنهي فرع؟ اختار": "Waste at which branch? Pick",
+  "قصدك أنهي فرع؟": "Which branch do you mean?",
+  "تورتة": "cake", "بسبوسة": "basbousa", "هريسة": "harissa", "جلاش": "gullash",
+  "مشكل": "mixed", "لحمة": "meat", "قشطة": "cream", "مكسرات": "nuts",
+  "نابلسية": "Nablus-style", "اسكندراني": "Alexandrian", "عيد ميلاد": "birthday",
+  "ممنوع": "not allowed", "باتش": "batch", "بيت": "home",
 };
 const DICT: Record<string, string> = { ...dict0, ...dict1, ...dict2, ...dict3, ...CORE };
-const KEYS = Object.keys(DICT).sort((a, b) => b.length - a.length);
+/* مفاتيح قصيرة مفسدة بتتسقط: «في» لوحدها مش There are، و«بات/تح/مم»
+ * شظايا أكواد كانت بتبوّظ كلمات حقيقية (باتش/ممنوع). الباقي بيتمطابق
+ * بحدود كلمة عربية بس — «جلاش» ما تبقاش EGP+لاش، و«للبيع» ما تبقاش
+ * per+بيع. أسماء الناس/الزباين/النص الحر بتتغلّف data-no-i18n في
+ * مكانها (العنوان والنص والاسم) عشان ما تترجمش أصلًا. */
+const DROP_KEYS = new Set(["في", "لـ", "لل", "تح", "بات", "مم", "بـ", "أو", "رد", "حط"]);
+const KEYS = Object.keys(DICT)
+  .filter((k) => k.trim().length > 2 || k === "ج" || k === "جم")
+  .filter((k) => !DROP_KEYS.has(k.trim()))
+  .sort((a, b) => b.length - a.length);
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const PHRASE_RE = new RegExp(KEYS.map(esc).join("|"), "g");
+const AR_LETTER = "[\u0621-\u064A\u066E-\u06D3]";
+const PHRASE_RE = new RegExp(
+  `(?<!${AR_LETTER})(${KEYS.map(esc).join("|")})(?:ها|هم|ه|نا|ك)?(?!${AR_LETTER})`, "g");
+const PREFIX_RE = new RegExp(
+  `(?<!${AR_LETTER})(?:ال|وال|بال|فال)(${KEYS.map(esc).join("|")})(?:ها|هم|ه|نا|ك)?(?!${AR_LETTER})`, "g");
 const AR_DIGITS = "٠١٢٣٤٥٦٧٨٩";
 
 export function translateText(s: string): string {
   if (!/[\u0600-\u06FF]/.test(s)) return s;
-  let out = s.replace(PHRASE_RE, (m) => DICT[m] ?? m);
+  let out = s.replace(PHRASE_RE, (_m, key: string) => DICT[key] ?? key)
+    .replace(PREFIX_RE, (_m, key: string) => DICT[key] ?? key);
+  out = out.replace(/ في /g, " in ").replace(/ من /g, " from ")
+    .replace(/ إلى /g, " to ").replace(/ على /g, " on ");
   out = out
     .replace(/[٠-٩]/g, (d) => String(AR_DIGITS.indexOf(d)))
     .replace(/٫/g, ".").replace(/٬/g, ",").replace(/٪/g, "%")
@@ -328,13 +381,20 @@ function applyLocale(locale: Locale) {
   });
 }
 
-export function I18nProvider({ children }: { children: React.ReactNode }) {
-  const [locale, setLocaleState] = useState<Locale>("ar");
+export function I18nProvider({ children, initialLocale = "ar" }:
+  { children: React.ReactNode; initialLocale?: Locale }) {
+  // أول رسم عند العميل بنفس لغة السيرفر (الكوكي) — الأرقام والاتجاه
+  // ما يختلفوش بين HTML السيرفر وأول رسم، فمفيش hydration mismatch.
+  const [locale, setLocaleState] = useState<Locale>(() => {
+    setFormatLocale(initialLocale);
+    return initialLocale;
+  });
   const [switching, setSwitching] = useState<Locale | null>(null);
-  const localeRef = useRef<Locale>("ar");
+  const localeRef = useRef<Locale>(initialLocale);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const commit = useCallback((l: Locale) => {
+  const hydratedRef = useRef(false);
+  const commit = useCallback((l: Locale, afterHydration = false) => {
     localeRef.current = l;
     setFormatLocale(l);
     document.documentElement.lang = l;
@@ -345,19 +405,36 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
       document.cookie = `almaleka-locale=${l};path=/;max-age=31536000;samesite=lax`;
     } catch {}
     setLocaleState(l);
-    requestAnimationFrame(() => applyLocale(l));
+    // ترجمة DOM قبل ما React يخلّص hydration بتكسر مطابقة النص مع
+    // السيرفر — أول مرة نستنى load، وبعدها الترجمة فورية.
+    const translate = () => requestAnimationFrame(() => {
+      document.title = l === "en" ? "Almaleka — Sweets System" : "الملكة — نظام الحلويات";
+      applyLocale(l);
+    });
+    if (afterHydration) {
+      // load لوحده مش كفاية: hydration أجزاء متدفقة ممكن يكمّل بعده
+      const settle = () => setTimeout(translate, 700);
+      if (document.readyState === "complete") settle();
+      else window.addEventListener("load", settle, { once: true });
+    } else translate();
   }, []);
 
   useEffect(() => {
     let saved: string | null = null;
     try { saved = localStorage.getItem("almaleka-locale"); } catch {}
-    if (saved === "en") commit("en");
+    // commit بيكتب الكوكي كمان، فالريلود اللي بعده ييجي من السيرفر صح
+    if (saved === "en" || initialLocale === "en") commit("en", true);
+    else if (saved === "ar" && initialLocale !== "ar") commit("ar", true);
+    const markHydrated = () => setTimeout(() => { hydratedRef.current = true; }, 700);
+    if (document.readyState === "complete") markHydrated();
+    else window.addEventListener("load", markHydrated, { once: true });
     const obs = new MutationObserver(() => {
-      if (localeRef.current === "en") requestAnimationFrame(() => applyLocale("en"));
+      if (hydratedRef.current && localeRef.current === "en")
+        requestAnimationFrame(() => applyLocale("en"));
     });
     obs.observe(document.body, { childList: true, subtree: true, characterData: true });
-    return () => obs.disconnect();
-  }, [commit]);
+    return () => { obs.disconnect(); window.removeEventListener("load", markHydrated); };
+  }, [commit, initialLocale]);
 
   const setLocale = useCallback((l: Locale) => {
     if (l === localeRef.current) return;

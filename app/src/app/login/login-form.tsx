@@ -2,18 +2,23 @@
 /** ١٧ الدخول: نصف مارون بجملة كبيرة، ونصف أبيض كود + رقم + كيباد ضخم. */
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Crown } from "lucide-react";
+import { Crown, Sun, Moon } from "lucide-react";
 import { loginAction } from "@/app/actions";
 import { ar } from "@/lib/format";
 import { LanguageToggle, useI18n } from "@/lib/i18n";
 
-export default function LoginForm({ demo, needsBootstrap }: { demo: boolean; needsBootstrap?: boolean }) {
+export default function LoginForm({ demoRoles = [], needsBootstrap }:
+  { demoRoles?: { label: string; code: string; pin: string }[]; needsBootstrap?: boolean }) {
+  const demo = demoRoles.length > 0;
   useI18n();
   const router = useRouter();
   const [code, setCode] = useState("");
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
+  const [theme, setTheme] = useState<"light" | "dark">("light");
+  useEffect(() => { const t = localStorage.getItem("almaleka-theme"); if (t === "dark" || t === "light") setTheme(t); }, []);
+  const toggleTheme = () => setTheme((v) => { const n = v === "light" ? "dark" : "light"; localStorage.setItem("almaleka-theme", n); return n; });
   useEffect(() => { setCode(localStorage.getItem("almaleka-login-code") ?? ""); }, []);
   const submit = () => {
     if (!code.trim() || pin.length < 4 || pending) return;
@@ -35,35 +40,37 @@ export default function LoginForm({ demo, needsBootstrap }: { demo: boolean; nee
     return () => window.removeEventListener("keydown", onKey);
   });
   const keyCls = "h-[clamp(54px,7.5vh,72px)] bg-panel rounded-[18px] text-[30px] font-bold ds-elev-card hover:bg-pinksoft disabled:opacity-40";
-  const demoRoles = [
-    { label: "المالك", code: "owner", pin: "123456" },
-    { label: "المدير", code: "admin", pin: "222222" },
-    { label: "المصنع", code: "factory", pin: "3333" },
-    { label: "الكاشير", code: "matafi1", pin: "4444" },
-  ];
   return (
-    <div className="relative h-screen overflow-hidden grid grid-cols-1 lg:grid-cols-2 bg-porcelain overflow-y-auto lg:overflow-hidden text-ink">
-      <LanguageToggle className="absolute bottom-6 start-6 z-20" />
+    <div data-theme={theme} className="relative min-h-[100dvh] lg:h-screen grid grid-cols-1 lg:grid-cols-2 bg-porcelain lg:overflow-hidden text-ink">
       {/* النصف المارون */}
-      <section className="bg-brand text-white px-6 sm:px-10 2xl:px-16 py-8 2xl:py-12 flex flex-col">
+      <section className="bg-brand text-white px-6 sm:px-10 2xl:px-16 py-5 lg:py-8 2xl:py-12 flex flex-col">
         <div className="flex items-center justify-between">
           <span className="inline-flex items-center gap-3 text-[21px] font-semibold"><Crown size={28}/> الملكة</span>
           {demo && <span className="text-[19px] text-white/85">بيانات تجريبية للعرض</span>}
         </div>
-        <div className="my-auto">
-          <Crown size={72} strokeWidth={1.4} />
-          <p className="mt-6 text-[clamp(38px,3.6vw,64px)] font-bold leading-[1.2]">حلواني الملكة</p>
+        <div className="my-auto py-3 lg:py-0">
+          <span className="hidden lg:block"><Crown size={72} strokeWidth={1.4} /></span>
+          <p className="lg:mt-6 text-[clamp(30px,8vw,64px)] lg:text-[clamp(38px,3.6vw,64px)] font-bold leading-[1.2]">حلواني الملكة</p>
         </div>
       </section>
 
       {/* النصف الأبيض: كود + رقم + كيباد */}
-      <section className="px-6 sm:px-10 2xl:px-16 py-8 2xl:py-12 flex flex-col overflow-y-auto scroll-thin">
-        <h1 className="text-[clamp(30px,2.4vw,40px)] font-bold leading-tight">تسجيل الدخول</h1>
-        {demo && <div className="mt-7 grid grid-cols-4 gap-3" role="group" aria-label="دخول تجريبي">
+      <section className="px-6 sm:px-10 2xl:px-16 py-6 lg:py-8 2xl:py-12 flex flex-col overflow-y-auto scroll-thin">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <h1 className="text-[clamp(30px,2.4vw,40px)] font-bold leading-tight">تسجيل الدخول</h1>
+          <span className="flex items-center gap-2.5 shrink-0">
+            <LanguageToggle />
+            <button type="button" onClick={toggleTheme} aria-label="تبديل الثيم" title={theme === "dark" ? "الوضع الفاتح" : "الوضع الغامق"}
+              className="h-[54px] w-[54px] rounded-full grid place-items-center bg-panel text-grey ds-elev-card hover:text-ink">
+              {theme === "dark" ? <Sun size={24} /> : <Moon size={24} />}
+            </button>
+          </span>
+        </div>
+        {demo && <div className="mt-7 grid grid-cols-2 min-[520px]:grid-cols-4 gap-3" role="group" aria-label="دخول تجريبي">
           {demoRoles.map((r) => (
             <button key={r.code} onClick={() => { setCode(r.code); setPin(r.pin); setError(""); }}
               aria-pressed={code === r.code}
-              className={`min-h-[52px] px-2 rounded-full text-[18px] whitespace-nowrap font-bold ds-elev-card ${code === r.code ? "bg-accent text-onaccent" : "bg-panel text-ink hover:bg-pinksoft"}`}>{r.label}</button>
+              className={`min-h-[52px] px-2 rounded-full text-[17px] sm:text-[18px] leading-tight font-bold ds-elev-card ${code === r.code ? "bg-accent text-onaccent" : "bg-panel text-ink hover:bg-pinksoft"}`}>{r.label}</button>
           ))}
         </div>}
         <label className="block mt-7">
@@ -77,21 +84,21 @@ export default function LoginForm({ demo, needsBootstrap }: { demo: boolean; nee
           <span className="block text-[19px] font-semibold text-grey">الرقم السري</span>
           <div className="flex gap-3.5 h-14 items-center mt-2" aria-label="الرقم المدخل">
             {Array.from({ length: Math.max(4, pin.length) }).map((_, i) => (
-              <i key={i} className={`w-[18px] h-[18px] rounded-full ${pin.length > i ? "bg-ink" : "bg-panel2"}`} />
+              <i key={i} className={`w-[18px] h-[18px] rounded-full ${pin.length > i ? "bg-accent" : "bg-faint/40"}`} />
             ))}
           </div>
-          {error ? <p role="alert" className="text-[18px] font-semibold text-danger h-7">{error}</p>
-            : <p className="h-7 text-[18px] text-grey">{pending ? "بيتحقق…" : ""}</p>}
+          {error ? <p role="alert" className="text-[18px] font-semibold text-danger min-h-7 leading-relaxed">{error}</p>
+            : <p className="min-h-7 text-[18px] text-grey">{pending ? "بيتحقق…" : ""}</p>}
         </div>
         <div className="grid grid-cols-3 gap-4 mt-4">
           {["1","2","3","4","5","6","7","8","9"].map((d) => (
             <button key={d} onClick={() => press(d)} disabled={pending} className={keyCls}>{ar(d)}</button>
           ))}
           <button onClick={() => setPin((p) => p.slice(0, -1))} disabled={pending}
-            className="h-[clamp(54px,7.5vh,72px)] bg-panel rounded-[18px] text-[26px] font-bold ds-elev-card hover:bg-pinksoft disabled:opacity-40">مسح</button>
+            className="h-[clamp(54px,7.5vh,72px)] bg-panel rounded-[18px] text-[clamp(20px,5vw,26px)] font-bold ds-elev-card hover:bg-pinksoft disabled:opacity-40">مسح</button>
           <button onClick={() => press("0")} disabled={pending} className={keyCls}>{ar(0)}</button>
           <button onClick={submit} disabled={pending || !code.trim() || pin.length < 4}
-            className="h-[clamp(54px,7.5vh,72px)] bg-accent text-onaccent rounded-[18px] ds-press text-[28px] font-bold hover:bg-accentlight disabled:opacity-40">دخول</button>
+            className="h-[clamp(54px,7.5vh,72px)] bg-accent text-onaccent rounded-[18px] ds-press text-[clamp(21px,5.5vw,28px)] font-bold hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-40">دخول</button>
         </div>
         {needsBootstrap && <p role="status" className="mt-8 rounded-[18px] bg-panel2 px-6 py-5 text-[18px] leading-relaxed">
           لسه مفيش مستخدمين — أول مالك بيتعمل مرة واحدة من الخادم بأمر الإعداد، وبعدها الدخول من هنا.</p>}

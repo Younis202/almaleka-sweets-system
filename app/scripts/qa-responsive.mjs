@@ -1,9 +1,9 @@
 import { chromium } from "playwright";
 import fs from "node:fs";
-const out="/home/hatch/workspace/almaleka/qa/responsive"; fs.mkdirSync(out,{recursive:true});
+const out="qa-out/responsive"; fs.mkdirSync(out,{recursive:true});
 const b=await chromium.launch();
 async function login(p,lang){
- await p.goto("http://localhost:3123/login",{waitUntil:"networkidle"});
+ await p.goto((process.env.BASE ?? "http://localhost:3123") + "/login",{waitUntil:"networkidle"});
  await p.evaluate(l=>localStorage.setItem("almaleka-locale",l),lang);
  await p.reload({waitUntil:"networkidle"});
  await p.locator("input").first().fill("owner");

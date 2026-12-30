@@ -1,7 +1,7 @@
 import { chromium } from "playwright";
 import fs from "node:fs";
-const out="/home/hatch/workspace/almaleka/qa/manager"; fs.mkdirSync(out,{recursive:true});
-const base="http://localhost:3123"; const b=await chromium.launch();
+const out="qa-out/manager"; fs.mkdirSync(out,{recursive:true});
+const base=(process.env.BASE ?? "http://localhost:3123") + ""; const b=await chromium.launch();
 const report={errors:[],screens:[],actions:[]};
 const arD={"0":"٠","1":"١","2":"٢","3":"٣","4":"٤","5":"٥","6":"٦","7":"٧","8":"٨","9":"٩"};
 async function login(p,locale="ar"){await p.goto(`${base}/login`,{waitUntil:"networkidle"});await p.evaluate(l=>localStorage.setItem("almaleka-locale",l),locale);await p.reload({waitUntil:"networkidle"});await p.locator("input").first().fill("admin");for(const d of "222222")await p.getByRole("button",{name:locale==="ar"?arD[d]:d,exact:true}).click();await p.waitForTimeout(250);await p.locator("button").filter({hasText:/دخول|Sign in|Log in|Login/}).first().click();await p.waitForTimeout(3000);}

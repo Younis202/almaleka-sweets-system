@@ -180,10 +180,24 @@ export interface QueuedSale {
   idempotencyKey: string; branchId: string; paymentMethod: string;
   paidPiasters: number; clientCreatedAt: string;
   discountBps?: number; discountApproved?: boolean; discountManagerId?: string;
-  customerId?: string;
+  customerId?: string; heldInvoiceId?: string;
   payments?: { method: string; amountPiasters: number }[];
   lines: { productId: string; qtyMilli: number; unitPricePiasters?: number }[];
   deviceKeyId?: string; prevHash?: string; queueHash?: string; signature?: string; queuedBy?: string;
+}
+/** النص القانوني v2 لتوقيع فاتورة الأوفلاين — مصدر واحد للجهاز والخادم.
+ *  بيغطي كل حقل مؤثر (عميل، معلقة، خصم وموافقه، جهاز، مين عملها)
+ *  عشان تعديل أي حقل في الطابور يكسر التوقيع والبصمة. */
+export function canonicalSaleText(s: QueuedSale): string {
+  const lines = [...s.lines]
+    .sort((a, b) => a.productId.localeCompare(b.productId) || a.qtyMilli - b.qtyMilli)
+    .map((l) => `${l.productId}:${l.qtyMilli}:${l.unitPricePiasters ?? ""}`).join(",");
+  const payments = [...(s.payments ?? [])].sort((a, b) => a.method.localeCompare(b.method))
+    .map((x) => `${x.method}:${x.amountPiasters}`).join(",");
+  return ["v2", s.idempotencyKey, s.branchId, s.paymentMethod, s.paidPiasters,
+    s.clientCreatedAt, lines, s.prevHash ?? "GENESIS", s.discountBps ?? 0, payments,
+    s.customerId ?? "", s.discountApproved ? "1" : "0", s.discountManagerId ?? "",
+    s.deviceKeyId ?? "", s.queuedBy ?? "", s.heldInvoiceId ?? ""].join("|");
 }
 /** دمج الطابور: نفس المفتاح ما يتكررش، والأقدم يتبعت الأول. */
 export function enqueueSale(queue: QueuedSale[], sale: QueuedSale): QueuedSale[] {
@@ -239,4 +253,77 @@ export const CASHIER_CAPS = {
 } as const;
 export function cashierNeedsManager(role: string, amountPiasters: number, capPiasters: number): boolean {
   return role === "CASHIER" && amountPiasters > capPiasters;
+}
+
+/* ---------------- حدود وتحقق موحّدة ---------------- */
+export const MAX_MONEY_PIASTERS = 1_000_000_000; // ١٠ مليون جنيه للعملية الواحدة
+export const MAX_QTY_MILLI = 10_000_000; // ١٠ آلاف وحدة
+export const MAX_POINTS = 10_000_000;
+export function assertMoney(n: number, msg = "المبلغ مش سليم", allowZero = false): void {
+  if (!Number.isInteger(n) || n < (allowZero ? 0 : 1) || n > MAX_MONEY_PIASTERS) throw new Error(msg);
+}
+export function assertQty(n: number, msg = "الكمية مش سليمة"): void {
+  if (!Number.isInteger(n) || n <= 0 || n > MAX_QTY_MILLI) throw new Error(msg);
+}
+export function assertText(v: unknown, max: number, msg: string, min = 1): string {
+  if (typeof v !== "string") throw new Error(msg);
+  const t = v.trim();
+  if (t.length < min || t.length > max) throw new Error(msg);
+  return t;
+}
+/** قطعة/علبة/بيضة ما بتتجزأش: الكمية لازم وحدات كاملة ×١٠٠٠. */
+export function assertWholeUnits(sellByOrUnit: string, qtyMilli: number, what = "الصنف"): void {
+  if (["PIECE", "BOX"].includes(sellByOrUnit) && qtyMilli % 1000 !== 0)
+    throw new Error(`${what} بيتباع بالقطعة/العلبة — الكمية لازم وحدات كاملة`);
+}
+/** تطبيع اسم عربي لكشف التكرار: همزات وتاء مربوطة وتشكيل ومسافات. */
+export function normalizeName(name: string): string {
+  return name.normalize("NFKC").trim().toLowerCase()
+    .replace(/[ً-ٰٟـ]/g, "")
+    .replace(/[إأآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/ؤ/g, "و").replace(/ئ/g, "ي")
+    .replace(/\s+/g, " ");
+}
+/** تاريخ حقيقي مش ٣١ فبراير: YYYY-MM-DD صالح تقويميًا. */
+export function isRealDateKey(s: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
+export function isRealPeriodKey(s: string): boolean {
+  const m = /^(\d{4})-(\d{2})$/.exec(s);
+  return !!m && Number(m[1]) >= 2020 && Number(m[1]) <= 2100 && Number(m[2]) >= 1 && Number(m[2]) <= 12;
+}
+
+/* ---------------- حدود كل دور (مش الكاشير بس) ---------------- */
+export interface RoleCaps { expensePiasters: number; wasteCostPiasters: number;
+  returnTotalPiasters: number; adjustValuePiasters: number; purchaseTotalPiasters: number }
+export const ROLE_CAPS: Record<string, RoleCaps> = {
+  CASHIER: { expensePiasters: 20000, wasteCostPiasters: 20000, returnTotalPiasters: 50000,
+    adjustValuePiasters: 0, purchaseTotalPiasters: 0 },
+  FACTORY: { expensePiasters: 20000, wasteCostPiasters: 50000, returnTotalPiasters: 0,
+    adjustValuePiasters: 50000, purchaseTotalPiasters: 500000 },
+  ADMIN: { expensePiasters: 200000, wasteCostPiasters: 200000, returnTotalPiasters: 500000,
+    adjustValuePiasters: 200000, purchaseTotalPiasters: 2000000 },
+  OWNER: { expensePiasters: Infinity, wasteCostPiasters: Infinity, returnTotalPiasters: Infinity,
+    adjustValuePiasters: Infinity, purchaseTotalPiasters: Infinity },
+};
+export function roleCap(role: string, kind: keyof RoleCaps): number {
+  return ROLE_CAPS[role]?.[kind] ?? 0;
+}
+
+/* ---------------- مرتجع تراكمي: التقريب ما يسرقش قرش ---------------- */
+/** إجمالي اللي يرجع لحد كمية تراكمية — المرتجع الجزئي التاني بياخد
+ *  الفرق بين التراكميين، فمجموع الأجزاء = الكل بالظبط. */
+export function cumulativeReturnAmount(lineTotalPiasters: number, cumulativeQtyMilli: number,
+  soldQtyMilli: number, subtotalPiasters: number, discountPiasters: number): number {
+  if (cumulativeQtyMilli >= soldQtyMilli)
+    return returnAmount(lineTotalPiasters, soldQtyMilli, soldQtyMilli, subtotalPiasters, discountPiasters);
+  return returnAmount(lineTotalPiasters, cumulativeQtyMilli, soldQtyMilli, subtotalPiasters, discountPiasters);
+}
+export function cumulativeReturnCost(lineCostPiasters: number, cumulativeQtyMilli: number,
+  soldQtyMilli: number): number {
+  if (cumulativeQtyMilli >= soldQtyMilli) return lineCostPiasters;
+  return Math.round((lineCostPiasters * cumulativeQtyMilli) / soldQtyMilli);
 }

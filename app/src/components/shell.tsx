@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, pct, qtyLabel } from "@/lib/format";
-import { Sparkline } from "./shared";
+import { Sparkline, daysLabel } from "./shared";
 import Pos from "./pos";
 import Production from "./production";
 import Branches from "./branches";
@@ -63,8 +63,8 @@ function Toast({ toast, plain = false }: { toast: { msg: string; error: boolean 
   return (
     <div role={toast.error ? "alert" : "status"}
       className={plain
-        ? `fixed bottom-6 start-6 z-40 max-w-[calc(100vw-48px)] text-[17px] font-bold leading-relaxed ${toast.error ? "text-danger" : "text-success"}`
-        : `fixed bottom-6 left-1/2 -translate-x-1/2 z-40 max-w-[calc(100vw-32px)] px-7 py-4 rounded-[24px] bg-panel ds-elev-pop text-[17px] font-bold leading-relaxed text-center ${toast.error ? "text-danger" : "text-success"}`}>
+        ? `fixed bottom-24 lg:bottom-6 start-4 lg:start-6 z-50 max-w-[calc(100vw-32px)] px-6 py-4 rounded-[24px] bg-panel ds-elev-pop text-[17px] font-bold leading-relaxed ${toast.error ? "text-danger" : "text-success"}`
+        : `fixed bottom-24 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 w-max max-w-[calc(100vw-32px)] px-7 py-4 rounded-[24px] bg-panel ds-elev-pop text-[17px] font-bold leading-relaxed text-center ${toast.error ? "text-danger" : "text-success"}`}>
       {toast.msg}
     </div>
   );
@@ -81,12 +81,21 @@ export default function Shell({ data }: { data: Snapshot }) {
   const [screen, setScreenState] = useState<Screen>(
     role==="CASHIER" ? "pos" : role==="FACTORY" ? "production" : "today");
   const setEntry=(v:"gate"|"simple"|"full")=>{ setEntryState(v); try{sessionStorage.setItem("almaleka-entry",v);}catch{} };
-  const setScreen=(v:Screen)=>{ setScreenState(v); try{sessionStorage.setItem("almaleka-screen",v);}catch{} };
+  const setScreen=(v:Screen)=>{ setScreenState(v); try{sessionStorage.setItem("almaleka-screen",v); history.replaceState(null,"",`#${v}`);}catch{} };
   useEffect(()=>{ try{
     const e=sessionStorage.getItem("almaleka-entry");
     if((role==="OWNER"||role==="ADMIN")&&(e==="simple"||e==="full")) setEntryState(e);
-    const sc=sessionStorage.getItem("almaleka-screen") as Screen|null;
-    if(sc&&NAV.some(n=>n.id===sc&&(!n.roles||n.roles.includes(role)))) setScreenState(sc);
+    const fromHash=location.hash.replace("#","").split("/")[0] as Screen;
+    const sc=(NAV.some(n=>n.id===fromHash&&(!n.roles||n.roles.includes(role))) ? fromHash
+      : sessionStorage.getItem("almaleka-screen")) as Screen|null;
+    if(sc&&NAV.some(n=>n.id===sc&&(!n.roles||n.roles.includes(role)))) {
+      setScreenState(sc);
+      if((role==="OWNER"||role==="ADMIN")&&location.hash) setEntryState("full");
+    }
+    const onHash=()=>{ const h=location.hash.replace("#","").split("/")[0] as Screen;
+      if(NAV.some(n=>n.id===h&&(!n.roles||n.roles.includes(role)))) { setScreenState(h); setEntryState("full"); } };
+    window.addEventListener("hashchange",onHash);
+    return ()=>window.removeEventListener("hashchange",onHash);
   }catch{} // eslint-disable-next-line react-hooks/exhaustive-deps
   },[]);
   const [branchId, setBranchId] = useState("all");
@@ -100,6 +109,7 @@ export default function Shell({ data }: { data: Snapshot }) {
   const [voiceAction, setVoiceAction] = useState<{action:PosVoiceAction;nonce:number}|null>(null);
   const posAction = (action: PosVoiceAction) => setVoiceAction({ action, nonce: Date.now() });
   const [toast, setToast] = useState<{ msg: string; error: boolean } | null>(null);
+  const [logoutWarn, setLogoutWarn] = useState(0);
   const dark = theme==="dark" || screen==="owner";
   const title = NAV.find((n) => n.id === screen)!.label;
   const posBranch = branchId === "all"
@@ -114,11 +124,19 @@ export default function Shell({ data }: { data: Snapshot }) {
     toastTimer.current = setTimeout(() => setToast(null), 4200);
   };
   const goSearch = () => {
-    const q = searchQ.trim(); if (!q) return;
-    const ql = q.toLowerCase();
-    const product = data.products.find((x) => x.name.includes(q) || translateText(x.name).toLowerCase().includes(ql));
-    const cake = data.cakes.find((x) => x.customerName.includes(q) || x.description.includes(q));
-    const hit = nav.find((n) => n.label.includes(q) || translateText(n.label).toLowerCase().includes(ql)) ??
+    const norm = (t: string) => t.toLowerCase()
+      .replace(/[ً-ٰٟ]/g, "").replace(/ـ/g, "")
+      .replace(/[إأآا]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/ؤ/g, "و").replace(/ئ/g, "ي")
+      .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).trim();
+    const q = norm(searchQ); if (!q) return;
+    const ql = q;
+    const has = (t: string) => norm(t).includes(q) || norm(translateText(t)).includes(q);
+    const product = data.products.find((x) => has(x.name) || has(x.category) || x.code === q);
+    const cake = data.cakes.find((x) => has(x.customerName) || has(x.description) || x.code.toLowerCase() === q);
+    const customer = data.growth.loyalty.customers.find((x) => has(x.name) || x.phone.replace(/\D/g, "").includes(q.replace(/\D/g, "")) && q.replace(/\D/g, "").length >= 4);
+    const employee = data.growth.payroll.employees.find((x) => has(x.name));
+    const branchHit = data.branches.find((x) => has(x.name));
+    const hit = nav.find((n) => has(n.label)) ??
       nav.find((n) =>
         (product && n.id === (role === "FACTORY" ? "production" : "pos")) ||
         ((cake || q.includes("تورت") || /cake/i.test(q)) && n.id === "cakes") ||
@@ -126,8 +144,8 @@ export default function Shell({ data }: { data: Snapshot }) {
         ((q.includes("وصف") || q.includes("إنتاج") || q.includes("خطة بكرة") || q.includes("توقع") || /forecast|plan/i.test(q)) && n.id === (role === "CASHIER" ? "today" : "production")) ||
         ((q.includes("هالك") || /waste/i.test(q)) && n.id === (role === "CASHIER" ? "inventory" : "production")) ||
         ((q.includes("بيع") || q.includes("فاتورة")) && n.id === "pos") ||
-        ((q.includes("مخزون") || q.includes("صلاحية")) && n.id === "inventory") ||
-        ((q.includes("رسالة") || q.includes("مراسلات") || /message/i.test(q)) && n.id === "executive") ||
+        ((q.includes("مخزون") || q.includes("صلاحيه")) && n.id === "inventory") ||
+        ((q.includes("رساله") || q.includes("مراسلات") || /message/i.test(q)) && n.id === "executive") ||
         ((/cake/i.test(q)) && n.id === "cakes") ||
         ((/branch|transfer/i.test(q)) && n.id === "branches") ||
         ((/production|recipe|waste/i.test(q)) && n.id === "production") ||
@@ -136,12 +154,56 @@ export default function Shell({ data }: { data: Snapshot }) {
         ((/accounting|device/i.test(q)) && n.id === "accounting") ||
         ((/setting|user/i.test(q)) && n.id === "settings") ||
         ((q.includes("مصروف") || /expense/i.test(q)) && role === "FACTORY" && n.id === "inventory") ||
-        ((q.includes("وردية") || q.includes("قفل") || q.includes("مصروف") || /shift|expense/i.test(q)) && n.id === "shifts"));
+        (((customer || employee) && (q.includes("مرتب") || q.includes("حضور") || /payroll|attendance/i.test(q) || employee)) && n.id === "growth") ||
+        ((customer || q.includes("ولاء") || q.includes("نقط") || /loyalty|points/i.test(q)) && n.id === "growth") ||
+        ((q.includes("توصيل") || /delivery/i.test(q)) && n.id === "growth") ||
+        ((q.includes("فاتورة الكترونيه") || q.includes("مصلحة") || /eta|e-invoice/i.test(q)) && n.id === "growth") ||
+        ((branchHit && !product) && n.id === "branches") ||
+        ((q.includes("ورديه") || q.includes("قفل") || q.includes("مصروف") || /shift|expense/i.test(q)) && n.id === "shifts"));
     if (!hit) { notify("مش لاقي حاجة بالاسم ده — جرّب اسم صنف أو صفحة", true); return; }
     setScreen(hit.id); setSearchQ("");
-    if (product) notify(product.name);
+    if (product) notify(product.name); else if (cake) notify(cake.customerName); else if (customer) notify(customer.name); else if (employee) notify(employee.name);
   };
-  const logout = async () => { await logoutAction(); router.push("/login"); router.refresh(); };
+  // الخروج ما يضيّعش فواتير أوفلاين لسه ما اتزامنتش: تحذير صريح،
+  // والطابور ومفتاح الجهاز بيفضلوا على الجهاز لحد ما صاحبهم يرجع
+  // يزامنهم. اللي بيتمسح: كود الدخول المحفوظ وحالة الشاشة.
+  const doLogout = async () => {
+    try {
+      localStorage.removeItem("almaleka-login-code");
+      sessionStorage.removeItem("almaleka-entry");
+      sessionStorage.removeItem("almaleka-screen");
+    } catch {}
+    await logoutAction(); router.push("/login"); router.refresh();
+  };
+  const logout = async () => {
+    let mine = 0;
+    try {
+      const q = JSON.parse(localStorage.getItem("almaleka-offline-sales") ?? "[]") as
+        { queuedBy?: string }[];
+      mine = q.filter((x) => !x.queuedBy || x.queuedBy === data.user.id).length;
+    } catch {}
+    if (mine > 0) { setLogoutWarn(mine); return; }
+    await doLogout();
+  };
+  const logoutModal = logoutWarn > 0 ? (
+    <div className="fixed inset-0 z-[95] bg-black/45 grid place-items-center px-4" role="alertdialog"
+      aria-modal="true" aria-label="فواتير أوفلاين لسه ما اتزامنتش">
+      <div className="w-full max-w-[480px] rounded-[28px] bg-panel px-8 py-8 ds-elev-modal text-ink">
+        <h3 className="text-[24px] font-bold leading-snug">في {ar(logoutWarn)} فاتورة أوفلاين لسه ما اتزامنتش</h3>
+        <div className="facts on-panel mt-5">
+          <div className="fact"><span>الطابور</span><b>هيفضل على الجهاز</b></div>
+          <div className="fact"><span>المزامنة</span><b>لما ترجع تدخل بنفسك</b></div>
+          <div className="fact"><span>الأحسن</span><b>استنى النت يرجع الأول</b></div>
+        </div>
+        <div className="mt-6 flex gap-3">
+          <button onClick={() => setLogoutWarn(0)}
+            className="flex-1 h-[60px] rounded-[16px] bg-accent text-onaccent text-[19px] font-bold ds-press">استنى المزامنة</button>
+          <button onClick={() => { setLogoutWarn(0); void doLogout(); }}
+            className="flex-1 h-[60px] rounded-[16px] bg-panel2 text-danger text-[19px] font-bold">اخرج برضه</button>
+        </div>
+      </div>
+    </div>
+  ) : null;
 
   /* ===== ٠١ البوابة: سطحين حقيقيين، معاينة حية من بياناته ===== */
   if (entry === "gate") {
@@ -161,9 +223,9 @@ export default function Shell({ data }: { data: Snapshot }) {
       ? Math.min(100, Math.max(0, (data.owner.monthSalesPiasters / targetSum) * 100))
       : Math.min(100, Math.max(0, best?.targetPct ?? 0));
     return (
-    <div data-theme={theme} className="relative h-[100dvh] overflow-hidden grid grid-cols-1 grid-rows-[0.92fr_1.08fr] sm:grid-rows-1 sm:grid-cols-2 bg-porcelain text-ink">
+    <div data-theme={theme} className="relative h-[100dvh] overflow-hidden grid grid-cols-1 grid-rows-[0.85fr_1.15fr] lg:grid-rows-1 lg:grid-cols-2 bg-porcelain text-ink">
       <h1 className="sr-only">الملكة — اختار تدخل إزاي</h1>
-      <div className="absolute top-[46%] sm:top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 flex items-center gap-2 sm:gap-3 max-w-[calc(100vw-16px)]">
+      <div className="gate-controls absolute top-[46%] lg:top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 flex items-center gap-2 sm:gap-3 max-w-[calc(100vw-16px)]">
         <VoiceControl data={data} dark={theme==="dark"} go={(x)=>{ if (nav.some((n)=>n.id===x)) { setScreen(x as Screen); setEntry("full"); } else notify("الشاشة دي مش من صلاحياتك", true); }} posAdd={(productId,qtyMilli)=>{ setVoiceAdd({productId,qtyMilli,nonce:Date.now()}); setScreen("pos"); setEntry("full"); }} posAction={(a)=>{ posAction(a); setScreen("pos"); setEntry("full"); }} notify={notify} refresh={()=>router.refresh()} />
         <LanguageToggle />
         <button title={theme==="dark"?"الوضع الفاتح":"الوضع الغامق"} aria-label="تبديل الثيم" onClick={toggleTheme}
@@ -178,13 +240,13 @@ export default function Shell({ data }: { data: Snapshot }) {
           <span data-no-i18n className="text-[20px] text-white/85">{data.user.name}</span>
         </span>
         <span className="mt-4 sm:mt-14 block">
-          <span className="block text-[clamp(34px,4.6vw,82px)] font-bold leading-[1.15]">البسيط</span>
+          <span className="block text-[clamp(32px,9vw,82px)] lg:text-[clamp(34px,4.6vw,82px)] font-bold leading-[1.15]">البسيط</span>
           <span className="block text-[20px] sm:text-[25px] text-white/85 mt-3 sm:mt-8 leading-relaxed">اسأل، وشوف اللي مستني قرارك بس.</span>
         </span>
         <span className="mt-auto block rounded-[28px] bg-black/20 px-6 sm:px-10 py-4 sm:py-9">
           <span className="block text-[18px] sm:text-[20px] text-white/80">مبيعات الفترة{data.demoData?" · بيانات تجريبية للعرض":""}</span>
-          <span className="block text-[clamp(32px,3.4vw,62px)] font-bold leading-tight mt-2 sm:mt-4 whitespace-nowrap">{egp(data.owner.monthSalesPiasters)} <span className="text-[32px]">ج</span></span>
-          <span className="hidden sm:block h-[14px] rounded-full bg-white/25 mt-7 overflow-hidden" role="progressbar" aria-label="تقدم مبيعات الفترة من الهدف" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100}>
+          <span className="block text-[clamp(28px,7vw,62px)] lg:text-[clamp(32px,3.4vw,62px)] font-bold leading-tight mt-2 sm:mt-4">{egp(data.owner.monthSalesPiasters)} <span className="text-[32px]">ج</span></span>
+          <span className="hidden lg:block h-[14px] rounded-full bg-white/25 mt-7 overflow-hidden" role="progressbar" aria-label="تقدم مبيعات الفترة من الهدف" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100}>
             <span className="block h-full rounded-full bg-white" style={{width:`${progress}%`}}/>
           </span>
 
@@ -192,11 +254,11 @@ export default function Shell({ data }: { data: Snapshot }) {
       </button>
       <button onClick={()=>setEntry("full")} aria-label="ادخل بكل حاجة"
         className="bg-porcelain text-ink text-start px-6 sm:px-10 2xl:px-16 py-5 sm:py-8 2xl:py-12 flex flex-col hover:bg-panel focus-visible:outline-4 focus-visible:-outline-offset-4">
-        <span className="flex items-center justify-between text-[18px] sm:text-[20px] font-semibold mt-7 sm:mt-0">
+        <span className="flex items-center justify-between text-[18px] sm:text-[20px] font-semibold mt-8 lg:mt-0">
           <span>{data.todayLabel}</span><span className="text-grey">كل الفروع</span>
         </span>
         <span className="mt-4 sm:mt-14 block">
-          <span className="block text-[clamp(34px,4.6vw,82px)] font-bold leading-[1.15]">كل حاجة</span>
+          <span className="block text-[clamp(32px,9vw,82px)] lg:text-[clamp(34px,4.6vw,82px)] font-bold leading-[1.15]">كل حاجة</span>
           <span className="block text-[20px] sm:text-[25px] text-grey mt-3 sm:mt-8 leading-relaxed">الكاشير والإنتاج والفروع والمخزون والمراسلات.</span>
         </span>
         <span className="mt-auto block rounded-[28px] bg-panel ds-elev-panel p-3 sm:p-7">
@@ -204,10 +266,10 @@ export default function Shell({ data }: { data: Snapshot }) {
             {[[ "فواتير اليوم", ar(inv) ],[ "مبيعات اليوم", `${egp(todaySales)} ج` ],[ "مستني قرارك", ar(decisions) ]].map(([l,v])=>(
               <span key={l} className="block rounded-[20px] bg-panel2 px-3 sm:px-6 py-1.5 sm:py-6">
                 <span className="block text-[16px] sm:text-[18px] text-grey leading-snug">{l}</span>
-                <span className="block text-[20px] sm:text-[38px] font-bold mt-0.5 sm:mt-4 leading-none whitespace-nowrap">{v}</span>
+                <span className="block text-[clamp(18px,5.2vw,38px)] lg:text-[38px] font-bold mt-0.5 sm:mt-4 leading-tight break-words">{v}</span>
               </span>))}
           </span>
-          <span className="hidden sm:grid grid-cols-2 gap-4 mt-4">
+          <span className="hidden lg:grid grid-cols-2 gap-4 mt-4">
             <span className="block rounded-[20px] bg-brand text-white px-6 py-6">
               <span className="block text-[18px] text-white/80">أحسن فرع</span>
               <span className="block text-[34px] font-bold mt-4 leading-none">{best?.branchName ?? "—"}</span>
@@ -219,7 +281,7 @@ export default function Shell({ data }: { data: Snapshot }) {
           </span>
         </span>
       </button>
-      <Toast toast={toast} />
+      <Toast toast={toast} />{logoutModal}
     </div>); }
   if (entry === "simple") return (
     <div data-theme={theme} className="relative">
@@ -233,7 +295,7 @@ export default function Shell({ data }: { data: Snapshot }) {
           <button title="خروج" aria-label="خروج" onClick={() => void logout()}
             className="h-[54px] w-[54px] rounded-full grid place-items-center bg-panel text-grey ds-elev-card hover:text-danger"><LogOut size={24}/></button>
         </>} />
-      <Toast toast={toast} plain />
+      <Toast toast={toast} plain />{logoutModal}
     </div>);
 
   return (
@@ -265,8 +327,13 @@ export default function Shell({ data }: { data: Snapshot }) {
       <div className="flex-1 min-w-0 min-h-0 flex flex-col px-4 sm:px-6 xl:px-10 pt-5 xl:pt-7 pb-5 xl:pb-7">
       <header className="shrink-0 flex items-center gap-4 xl:gap-8 relative pb-4 xl:pb-6 flex-wrap">
         <h1 className="text-[clamp(28px,2.1vw,36px)] font-bold leading-tight">{title}</h1>
-        {data.demoData && <span className="text-[17px] font-semibold text-grey whitespace-nowrap">بيانات تجريبية للعرض</span>}
-        {screen!=="pos" && <label className="flex order-3 basis-full min-[1400px]:order-none min-[1400px]:basis-auto min-[1400px]:absolute min-[1400px]:left-1/2 min-[1400px]:-translate-x-1/2 items-center gap-3 rounded-full px-8 h-[58px] focus-within:ring-[3px] focus-within:ring-accentlight/40 min-[1400px]:h-[62px] w-full min-[1400px]:w-[540px] min-[1400px]:max-w-[42vw] bg-panel ds-elev-card">
+        {data.demoData && <span className="hidden sm:inline text-[17px] font-semibold text-grey whitespace-nowrap">بيانات تجريبية للعرض</span>}
+        {Object.entries(data.meta?.truncated ?? {}).filter(([, v]) => v).length > 0 && (
+          <span className="hidden md:inline text-[16px] font-semibold text-warn whitespace-nowrap"
+            title={Object.entries(data.meta.truncated).filter(([, v]) => v).map(([k]) => `${k}: ${ar(data.meta.caps[k] ?? 0)}`).join(" · ")}>
+            بيعرض الأحدث بس
+          </span>)}
+        {screen!=="pos" && <label className="flex order-3 basis-full min-[1400px]:order-none min-[1400px]:basis-auto min-[1400px]:absolute min-[1400px]:left-1/2 min-[1400px]:-translate-x-1/2 items-center gap-3 rounded-full px-8 h-[58px] focus-within:ring-[3px] focus-within:ring-accentlight/40 min-[1400px]:h-[62px] w-full min-[1400px]:w-[440px] min-[1800px]:w-[540px] min-[1400px]:max-w-[34vw] bg-panel ds-elev-card">
           <Search size={21} className="text-faint shrink-0" />
           <input value={searchQ} onChange={(e) => setSearchQ(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && goSearch()}
@@ -292,7 +359,7 @@ export default function Shell({ data }: { data: Snapshot }) {
           {screen === "settings" && <SettingsScreen data={data} notify={notify} />}
         </main>
       </div>
-      <Toast toast={toast} />
+      <Toast toast={toast} />{logoutModal}
     </div>
   );
 }
@@ -330,7 +397,7 @@ function FactoryToday({ data, go }: { data: Snapshot; go: (s: Screen) => void })
     meta: `أقربها ${dueToday[0].customerName} في ${dueToday[0].branchName}`,
     action: "طابور التحضير", screen: "cakes", primary: true });
   const shortages = shops.flatMap((b) => data.products
-    .filter((prod) => (prod.stockByBranch[b.id] ?? 0) < prod.minStockQtyMilli)
+    .filter((prod) => prod.active && (prod.stockByBranch[b.id] ?? 0) < prod.minStockQtyMilli)
     .map((prod) => ({ prod, b })));
   if (shortages.length) alerts.push({ level: "انتباه",
     text: `${shortages[0].prod.name} قربت تخلص في ${shortages[0].b.name}`,
@@ -338,7 +405,7 @@ function FactoryToday({ data, go }: { data: Snapshot; go: (s: Screen) => void })
     action: "اطلب تحويل", screen: "branches", primary: true });
   const reorder = data.ops.reorder[0];
   if (reorder && reorder.coverDays < 5) alerts.push({ level: "انتباه",
-    text: `${reorder.name} يكفي ${ar(Math.round(reorder.coverDays))} أيام بس`,
+    text: `${reorder.name} يكفي ${daysLabel(reorder.coverDays)} بس`,
     meta: "خامة قربت تخلص من المخزن — اطلب من بدري",
     action: "راجع الخامات", screen: "inventory", primary: false });
   if (pending.length) alerts.push({ level: "انتباه", text: `${ar(pending.length)} تحويل مستني اعتماد المدير`,
@@ -361,7 +428,7 @@ function FactoryToday({ data, go }: { data: Snapshot; go: (s: Screen) => void })
     { label: "متأخر", n: late.length },
   ];
   const maxStatus = Math.max(...statusRows.map((x) => x.n), 1);
-  const ingredients = Array.from(new Map(data.recipes.flatMap((r) => r.lines.map((l) => [l.ingredientId, l]))).values())
+  const ingredients = Array.from(new Map(data.recipes.filter((r) => r.active).flatMap((r) => r.lines.map((l) => [l.ingredientId, l]))).values())
     .sort((a, b) => a.stockQtyMilli - b.stockQtyMilli).slice(0, 5);
   const maxIng = Math.max(...ingredients.map((i) => i.stockQtyMilli), 1);
 
@@ -372,7 +439,7 @@ function FactoryToday({ data, go }: { data: Snapshot; go: (s: Screen) => void })
         <span className="text-[18px] font-semibold text-accent">المصنع</span>
       </div>
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-6 items-stretch">
-        <section className="bg-brand text-white rounded-[32px] px-11 py-10 flex flex-col">
+        <section className="bg-brand text-white rounded-[32px] px-5 sm:px-11 py-8 sm:py-10 flex flex-col">
           <div className="text-[21px] text-white/85">تشغيلات النهاردة · المصنع</div>
           <div className="flex items-baseline gap-5 mt-4"><span className="text-[104px] font-bold leading-none">{ar(runsToday.length)}</span><span className="text-[36px] font-semibold">تشغيلة</span></div>
           <div className="grid grid-cols-2 2xl:grid-cols-4 gap-4 mt-9">
@@ -405,7 +472,7 @@ function FactoryToday({ data, go }: { data: Snapshot; go: (s: Screen) => void })
           </p>
         </section>
 
-        <section className="bg-panel rounded-[32px] px-9 py-9 flex flex-col min-h-0">
+        <section className="bg-panel rounded-[32px] px-5 sm:px-9 py-7 sm:py-9 flex flex-col min-h-0">
           <div className="flex items-baseline justify-between gap-4 shrink-0">
             <h2 className="text-[32px] font-bold">محتاج تصرف دلوقتي</h2>
             <span className="text-[17px] text-grey">{ar(alerts.length)} قبل آخر اليوم</span>
@@ -441,7 +508,7 @@ function FactoryToday({ data, go }: { data: Snapshot; go: (s: Screen) => void })
 
       <div className="mt-5"><OpsPlan data={data} go={(s) => go(s as Screen)} compact /></div>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-5 pb-2">
-        <section className="bg-panel rounded-[32px] px-8 py-8">
+        <section className="bg-panel rounded-[32px] px-5 sm:px-8 py-7 sm:py-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-[26px] font-bold">تورت للتحضير حسب الحالة</h2>
             <button onClick={() => go("cakes")} className="min-h-[48px] px-5 rounded-[14px] bg-panel2 text-[17px] font-bold hover:text-accent shrink-0">افتح الطلبات</button>
@@ -460,7 +527,7 @@ function FactoryToday({ data, go }: { data: Snapshot; go: (s: Screen) => void })
           </div>
         </section>
 
-        <section className="bg-panel rounded-[32px] px-8 py-8">
+        <section className="bg-panel rounded-[32px] px-5 sm:px-8 py-7 sm:py-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-[26px] font-bold">هالك الفروع</h2>
             <button onClick={() => go("branches")} className="min-h-[48px] px-5 rounded-[14px] bg-panel2 text-[17px] font-bold hover:text-accent shrink-0">الفروع والتحويلات</button>
@@ -485,7 +552,7 @@ function FactoryToday({ data, go }: { data: Snapshot; go: (s: Screen) => void })
           </div>
         </section>
 
-        <section className="bg-panel rounded-[32px] px-8 py-8">
+        <section className="bg-panel rounded-[32px] px-5 sm:px-8 py-7 sm:py-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-[26px] font-bold">أقل خامات في المخزن</h2>
             <button onClick={() => go("inventory")} className="min-h-[48px] px-5 rounded-[14px] bg-panel2 text-[17px] font-bold hover:text-accent shrink-0">المخزون والصلاحية</button>
@@ -529,7 +596,7 @@ function CashierToday({ data, day, setDay, go }: {
   const openMsgs = data.messages.filter((m) => m.status !== "DONE");
   const arriving = data.transfers.filter((t) => t.status === "IN_TRANSIT" && t.toBranchId === data.user.branchId);
   const pending = data.transfers.filter((t) => t.status === "PENDING");
-  const low = data.products.filter((p) => (p.stockByBranch[data.user.branchId ?? ""] ?? 0) < p.minStockQtyMilli);
+  const low = data.products.filter((p) => p.active && (p.stockByBranch[data.user.branchId ?? ""] ?? 0) < p.minStockQtyMilli);
   const expiring = data.inventory.filter((i) => !i.isIngredient && i.expiresAt && new Date(i.expiresAt).getTime() < Date.now() + 18 * 3600_000);
 
   const alerts: { level: string; text: string; meta: string; action: string; screen: Screen; primary: boolean }[] = [];
@@ -627,7 +694,7 @@ function CashierToday({ data, day, setDay, go }: {
 
       <div className="mt-5"><OpsPlan data={data} go={(s) => go(s as Screen)} compact /></div>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-5 pb-2">
-        <section className="bg-panel rounded-[32px] px-8 py-8">
+        <section className="bg-panel rounded-[32px] px-5 sm:px-8 py-7 sm:py-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-[26px] font-bold">طلبات التورت حسب الحالة</h2>
             <button onClick={() => go("cakes")} className="min-h-[48px] px-5 rounded-[14px] bg-panel2 text-[17px] font-bold hover:text-accent shrink-0">افتح الطلبات</button>
@@ -646,7 +713,7 @@ function CashierToday({ data, day, setDay, go }: {
           </div>
         </section>
 
-        <section className="bg-panel rounded-[32px] px-8 py-8">
+        <section className="bg-panel rounded-[32px] px-5 sm:px-8 py-7 sm:py-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-[26px] font-bold">قرب يخلص في فرعك</h2>
             <button onClick={() => go("inventory")} className="min-h-[48px] px-5 rounded-[14px] bg-panel2 text-[17px] font-bold hover:text-accent shrink-0">المخزون والصلاحية</button>
@@ -662,7 +729,7 @@ function CashierToday({ data, day, setDay, go }: {
           </div>
         </section>
 
-        <section className="bg-panel rounded-[32px] px-8 py-8">
+        <section className="bg-panel rounded-[32px] px-5 sm:px-8 py-7 sm:py-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-[26px] font-bold">تحويلات ورسايل</h2>
             <button onClick={() => go("executive")} className="min-h-[48px] px-5 rounded-[14px] bg-panel2 text-[17px] font-bold hover:text-accent shrink-0">افتح المراسلات</button>
@@ -712,7 +779,7 @@ function Today({ data, branchId, setBranchId, day, setDay, go }: {
         break;
       }
     }
-    for (const p of data.products) {
+    for (const p of data.products.filter((x) => x.active)) {
       const lowBranch = data.branches.find((b) => b.kind === "SHOP" && (p.stockByBranch[b.id] ?? 0) < p.minStockQtyMilli);
       if (lowBranch) {
         out.push({ level: "انتباه", text: `${p.name} قربت تخلص في ${lowBranch.name}`,
@@ -764,7 +831,7 @@ function Today({ data, branchId, setBranchId, day, setDay, go }: {
         {/* البطل المارون */}
         <section className="bg-brand text-white rounded-[32px] px-6 sm:px-11 py-10 flex flex-col">
           <div className="text-[21px] text-white/85">مبيعات {day === "today" ? "اليوم" : "أمس"} · {branchName}</div>
-          <div className="text-[clamp(52px,11vw,104px)] font-bold leading-tight mt-4 whitespace-nowrap">{egp(sales)} <span className="text-[36px] font-semibold">ج</span></div>
+          <div className="text-[clamp(42px,11vw,104px)] font-bold leading-tight mt-4 break-words">{egp(sales)} <span className="text-[36px] font-semibold">ج</span></div>
           <div className="grid grid-cols-2 2xl:grid-cols-4 gap-4 mt-9">
             {[[ "فواتير اليوم", ar(invoices) ],[ "هامش الفترة", pct(margin) ],
               [ "الهالك", pct(wastePct, 1) ],[ "الأدراج دلوقتي", `${egp(data.shifts.filter(x=>x.status==="OPEN"&&(branchId==="all"||x.branchId===branchId)).reduce((a,x)=>a+(x.expectedNowPiasters??0),0))} ج` ]].map(([l,v])=>(
@@ -792,7 +859,7 @@ function Today({ data, branchId, setBranchId, day, setDay, go }: {
         </section>
 
         {/* محتاج تصرف دلوقتي */}
-        <section className="bg-panel rounded-[32px] px-9 py-9 flex flex-col min-h-0">
+        <section className="bg-panel rounded-[32px] px-5 sm:px-9 py-7 sm:py-9 flex flex-col min-h-0">
           <div className="flex items-baseline justify-between gap-4 shrink-0">
             <h2 className="text-[32px] font-bold">محتاج تصرف دلوقتي</h2>
             <span className="text-[17px] text-grey">{ar(alerts.length)} قبل آخر اليوم</span>
@@ -818,7 +885,7 @@ function Today({ data, branchId, setBranchId, day, setDay, go }: {
 
       <div className="mt-5"><OpsPlan data={data} go={(s) => go(s as Screen)} compact /></div>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-5 pb-2">
-        <section className="bg-panel rounded-[32px] px-8 py-8">
+        <section className="bg-panel rounded-[32px] px-5 sm:px-8 py-7 sm:py-8">
           <div className="flex items-center justify-between gap-4">
             <h2 className="text-[26px] font-bold">طلبات التورت حسب الحالة</h2>
             <button onClick={() => go("cakes")} className="min-h-[48px] px-5 rounded-[14px] bg-panel2 text-[17px] font-bold hover:text-accent shrink-0">افتح الطلبات</button>
@@ -837,7 +904,7 @@ function Today({ data, branchId, setBranchId, day, setDay, go }: {
           </div>
         </section>
 
-        <section className="bg-panel rounded-[32px] px-8 py-8">
+        <section className="bg-panel rounded-[32px] px-5 sm:px-8 py-7 sm:py-8">
           <div className="flex items-baseline justify-between gap-4">
             <h2 className="text-[26px] font-bold">مبيعات آخر ٧ أيام</h2>
             <span className="text-[18px] text-grey">{egp(data.week.reduce((a, d) => a + d.salesPiasters, 0))} ج</span>
@@ -857,7 +924,7 @@ function Today({ data, branchId, setBranchId, day, setDay, go }: {
           </div>
         </section>
 
-        <section className="bg-panel rounded-[32px] px-8 py-8 flex flex-col">
+        <section className="bg-panel rounded-[32px] px-5 sm:px-8 py-7 sm:py-8 flex flex-col">
           <h2 className="text-[26px] font-bold">تقدم البيع بالساعة</h2>
           <p className="text-grey text-[18px]">من ٨ ص لحد ٨ م، {day === "today" ? "النهاردة" : "أمس"} لحد دلوقتي.</p>
           <div className="mt-8">
@@ -938,11 +1005,11 @@ function Owner({ data, go }: { data: Snapshot; go: (s: Screen) => void }) {
     <div className="flex-1 min-h-0 overflow-y-auto scroll-thin pe-1">
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-6 items-stretch">
         {/* بطل المبيعات الغامق */}
-        <section className="bg-panel rounded-[32px] px-11 py-10 flex flex-col">
+        <section className="bg-panel rounded-[32px] px-5 sm:px-11 py-8 sm:py-10 flex flex-col">
           <div className="flex items-start justify-between gap-5">
             <div>
               <div className="text-[21px] text-grey">مبيعات آخر ٢٥ يوم</div>
-              <div className="text-[clamp(52px,5.2vw,96px)] font-bold leading-tight mt-4 whitespace-nowrap">{egp(o.monthSalesPiasters)} <span className="text-[34px] font-semibold">ج</span></div>
+              <div className="text-[clamp(42px,11vw,96px)] lg:text-[clamp(52px,5.2vw,96px)] font-bold leading-tight mt-4 break-words">{egp(o.monthSalesPiasters)} <span className="text-[34px] font-semibold">ج</span></div>
             </div>
             <button onClick={exportReport}
               className="inline-flex items-center gap-2.5 bg-ink text-porcelain text-[18px] font-bold rounded-[16px] px-7 min-h-[56px] shrink-0 hover:opacity-90">
@@ -972,7 +1039,7 @@ function Owner({ data, go }: { data: Snapshot; go: (s: Screen) => void }) {
         </section>
 
         {/* أداء الفروع + انتباه */}
-        <section className="bg-panel rounded-[32px] px-9 py-9 flex flex-col min-h-0">
+        <section className="bg-panel rounded-[32px] px-5 sm:px-9 py-7 sm:py-9 flex flex-col min-h-0">
           <div className="flex items-center justify-between gap-4 shrink-0">
             <h2 className="text-[32px] font-bold">أداء الفروع</h2>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="اسم فرع…"
@@ -1032,7 +1099,7 @@ function Owner({ data, go }: { data: Snapshot; go: (s: Screen) => void }) {
       <div className="mt-6"><OpsPlan data={data} go={(s) => go(s as Screen)} /></div>
       {/* تفاصيل المالك تحت: تورت حسب الحالة + فلوس الفترة */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6 pb-2">
-        <section className="bg-panel rounded-[32px] px-8 py-8">
+        <section className="bg-panel rounded-[32px] px-5 sm:px-8 py-7 sm:py-8">
           <h2 className="text-[26px] font-bold">طلبات التورت حسب الحالة</h2>
           <div className="flex flex-col gap-4 mt-7">
             {byStatus.map((s) => (
@@ -1047,7 +1114,7 @@ function Owner({ data, go }: { data: Snapshot; go: (s: Screen) => void }) {
             ))}
           </div>
         </section>
-        <section className="bg-panel rounded-[32px] px-8 py-8">
+        <section className="bg-panel rounded-[32px] px-5 sm:px-8 py-7 sm:py-8">
           <h2 className="text-[26px] font-bold">فلوس الفترة</h2>
           <div className="flex flex-col gap-4 mt-7">
             {[[ "مصروفات الفترة", `${egp(o.monthExpensesPiasters)} ج` ],

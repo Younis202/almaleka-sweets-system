@@ -1,6 +1,6 @@
 import {chromium} from "playwright";
 import fs from "node:fs";
-fs.mkdirSync("/home/hatch/workspace/almaleka/qa/blueprint",{recursive:true});
+fs.mkdirSync("qa-out/blueprint",{recursive:true});
 const b=await chromium.launch();const p=await b.newPage({viewport:{width:1920,height:1080}});
 p.on("pageerror",e=>console.log("ERR",e.message));
 const audit=async label=>console.log(label,JSON.stringify(await p.evaluate(()=>{
@@ -10,8 +10,8 @@ const audit=async label=>console.log(label,JSON.stringify(await p.evaluate(()=>{
   small:leaves.filter(el=>parseFloat(getComputedStyle(el).fontSize)<16).length,
   touch:[...document.querySelectorAll("button,input,select")].filter(vis).filter(el=>el.getBoundingClientRect().height<44).length};
 })));
-const shot=async n=>{await audit(n);await p.screenshot({path:`/home/hatch/workspace/almaleka/qa/blueprint/${n}.png`});};
-await p.goto("http://localhost:3123/login",{waitUntil:"networkidle"});
+const shot=async n=>{await audit(n);await p.screenshot({path:`qa-out/blueprint/${n}.png`});};
+await p.goto((process.env.BASE ?? "http://localhost:3123") + "/login",{waitUntil:"networkidle"});
 await shot("00-login");
 await p.locator("input").first().fill("owner");
 for(const d of ["١","٢","٣","٤","٥","٦"]) await p.getByRole("button",{name:d,exact:true}).click();

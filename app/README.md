@@ -28,6 +28,9 @@
   migrations في `prisma/migrations-postgres`، مخطط توأم يتحقق منه
   `npm run db:schema-twin`) + مزامنة POS أوفلاين مع dead-letter ومراجعة بشرية.
   أول مالك: `npm run db:bootstrap` مرة واحدة؛ بذرة العرض ممنوعة في الإنتاج.
+  `ALMALEKA_PIN_PEPPER` (١٦+ حرف عشوائي) يتحط مرة واحدة قبل أول تشغيل
+  إنتاج ويتثبّت — تغييره بعدين بيبطل مطابقة بصمات الأرقام السرية القديمة
+  وبيحتاج إعادة تعيين أرقام. من غيره التطبيق بيحذّر عند الإقلاع.
   النشر: `../deploy/README.md`.
 - كل عملية في transaction: خصم FEFO + دفتر حركة مخزون + حدث تدقيق مربوط
   بسلسلة hash. صلاحيات OWNER/ADMIN/FACTORY/CASHIER على كل أكشن.
@@ -40,10 +43,10 @@
 مباشرة. ما ترفعوش لـv13 قبل ما العيب ده يتصلح فوق.
 
 ```bash
-npm install
+npm ci                      # تثبيت مطابق للـlockfile بالحرف (مش npm install)
 npm run db:setup                    # قاعدة + بيانات تجريبية (محروس ضد الإعادة)
-npm run dev:demo                    # وضع تجريبي على localhost:3123 (ويندوز ولينكس)
-npm test                            # اختبارات دومين + تكامل + تدقيق
+npm run dev:demo                    # ديمو مثبّت على prisma/dev.db — localhost:3123
+npm test                            # ١٥٣ اختبار في ١١ ملف (دومين + تكامل + تدقيق)
 npm run db:verify-seed              # فحص سلامة البيانات المتراكمة
 npm run build
 ```
@@ -52,13 +55,26 @@ npm run build
 بإيدك، وكرر `npm install`.
 أكواد دخول تجريبية: owner ‏(123456) / admin ‏(222222) / factory ‏(3333) / matafi1 ‏(4444) / jarhi1 ‏(5555) / abdulalim1 ‏(6666) — وكلها mustChangePin
 (كلها مؤقتة — في الإنتاج أول دخول بيجبر تغييرها).
-إعادة الزرع من الصفر: `npx tsx prisma/seed.ts --force`.
+إعادة الزرع من الصفر (ديمو بس، بتأكيد صريح باسم الملف):
+`npm run db:seed -- --force --confirm-force=dev.db`. البذرة بترفض Postgres
+والإنتاج وأي قاعدة موسومة تشغيل حقيقي (demoData=0) أو فيها بيانات ومش
+موسومة ديمو، واسم الملف لازم dev/demo/test كلمة كاملة (latest.db مش ديمو).
+وبتوسم الديمو من
+أول لحظة؛ لو وقعت في النص بتسيب علامة seedInProgress والديمو بيرفض يشتغل.
+QA بالمتصفح (مرة واحدة): `npx playwright install chromium` وبعدين
+`npm run qa:smoke` والديمو شغال؛ سكربتات qa-* بتاخد `BASE` وافتراضيها 3123.
 
-Stack: Next.js 16 · React 19 · TypeScript · Tailwind CSS 4 · Prisma 7.
+Stack (من الـlockfile): Next.js 16.5.3 · React 19.3.1 · TypeScript 5.9.3 ·
+Tailwind CSS 4.3.5 · Prisma 7.10.1 · better-sqlite3 12.11.1 (مثبّت بالحرف) ·
+Node 22.x بس (engines + .nvmrc + packageManager npm@10.9.4).
+تطوير عادي من غير ديمو: `npm run dev` (بيولّد Prisma clients لو ناقصة/قديمة،
+وبيشتغل على 127.0.0.1:3123 من غير وضع الديمو).
 تصميم v3 المقفل: عنوان واحد، بحث في النص، ألواح ملزقة بشعيرات، أشرطة حالة
 مهشّرة، جداول كثيفة، أرقام عربية مشرقية، IBM Plex Sans Arabic، غامق للمالك بس.
 
 ## v5 — صوت وأجهزة ومحاسبة
 - زر «اتكلم» فوق شمال: Web Speech ar-EG + كتابة بديلة، قواعد مقيدة وأرقام مصري، قراءة راجعة وتأكيد، رقم سري للاعتماد/الإنتاج، وضع زبون واقف.
 - شاشة المحاسبة والأجهزة: ميزان مراجعة وقيود مزدوجة من البيع/العربون/الهالك/الشراء/المصروف، أجهزة على التوصيل (ميزان Web Serial، طابعة/درج Web USB ESC/POS، باركود HID في الكاشير)، ETA بحالة صريحة.
-- نشر مركزي ونسخ: ../deploy/docker-compose.yml + scripts/backup.sh
+- نشر مركزي ونسخ: ../deploy/README.md — نسخ AES-256-GCM متحقق منه
+  (`npm run backup`) واسترجاع محروس (`npm run restore -- <file> --verify-only`
+  الأول دايمًا). صورة الإنتاج من غير بذرة ديمو ولا سكربتات QA.

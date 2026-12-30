@@ -1,0 +1,21 @@
+# Deeper again — adversarial re-audit from zero — 2026-12-30
+
+Six read-only adversarial audits (security, core/accounting, growth, OR/voice/i18n, visual/UX, deploy/backup), then four disjoint fix tracks + integration. Approved design preserved. Younis was right: the previous deeper round had missed whole classes.
+
+## Proven disaster classes found
+- Security: race-bypassable PIN rate limit (30/30 admitted, count 1), PIN-uniqueness oracle over all hashes, offline price fabrication −25% backdated 30d, dead-letter laundering (unsigned/overwrite/resurrect), cake mass assignment, branch-admin cross-branch user takeover, unbound step-up grants surviving deactivation.
+- Core: no idempotency on most money creates, drawer not a cash ledger (two shifts/branch, cash ops invisible, variance unjournaled), cake revenue no COGS/method, journal subledger drift + never-settled conversion accrual, transfer shortage misvalued, PG lock-after-read races, return rounding lockout/unbalanced journal/loyalty kept, residual-cost leaks, fractional pieces, production 2× yield, expired purchases, Cairo DST dates.
+- Growth: advance after full pay stranded, invalid period, attendance rewrite after pay, loyalty survives return, ETA credit-note loss/poison/dead FAILED, delivery stock unreserved + no delivered return, branch-admin scope escapes, payroll cash bypasses drawer, ABSENT+OT pays, create-only catalog, capped lists as totals.
+- OR/voice/i18n: factory waste always 0%, forecast zero-padded ~90% low for new shop, dead product forecasts full 28d, i18n substring corruption (جلاش→EGPلاش), voice wrong-entity fallback, PENDING double-count, expiry lies both directions, ask-system wrong topic/scope.
+- Visual: dark POS white-on-white, mobile POS bar broken 390/360, gate collapse 768/390, nav shadow specificity, login language overlap, systematic voids, contrast failures, invisible focus.
+- Deploy: backup silent-empty + no restore + tools absent, demo PINs one click on any demo-data DB, seed/dev-demo can hit production, 4 FKs missing in migrations, plaintext DBs one git-add from publication.
+
+## Fixed
+Atomic rate limit; fingerprint PIN lookup + generic errors; price-history offline + dead-letter immutability/signature/terminal; cake whitelist/methods/COGS/caps; branch scope everywhere; bound step-up grants + UI PinGate wiring; idempotency records + client keys mandatory at action boundary; CashMovement drawer ledger, one shift/branch, variance journal, deposit/drawing/opening; journal raw/finished/gain + conversion settlement; allocation-exact shortage; cumulative return rounding + loyalty clawback; residual batch cost; fractional/bounds validation; production tolerance approval; purchase WAC/return/cancel; delivery reservation + return; held price snapshot/consume-on-sale; payroll advance cap/period/attendance lock/rest-day 1.5×; ETA credit/poison/FAILED correction/per-branch code; catalog edit/deactivate/recipe versions; messaging acks/terminal/factory channel; OR trimming/decay/expiry-from-batches/reorder honesty; ask/voice/i18n fixes; dark/mobile/gate/nav/login/void/contrast/focus fixes; backup AES-256-GCM + restore + verify, demo/prod guards, FK + normalizedName migrations, gitignore/docker hardening, Windows test paths.
+Integration: step-up/manager UI wiring, drawer/purchase/delivery/conversion/catalog controls, canonical v2 offline signer fail-closed, executive messages/voids/390, i18n hydration, atomic settings, design:check strengthened, attendance leave DTO, ops lead/EOQ settings UI.
+
+## Verification
+Tests 201/201 (15 files), tsc clean, design:check clean, schema twin ok, production build green. Screenshot sweep integration-final: 182 PNGs AR/EN, roles, widths 1920–360, dark/light; findings fixed and re-shot 0 overflow/page errors. Backup→verify→restore roundtrip; fresh seed + verify-seed green; SQLite migrations 0→4 diff-clean vs schema.
+
+## Still field / honest
+ETA real submission (registration/certificate), fingerprint, online payment, shop mic/devices, first real client, PG migration/advisory paths not run on live Postgres here, ALMALEKA_PIN_PEPPER must be set once before production and kept stable, EN dictionary text lands ~0.7s after first paint (hydration tradeoff), normalized-name collisions left null for manual review. Repo still Public.

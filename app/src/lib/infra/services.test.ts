@@ -9,7 +9,7 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { canonicalSale, queueHashOf } from "./offline";
 
 /** اختبار تكامل على قاعدة SQLite مؤقتة حقيقية — نفس طريق التشغيل. */
-const DB_PATH = "/tmp/almaleka-test.db";
+const DB_PATH = `${process.env.TMPDIR ?? process.env.TEMP ?? "/tmp"}/almaleka-test-${process.pid}.db`;
 let db: PrismaClient;
 let branchId = "", factoryId = "", productId = "", recipeId = "";
 const owner = { id: "", role: "OWNER" };
@@ -17,7 +17,7 @@ const cashier = { id: "", role: "CASHIER", branchId: "" };
 
 beforeAll(async () => {
   rmSync(DB_PATH, { force: true });
-  execSync("npx prisma db push", {
+  execSync(`"${process.execPath}" node_modules/prisma/build/index.js db push`, {
     cwd: process.cwd(),
     env: { ...process.env, DATABASE_URL: `file:${DB_PATH}`, CHECKPOINT_DISABLE: "1" },
     stdio: "pipe",

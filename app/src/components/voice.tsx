@@ -18,6 +18,7 @@ export interface PosVoiceAction {
   items?: { productId: string; qtyMilli: number }[];
 }
 import { useI18n, translateText } from "@/lib/i18n";
+import { useIdempotencyKey } from "./shared";
 
 type SRAlt = { transcript: string };
 type SRResult = ArrayLike<SRAlt> & { isFinal: boolean };
@@ -68,6 +69,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
   const [text, setText] = useState(""); const [intent, setIntent] = useState<VoiceIntent | null>(null);
   const [resolved, setResolved] = useState<Resolved | null>(null);
   const [choices, setChoices] = useState<Choice[]>([]);
+  const voiceKey = useIdempotencyKey();
   const [answer, setAnswer] = useState(""); const [pin, setPin] = useState("");
   const [customer, setCustomer] = useState(isCashier); // الكاشير بس اللي زبون واقف جنبه افتراضيًا
   const [supported, setSupported] = useState(false);
@@ -127,8 +129,12 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
   }, [open]);
 
   /* ---------- مطابقة أسماء بدرجات: الغامض ما يتحسمش بأول نتيجة ---------- */
-  const normName = (s: string) => s.toLowerCase().replace(/[إأآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي")
-    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).trim();
+  const normName = (s: string) => s.toLowerCase()
+    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+    .replace(/[ً-ٰٟـ]/g, "")
+    .replace(/[إأآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي")
+    .replace(/ؤ/g, "و").replace(/ئ/g, "ي")
+    .replace(/[؟?!،؛:()"«»]/g, " ").replace(/\s+/g, " ").trim();
   const tokens = (s: string) => normName(s).split(/\s+/).map((w) => w.replace(/^ال/, "").replace(/^ب(?=.{3,})/, "")).filter((w) => w.length > 1);
   const score = (name: string, q: string) => {
     const n = normName(name), qq = normName(q).replace(/^ال/, "");
@@ -137,14 +143,16 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
     const qt = tokens(q), nt = tokens(name);
     if (qt.length && qt.every((w) => nt.includes(w))) return 80;
     if (n.includes(qq)) return 60;
-    if (qt.some((w) => nt.includes(w))) return 40;
+    // كلمة واحدة مشتركة من اسم مركّب مش كفاية — «كنافة بالقشطة» ما تروحش
+    // لكنافة مكسرات لمجرد كلمة كنافة؛ كلمة مميزة واحدة بس لو السؤال كلمة.
+    if (qt.length === 1 && nt.includes(qt[0])) return 40;
     if (en) {
       const tr = translateText(name).toLowerCase();
       if (tr.includes(q.toLowerCase())) return 70;
       const qt2 = q.toLowerCase().split(/\s+/).filter((w) => w.length > 2 && !["the", "branch", "to"].includes(w));
       const hits = qt2.filter((w) => tr.includes(w)).length;
       if (qt2.length && hits === qt2.length) return 65;
-      if (hits >= 2) return 45;
+      if (qt2.length === 1 && hits === 1) return 45;
     }
     return 0;
   };
@@ -154,11 +162,12 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
     if (!scored.length) return { kind: "none" as const, all: [] as T[] };
     const top = scored[0];
     const closeOnes = scored.filter((r) => r.s >= 40 && top.s - r.s < 20);
-    if (top.s < 100 && closeOnes.length > 1)
+    // اسمان متطابقان تمامًا غموض حقيقي — ما نختارش أول واحد صامتًا
+    if (closeOnes.length > 1)
       return { kind: "ambiguous" as const, all: closeOnes.slice(0, 4).map((r) => r.x) };
     return { kind: "one" as const, all: [top.x] };
   };
-  const findProduct = (q: string) => match(data.products, q);
+  const findProduct = (q: string) => match(data.products.filter((p) => p.active), q);
   const branchStock = (p: Snapshot["products"][number]) =>
     isCashier ? (p.stockByBranch[data.user.branchId ?? ""] ?? 0)
       : Object.values(p.stockByBranch).reduce((a, b) => a + b, 0);
@@ -175,7 +184,9 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
     if (data.owner.wastePct > data.wasteLimitBps / 100)
       out.push(`الهالك ${pct(data.owner.wastePct, 1)} فوق الحد ${pct(data.wasteLimitBps / 100)}`);
     const exp = data.inventory.find((i) => i.expiresAt && new Date(i.expiresAt).getTime() < Date.now() + 18 * 3600_000 && !i.isIngredient);
-    if (exp) out.push(`${exp.itemName} صلاحيته بتخلص الليلة في ${exp.branchName}`);
+    if (exp) out.push(new Date(exp.expiresAt!).getTime() <= Date.now()
+      ? `${exp.itemName} صلاحيته انتهت في ${exp.branchName} — اعزله`
+      : `${exp.itemName} صلاحيته بتخلص الليلة في ${exp.branchName}`);
     const plan = data.ops.forecast.filter((f) => f.suggestedBatches !== null && f.suggestedBatches > 0);
     if (plan.length) out.push(`خطة بكرة: ${plan.slice(0, 2).map((f) => `${ar(f.suggestedBatches!)} تشغيلة ${f.productName}`).join("، ")}`);
     const reorder = data.ops.reorder[0];
@@ -189,7 +200,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
   const factoryBranch = data.branches.find((b) => b.kind === "FACTORY");
   /** نقص الفروع الحقيقي: صنف تحت الحد في فرع بعينه، مش مجموع يخبي فرع فاضي */
   const branchShortages = () => shops.flatMap((b) => data.products
-    .filter((prod) => (prod.stockByBranch[b.id] ?? 0) < prod.minStockQtyMilli)
+    .filter((prod) => prod.active && (prod.stockByBranch[b.id] ?? 0) < prod.minStockQtyMilli)
     .map((prod) => ({ branch: b, prod, have: prod.stockByBranch[b.id] ?? 0 })));
   const cakeTime = (iso: string) => new Date(iso).toLocaleTimeString("ar-EG", { hour: "numeric", minute: "2-digit", timeZone: "Africa/Cairo" });
   const prepQueue = () => data.cakes
@@ -207,7 +218,9 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
     if (short.length) out.push(`${ar(short.length)} صنف تحت الحد في الفروع، أولهم ${short[0].prod.name} في ${short[0].branch.name}`);
     const exp = data.inventory.filter((i) => i.expiresAt && new Date(i.expiresAt).getTime() < Date.now() + 18 * 3600_000)
       .sort((a, b) => String(a.expiresAt).localeCompare(String(b.expiresAt)))[0];
-    if (exp) out.push(`${exp.itemName} صلاحيته بتخلص الليلة في ${exp.branchName}`);
+    if (exp) out.push(new Date(exp.expiresAt!).getTime() <= Date.now()
+      ? `${exp.itemName} صلاحيته انتهت في ${exp.branchName} — اعزله`
+      : `${exp.itemName} صلاحيته بتخلص الليلة في ${exp.branchName}`);
     const reorder = data.ops.reorder[0];
     if (reorder && reorder.coverDays < 5) out.push(`${reorder.name} يكفي ${ar(Math.round(reorder.coverDays))} أيام بس — اطلب من بدري`);
     if (data.owner.wastePct > data.wasteLimitBps / 100)
@@ -238,7 +251,9 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
     if (short.length) out.push(`${ar(short.length)} صنف تحت الحد في فرعك، أولهم ${short[0].prod.name} باقي ${qtyLabel(short[0].have, short[0].prod.sellBy)} — اطلب تحويل`);
     const exp = data.inventory.filter((i) => !i.isIngredient && i.expiresAt && new Date(i.expiresAt).getTime() < Date.now() + 18 * 3600_000)
       .sort((a, b) => String(a.expiresAt).localeCompare(String(b.expiresAt)))[0];
-    if (exp) out.push(`${exp.itemName} صلاحيته بتخلص الليلة — بيّعه أو سجّله هالك بسبب`);
+    if (exp) out.push(new Date(exp.expiresAt!).getTime() <= Date.now()
+      ? `${exp.itemName} صلاحيته انتهت — اعزله وسجّله هالك بسبب`
+      : `${exp.itemName} صلاحيته بتخلص الليلة — بيّعه أو سجّله هالك بسبب`);
     if (data.heldInvoices.length) out.push(`${ar(data.heldInvoices.length)} فاتورة معلقة باسمك مستنية تكملها`);
     const urgent = data.messages.filter((m) => m.status !== "DONE" && m.priority === "URGENT");
     if (urgent.length) out.push(`${ar(urgent.length)} رسالة عاجلة مستنية: «${urgent[0].title}»`);
@@ -306,8 +321,13 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
         return `مصروفات الفترة ${egp(data.owner.monthExpensesPiasters)} جنيه.${top.length ? ` آخرها: ${top.map((e) => `${e.category} ${egp(e.amountPiasters)} جنيه`).join("، ")}.` : ""}`;
       }
       case "weakest-branch": {
+        if (q === "today") {
+          const d = [...myDay].sort((a, b) => a.salesPiasters - b.salesPiasters)[0];
+          const name = data.branches.find((b) => b.id === d?.branchId)?.name;
+          return d ? `أضعف فرع النهاردة ${name}: ${egp(d.salesPiasters)} جنيه في ${ar(d.invoices)} فاتورة.` : "لسه مفيش بيانات فروع.";
+        }
         const rows = [...data.owner.rows].sort((a, b) => a.salesPiasters - b.salesPiasters);
-        return rows.length ? `أضعف فرع في الفترة ${rows[0].branchName}: ${egp(rows[0].salesPiasters)} جنيه، ${pct(rows[0].targetPct)} من الهدف، هامش ${pct(rows[0].marginPct)} وهالك ${pct(rows[0].wastePct, 1)}.` : "لسه مفيش بيانات فروع.";
+        return rows.length ? `أضعف فرع آخر ٢٥ يوم ${rows[0].branchName}: ${egp(rows[0].salesPiasters)} جنيه، ${pct(rows[0].targetPct)} من الهدف، هامش ${pct(rows[0].marginPct)} وهالك ${pct(rows[0].wastePct, 1)}.` : "لسه مفيش بيانات فروع.";
       }
       case "yesterday": {
         const yest = isCashier ? (myDay[0]?.yesterdayPiasters ?? 0)
@@ -320,9 +340,9 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
         const due = data.ops.supplierBalances.filter((x) => x.duePiasters > 0)
           .sort((a, b) => b.duePiasters - a.duePiasters);
         const total = due.reduce((a, x) => a + x.duePiasters, 0);
-        return due.length
-          ? `علينا للموردين ${egp(total)} جنيه. أكبرهم: ${due.slice(0, 3).map((x) => `${x.name} ${egp(x.duePiasters)} جنيه`).join("، ")}.`
-          : "مفيش مستحقات موردين مفتوحة. حساباتهم خالصة.";
+        const credit = data.ops.supplierBalances.filter((x) => x.duePiasters < 0);
+        if (!due.length && !credit.length) return "مفيش مستحقات موردين مفتوحة. حساباتهم خالصة.";
+        return `${due.length ? `علينا للموردين ${egp(total)} جنيه. أكبرهم: ${due.slice(0, 3).map((x) => `${x.name} ${egp(x.duePiasters)} جنيه`).join("، ")}.` : "مفيش مستحق موردين."}${credit.length ? ` وفيه رصيد دائن لينا عند ${credit.map((x) => `${x.name} ${egp(-x.duePiasters)} جنيه`).join("، ")}.` : ""}`;
       }
       case "sales": return isCashier
         ? `بيع فرعك النهاردة ${egp(sales)} جنيه في ${ar(inv)} فاتورة.`
@@ -330,12 +350,23 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
       case "margin": {
         const m = data.owner.monthSalesPiasters
           ? ((data.owner.monthSalesPiasters - data.owner.monthCostPiasters) / data.owner.monthSalesPiasters) * 100 : 0;
-        return `هامش الشهر ${pct(m, 1)}، مبيعات ${egp(data.owner.monthSalesPiasters)} جنيه، وبيع النهاردة ${egp(sales)} جنيه.`;
+        return `هامش آخر ٢٥ يوم ${pct(m, 1)}، مبيعات ${egp(data.owner.monthSalesPiasters)} جنيه، وبيع النهاردة ${egp(sales)} جنيه.`;
       }
       case "best-branch": {
+        if (q === "today") {
+          const d = [...myDay].sort((a, b) => b.salesPiasters - a.salesPiasters)[0];
+          const name = data.branches.find((b) => b.id === d?.branchId)?.name;
+          return d ? `أحسن فرع النهاردة ${name}: ${egp(d.salesPiasters)} جنيه في ${ar(d.invoices)} فاتورة.` : "لسه مفيش بيانات فروع.";
+        }
         const rows = [...data.owner.rows].sort((a, b) => b.salesPiasters - a.salesPiasters);
-        return rows.length ? `أحسن فرع ${rows[0].branchName}: ${egp(rows[0].salesPiasters)} جنيه، ${pct(rows[0].targetPct)} من الهدف.` : "لسه مفيش بيانات فروع.";
+        return rows.length ? `أحسن فرع آخر ٢٥ يوم ${rows[0].branchName}: ${egp(rows[0].salesPiasters)} جنيه، ${pct(rows[0].targetPct)} من الهدف.` : "لسه مفيش بيانات فروع.";
       }
+      case "net-profit": {
+        const net = data.owner.monthSalesPiasters - data.owner.monthCostPiasters - data.owner.monthExpensesPiasters;
+        return `صافي آخر ٢٥ يوم ${egp(net)} جنيه — مبيعات ${egp(data.owner.monthSalesPiasters)} جنيه ناقص تكلفة بضاعة ${egp(data.owner.monthCostPiasters)} جنيه ومصروفات ${egp(data.owner.monthExpensesPiasters)} جنيه.`;
+      }
+      case "month-sales":
+        return `مبيعات آخر ٢٥ يوم ${egp(data.owner.monthSalesPiasters)} جنيه، وبيع النهاردة لحد دلوقتي ${egp(sales)} جنيه.`;
       case "target": {
         if (isCashier) {
           const branch = data.branches.find((b) => b.id === data.user.branchId);
@@ -365,43 +396,43 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
         return `${short.length ? `تحت الحد دلوقتي: ${short.slice(0, 4).map((x) => `${x.prod.name} في ${x.branch.name} باقي ${qtyLabel(x.have, x.prod.sellBy)} والحد ${qtyLabel(x.prod.minStockQtyMilli, x.prod.sellBy)}`).join("، ")}${short.length > 4 ? `، ولسه ${ar(short.length - 4)} غيرهم` : ""}. ` : ""}${tomorrow.length ? `${short.length ? "وبكرة" : "بكرة"} ناقص: ${tomorrow.map(({ f, n }) => `${f.productName} ${qtyLabel(n.needQtyMilli, f.sellBy)} في ${n.branchName}`).join("، ")}.` : ""}`.trim();
       }
       case "expiry": {
-        const soon = data.inventory
-          .filter((i) => i.expiresAt && new Date(i.expiresAt).getTime() < Date.now() + 86400_000 && (isFactory || !i.isIngredient))
+        const scoped = data.inventory.filter((i) => isFactory || !i.isIngredient);
+        const expired = scoped.filter((i) => i.expiresAt && new Date(i.expiresAt).getTime() <= Date.now())
           .sort((a, b) => String(a.expiresAt).localeCompare(String(b.expiresAt)));
-        const nearestIng = isFactory ? data.inventory
-          .filter((i) => i.isIngredient && i.expiresAt)
-          .sort((a, b) => String(a.expiresAt).localeCompare(String(b.expiresAt)))[0] : undefined;
-        const ingDays = nearestIng?.expiresAt ? Math.ceil((new Date(nearestIng.expiresAt).getTime() - Date.now()) / 86400_000) : null;
-        const ingLine = nearestIng && ingDays !== null && ingDays > 1
-          ? ` وأقرب خامة تنتهي ${nearestIng.itemName} بعد ${ar(ingDays)} أيام.` : "";
-        if (soon.length)
-          return `صلاحيتها بتخلص النهاردة: ${soon.slice(0, 3).map((i) => `${i.itemName} (${qtyLabel(i.qtyMilli, i.sellBy)}) في ${i.branchName}`).join("، ")}.${ingLine}`;
-        const nearest = data.inventory
-          .filter((i) => i.expiresAt && (isFactory || !i.isIngredient))
+        const soon = scoped.filter((i) => i.expiresAt && new Date(i.expiresAt).getTime() > Date.now()
+          && new Date(i.expiresAt).getTime() < Date.now() + 86400_000)
+          .sort((a, b) => String(a.expiresAt).localeCompare(String(b.expiresAt)));
+        const capNote = data.meta.truncated.inventory ? " (قائمة التشغيلات مسقوفة — الأقرب انتهاءً هو اللي باين)" : "";
+        if (expired.length || soon.length)
+          return `${expired.length ? `منتهي واعزله: ${expired.slice(0, 3).map((i) => `${i.itemName} (${qtyLabel(i.qtyMilli, i.sellBy)}) في ${i.branchName}`).join("، ")}${expired.length > 3 ? `، ولسه ${ar(expired.length - 3)} غيرهم` : ""}. ` : ""}${soon.length ? `صلاحيتها بتخلص النهاردة: ${soon.slice(0, 3).map((i) => `${i.itemName} (${qtyLabel(i.qtyMilli, i.sellBy)}) في ${i.branchName}`).join("، ")}.` : ""}${capNote}`.trim();
+        const nearest = scoped.filter((i) => i.expiresAt && new Date(i.expiresAt).getTime() > Date.now())
           .sort((a, b) => String(a.expiresAt).localeCompare(String(b.expiresAt)))[0];
         if (nearest?.expiresAt) {
-          const days = Math.ceil((new Date(nearest.expiresAt).getTime() - Date.now()) / 86400_000);
-          return `مفيش حاجة صلاحيتها بتخلص النهاردة. أقرب حاجة ${nearest.itemName} في ${nearest.branchName} تنتهي بعد ${ar(days)} ${days === 1 ? "يوم" : "أيام"}.${ingLine}`;
+          const days = Math.max(1, Math.ceil((new Date(nearest.expiresAt).getTime() - Date.now()) / 86400_000));
+          return `مفيش حاجة منتهية ولا صلاحيتها بتخلص النهاردة. أقرب حاجة ${nearest.itemName} في ${nearest.branchName} تنتهي بعد ${ar(days)} ${days === 1 ? "يوم" : "أيام"}.${capNote}`;
         }
-        return `مفيش حاجة قربت صلاحيتها تخلص النهاردة.${ingLine}`;
+        return `مفيش تشغيلات بتاريخ صلاحية قريب.${capNote}`;
       }
       case "reorder": {
         const low = data.ops.reorder.filter((r) => r.coverDays < 7).slice(0, 3);
         if (!low.length) return "الخامات مكفية الأسبوع ده.";
         const expOf = (name: string) => {
-          const batch = data.inventory.filter((i) => i.isIngredient && i.expiresAt && i.itemName.includes(name))
+          const batch = data.inventory.filter((i) => i.isIngredient && i.expiresAt && normName(i.itemName) === normName(name))
             .sort((a, b) => String(a.expiresAt).localeCompare(String(b.expiresAt)))[0];
           if (!batch?.expiresAt) return "";
           const days = Math.ceil((new Date(batch.expiresAt).getTime() - Date.now()) / 86400_000);
-          return days > 0 ? ` وأقرب تشغيلة منه تنتهي بعد ${ar(days)} أيام` : " وفيه تشغيلة منه انتهت — اعزلها";
+          return days > 0 ? ` وأقرب تشغيلة منه تنتهي بعد ${ar(days)} أيام` : " وفيه تشغيلة منه انتهت — اعزلها، ومش محسوبة في الباقي";
         };
-        return `خامات قربت تخلص من المخزن: ${low.map((r) => `${r.name} يكفي ${ar(Math.round(r.coverDays))} يوم${expOf(r.name)}`).join("، ")}. اطلب من بدري.`;
+        return `خامات قربت تخلص من المخزن: ${low.map((r) => `${r.name} يكفي ${ar(Math.round(r.coverDays))} يوم${expOf(r.name)}`).join("، ")}${data.meta.truncated.reorder ? "، ولسه خامات غيرها تحت" : ""}. اطلب من بدري.`;
       }
       case "price": case "stock": {
-        const m = q ? findProduct(q) : { kind: "none" as const, all: [] };
+        const branchInQ = q ? match(data.branches.filter((b) => b.kind === "SHOP"), q) : { kind: "none" as const, all: [] };
+        const branch = branchInQ.kind === "one" ? branchInQ.all[0] : null;
+        const productQ = q && branch ? normName(q).replace(normName(branch.name), "").trim() : q;
+        const m = productQ ? findProduct(productQ) : { kind: "none" as const, all: [] };
         if (m.all.length) return m.all.slice(0, 3).map((p) => topic === "price"
-          ? `${p.name}: ${egp(p.pricePiasters)} جنيه ${p.sellBy === "WEIGHT" ? "الكيلو" : p.sellBy === "BOX" ? "العلبة" : "القطعة"}.`
-          : `باقي ${p.name} ${qtyLabel(branchStock(p), p.sellBy)} ${isCashier ? "في فرعك" : "في كل الفروع"}.`).join(" ");
+          ? `${p.name}${m.all.length > 1 ? ` (${p.category})` : ""}: ${egp(p.pricePiasters)} جنيه ${p.sellBy === "WEIGHT" ? "الكيلو" : p.sellBy === "BOX" ? "العلبة" : "القطعة"}.`
+          : `باقي ${p.name}${m.all.length > 1 ? ` (${p.category})` : ""} ${qtyLabel(branch ? (p.stockByBranch[branch.id] ?? 0) : branchStock(p), p.sellBy)} ${branch ? `في ${branch.name}` : isCashier ? "في فرعك" : "في كل الفروع"}.`).join(" ");
         if (topic === "price") return `مش لاقي صنف اسمه ${q ?? ""}.`;
         const short = branchShortages().filter((x) => !isCashier || x.branch.id === data.user.branchId);
         if (short.length)
@@ -487,11 +518,12 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
         return `المخزون الحالي يكفي توقّع بكرة — مفيش إنتاج مقترح.${err}`;
       }
       case "messages": {
-        const openM = data.messages.filter((m) => m.status !== "DONE");
+        const openM = data.messages.filter((m) => m.status !== "DONE")
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         if (!openM.length) return "مفيش رسايل مفتوحة.";
         return customer
           ? `عندك ${ar(openM.length)} رسالة مفتوحة.`
-          : `عندك ${ar(openM.length)} رسالة مفتوحة، أحدثهم: «${openM[0].title}».`;
+          : `عندك ${ar(openM.length)} رسالة مفتوحة، أحدثهم: «${openM[openM.length - 1].title}»، وأقدمهم: «${openM[0].title}»${data.meta.truncated.messages ? " (القائمة مسقوفة)" : ""}.`;
       }
       case "held": {
         const held = data.heldInvoices;
@@ -533,6 +565,12 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
           })),
         };
         const prod = m.all[0];
+        if (prod.sellBy === "WEIGHT" && !it.explicitQty) return { blocked: L(
+          `${prod.name} بيتباع بالكيلو — قول الكمية، زي: ضيف نص كيلو ${prod.name}.`,
+          `${prod.name} is sold by weight — say the quantity, e.g. add half a kilo.`) };
+        if (prod.sellBy === "WEIGHT" && it.explicitQty && !it.unit) return { blocked: L(
+          `${prod.name} بيتباع بالكيلو — قصدك كيلو ولا جرام؟ قول: ضيف ${it.qtyMilli / 1000} كيلو ${prod.name}، أو بالجرام.`,
+          `${prod.name} is sold by weight — kilos or grams? Say it with the unit.`) };
         const unitOk = !it.unit || (prod.sellBy === "WEIGHT" && (it.unit === "kg" || it.unit === "g"))
           || (prod.sellBy === "PIECE" && it.unit === "piece") || (prod.sellBy === "BOX" && it.unit === "box");
         if (!unitOk) return { blocked: L(
@@ -562,14 +600,11 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
       };
     }
     if (v.kind === "production") {
-      const recipes = data.recipes.map((r) => ({ ...r, name: r.productName }));
+      const recipes = data.recipes.filter((r) => r.active).map((r) => ({ ...r, name: r.productName }));
       const m = match(recipes, v.productQuery);
       if (m.kind === "none") return {
-        choices: recipes.slice(0, 4).map((r) => ({
-          label: r.productName, sub: L("وصفة إنتاج", "Production recipe"),
-          run: () => present({ ...v, productQuery: r.productName }),
-        })),
-        blocked: `مش لاقي وصفة «${v.productQuery}» — اختار من الوصفات:`,
+        blocked: L(`مش لاقي وصفة «${v.productQuery}» — قول اسم الوصفة زي ما هي في الإنتاج.`,
+          `No recipe named “${v.productQuery}” — say the recipe name as listed.`),
       };
       if (m.kind === "ambiguous") return {
         choices: m.all.map((r) => ({
@@ -593,7 +628,9 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
       if (v.branchQuery) {
         const q = normName(v.branchQuery);
         const f = pending.filter((t) => normName(t.fromName).includes(q) || normName(t.toName).includes(q));
-        if (f.length) pending = f;
+        if (!f.length) return { blocked: L(`مفيش تحويل مستني لفرع «${v.branchQuery}» دلوقتي.`,
+          `No pending transfer for “${v.branchQuery}” right now.`) };
+        pending = f;
       }
       if (!pending.length) return { blocked: "مفيش تحويل مستني اعتماد دلوقتي." };
       const detailOf = (t: Snapshot["transfers"][number]) =>
@@ -614,7 +651,9 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
       if (v.nameQuery) {
         const q = normName(v.nameQuery);
         const f = cands.filter((c) => normName(c.customerName).includes(q) || normName(c.description).includes(q));
-        if (f.length) cands = f;
+        if (!f.length) return { blocked: L(`مفيش طلب تورتة باسم «${v.nameQuery}» في الطابور دلوقتي.`,
+          `No cake order for “${v.nameQuery}” in the queue right now.`) };
+        cands = f;
       }
       if (!cands.length) return { blocked: "مفيش طلب تورتة مستني تحضير دلوقتي." };
       const detailOf = (c: Snapshot["cakes"][number]) =>
@@ -638,6 +677,11 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
         })),
       };
       const prod = m.all[0];
+      const unitOk = !v.unit || (prod.sellBy === "WEIGHT" && (v.unit === "kg" || v.unit === "g"))
+        || (prod.sellBy === "PIECE" && v.unit === "piece") || (prod.sellBy === "BOX" && v.unit === "box");
+      if (!unitOk || (prod.sellBy === "WEIGHT" && !v.unit)) return { blocked: L(
+        `${prod.name} بيتباع ${prod.sellBy === "WEIGHT" ? "بالكيلو" : prod.sellBy === "BOX" ? "بالعلبة" : "بالقطعة"} — قول كمية التحويل بنفس الوحدة عشان ما أخمّنش.`,
+        `${prod.name} is sold by ${prod.sellBy === "WEIGHT" ? "weight" : prod.sellBy === "BOX" ? "the box" : "the piece"} — say the transfer quantity in that unit.`) };
       const from = isCashier ? factoryBranch : (factoryBranch ?? data.branches[0]);
       const targets = isCashier ? shops.filter((b) => b.id === data.user.branchId) : shops;
       let target = targets.length === 1 ? targets[0] : undefined;
@@ -672,10 +716,18 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
         if (role !== "OWNER" && role !== "ADMIN") return { blocked: "الإعلان العام من المالك أو المدير بس — ابعت لفرعك." };
         return { resolved: { detail: `إعلان للكل: «${v.text}»` } };
       }
+      const branchMatch = v.scope === "branch" && v.branchQuery
+        ? match(data.branches.filter((b) => b.kind === "SHOP"), v.branchQuery) : null;
+      if (branchMatch?.kind === "ambiguous") return {
+        choices: branchMatch.all.map((b) => ({
+          label: b.name, sub: L("ابعت لفرع ده", "Send to this branch"),
+          run: () => present({ ...v, branchQuery: b.name, scope: "branch" as const }),
+        })),
+        blocked: L("قصدك أنهي فرع؟ اختار:", "Which branch? Pick:"),
+      };
       const target = v.scope === "factory"
         ? data.branches.find((b) => b.kind === "FACTORY")
-        : data.branches.filter((b) => b.kind === "SHOP")
-            .find((b) => v.branchQuery && normName(b.name).includes(normName(v.branchQuery)));
+        : branchMatch?.kind === "one" ? branchMatch.all[0] : undefined;
       if (target && isCashier && target.id !== data.user.branchId && target.kind !== "FACTORY")
         return { blocked: L("تقدر تبعت لفرعك أو للمصنع بس.", "You can message your branch or the factory only.") };
       if (!target) return {
@@ -718,10 +770,33 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
         || (prod.sellBy === "PIECE" && v.unit === "piece") || (prod.sellBy === "BOX" && v.unit === "box");
       if (!unitOk) return { blocked: L(`${prod.name} بيتباع ${prod.sellBy === "WEIGHT" ? "بالكيلو" : prod.sellBy === "BOX" ? "بالعلبة" : "بالقطعة"} — قول كمية الهالك بنفس الوحدة.`,
         `${prod.name} is sold by ${prod.sellBy === "WEIGHT" ? "weight" : prod.sellBy === "BOX" ? "the box" : "the piece"} — say the waste quantity in that unit.`) };
-      const have = branchStock(prod);
-      const warn = isCashier && have < v.qtyMilli ? ` تنبيه: باقي ${prod.name} في فرعك ${qtyLabel(have, prod.sellBy)} بس.` : "";
-      return { resolved: { productId: prod.id, qtyMilli: v.qtyMilli,
-        detail: `تسجيل هالك ${qtyLabel(v.qtyMilli, prod.sellBy)} ${prod.name} في فرعك — السبب: ${v.reason}.${warn}` } };
+      const wasteTargets = isCashier ? data.branches.filter((b) => b.id === data.user.branchId)
+        : isFactory ? data.branches.filter((b) => b.kind === "FACTORY")
+        : data.branches.filter((b) => b.kind === "SHOP");
+      let wasteBranch = wasteTargets.length === 1 ? wasteTargets[0] : undefined;
+      if (!wasteBranch && v.branchQuery) {
+        const bm = match(wasteTargets, v.branchQuery);
+        if (bm.kind === "ambiguous") return {
+          choices: bm.all.map((b) => ({
+            label: b.name, sub: L("هالك في الفرع ده", "Waste at this branch"),
+            run: () => present({ ...v, branchQuery: b.name }),
+          })),
+          blocked: L("هالك أنهي فرع؟ اختار:", "Waste at which branch? Pick:"),
+        };
+        if (bm.kind === "one") wasteBranch = bm.all[0];
+        else return { blocked: L(`مش لاقي فرع «${v.branchQuery}».`, `No branch named “${v.branchQuery}”.`) };
+      }
+      if (!wasteBranch) return {
+        choices: wasteTargets.map((b) => ({
+          label: b.name, sub: L("هالك في الفرع ده", "Waste at this branch"),
+          run: () => present({ ...v, branchQuery: b.name }),
+        })),
+        blocked: L("هالك أنهي فرع؟ اختار:", "Waste at which branch? Pick:"),
+      };
+      const have = prod.stockByBranch[wasteBranch.id] ?? 0;
+      const warn = have < v.qtyMilli ? ` تنبيه: باقي ${prod.name} في ${wasteBranch.name} ${qtyLabel(have, prod.sellBy)} بس.` : "";
+      return { resolved: { productId: prod.id, qtyMilli: v.qtyMilli, branchId: wasteBranch.id,
+        detail: `تسجيل هالك ${qtyLabel(v.qtyMilli, prod.sellBy)} ${prod.name} في ${wasteBranch.name} — السبب: ${v.reason}.${warn}` } };
     }
     if (v.kind === "cake-deliver") {
       let cands = data.cakes.filter((c) => c.status === "READY")
@@ -730,7 +805,9 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
       if (v.nameQuery) {
         const q = normName(v.nameQuery);
         const f = cands.filter((c) => normName(c.customerName).includes(q) || normName(c.description).includes(q));
-        if (f.length) cands = f;
+        if (!f.length) return { blocked: L(`مفيش طلب تورتة باسم «${v.nameQuery}» في الطابور دلوقتي.`,
+          `No cake order for “${v.nameQuery}” in the queue right now.`) };
+        cands = f;
       }
       if (!cands.length) return { blocked: L("مفيش تورتة جاهزة للاستلام في فرعك دلوقتي — التسليم بعد ما تبقى جاهزة.", "No cake is ready for pickup at your branch right now.") };
       const balanceOf = (c: Snapshot["cakes"][number]) => Math.max(0, c.totalPiasters - c.depositPiasters - c.collectedPiasters);
@@ -785,16 +862,25 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
     if (v.kind === "navigate") {
       const roles = SCREEN_ROLES[v.screen];
       if (roles && !roles.includes(role)) { setAnswer("الشاشة دي مش من صلاحيات دورك."); return; }
+      // زبون واقف: التنقل لشاشات داخلية بيكشف أرقام — الكاشير بس
+      if (customer && v.screen !== "pos") {
+        setAnswer("ده شغل داخلي والزبون واقف. اقفل وضع زبون واقف الأول."); return;
+      }
       go(v.screen); notify(v.readback); close(false); return; // من غير فوكس: Enter اللي نفّذ ما يرجعش يفتح اللوح
     }
     // أمر داخلي والزبون واقف: ما يتعرضش على الشاشة أصلًا، مش بس ما يتقالش
-    const internalKind = v.kind === "production" || v.kind === "transfer-approve" || v.kind === "transfer-create" || v.kind === "cake-advance" || v.kind === "message-send" || v.kind === "transfer-receive" || v.kind === "waste-record" || v.kind === "cake-deliver";
+    const internalKind = v.kind === "production" || v.kind === "transfer-approve" || v.kind === "transfer-create" || v.kind === "cake-advance" || v.kind === "message-send" || v.kind === "transfer-receive" || v.kind === "waste-record" || v.kind === "cake-deliver" || v.kind === "pos-recall";
     if (customer && internalKind) {
       setIntent(null); setResolved(null); setChoices([]);
       setAnswer("ده شغل داخلي والزبون واقف. اقفل وضع زبون واقف الأول.");
       return;
     }
+    voiceKey.rotate(); // أمر جديد = مفتاح جديد؛ إعادة تأكيد نفس الأمر بنفس المفتاح
     setIntent(v); setPin(""); setChoices([]); setResolved(null); setAnswer("");
+    if (v.kind === "production") {
+      setActualText(v.actualQtyMilli ? String(v.actualQtyMilli / 1000) : "");
+      setWasteReason(v.wasteReason ?? "");
+    }
     const p = prepare(v);
     if (p.blocked && !p.choices?.length) { setIntent(null); setAnswer(p.blocked); lastAnswerRef.current = p.blocked; return; }
     if (p.blocked) setAnswer(p.blocked);
@@ -822,6 +908,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
       : "الأمر ده مش متاح لدورك.";
 
   const handle = (raw: string) => {
+    if (busy) return; // أمر جديد أثناء التنفيذ ما يتداسش ولا يتداس عليه في الـfinally
     const trimmed = raw.trim(); if (!trimmed) return;
     setText(trimmed);
     // اختيار بالصوت: «الأول / التاني / ٢» بدل لمس الاختيارات وإيديه وسخة
@@ -845,7 +932,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
       }
     }
     // سؤال مركّب يتجاوب مركّب: «بيعنا كام والهامش كام؟» إجابتين مش واحدة
-    const parts = trimmed.split(/\s+و(?=[\u0600-\u06FF])|\s+and\s+/i).map((s) => s.trim()).filter(Boolean);
+    const parts = trimmed.split(/\s+و(?=(?:الهامش|المبيعات|بيعنا|الهالك|المصروفات|الموردين|الدرج|التورت|الرسايل|خطة|أحسن|احسن|أضعف|اضعف|صافي|الهدف|الورديات|التحويلات|الصلاحية|باقي|سعر))|\s+and\s+(?=(?:the\s+)?(?:margin|sales|waste|expenses|suppliers|drawer|cakes|messages|forecast|best|weakest|net|target|shifts|transfers|stock|price))/i).map((s) => s.trim()).filter(Boolean);
     if (parts.length > 1) {
       const topics = parts.map((s) => parseVoice(s, { lastIntent: lastIntentRef.current }))
         .filter((x) => x.kind === "query") as Extract<VoiceIntent, { kind: "query" }>[];
@@ -923,11 +1010,8 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
           : "I need a bit more detail — pick below or say it again with the item and quantity.")
         : v.readback;
       setAnswer(clarifyMsg); lastAnswerRef.current = clarifyMsg;
-      if (v.code === "missing-product" && /تنتج|وصفة/.test(v.readback)) {
-        setChoices(data.recipes.slice(0, 4).map((r) => ({
-          label: r.productName, sub: L("انتج تشغيلة", "Produce one batch"),
-          run: () => handle(`انتج تشغيلة ${r.productName}`),
-        })));
+      if (false) {
+        setChoices([]);
       } else {
         setChoices(v.options.map((o) => ({
           label: en ? o.replace(/^ضيف /, "Add ").replace(/^باقي /, "Remaining ").replace(/ كام$/, " — how much is left?") : o,
@@ -993,6 +1077,10 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
 
   const confirm = async () => {
     if (!intent || busy || choices.length) return;
+    if (customer && ["production", "transfer-approve", "transfer-create", "cake-advance",
+      "message-send", "transfer-receive", "waste-record", "cake-deliver", "pos-recall"].includes(intent.kind)) {
+      setAnswer("ده شغل داخلي والزبون واقف. اقفل وضع زبون واقف الأول."); return;
+    }
     setBusy(true);
     try {
       let stepUpToken: string | undefined;
@@ -1002,7 +1090,11 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
           : intent.kind === "transfer-receive" ? "transfer-receive"
           : intent.kind === "waste-record" ? "waste-record"
           : intent.kind === "cake-deliver" ? "cake-deliver" : "cake-advance";
-        const ok = await verifyPinAction(pin, action);
+        const entityId = intent.kind === "production" ? resolved?.recipeId
+          : intent.kind === "transfer-approve" || intent.kind === "transfer-receive" ? resolved?.transferId
+          : intent.kind === "waste-record" ? resolved?.productId
+          : resolved?.cakeId;
+        const ok = await verifyPinAction(pin, action, entityId ? { entityId } : undefined);
         if (!ok.ok) { notify(ok.error, true); setPin(""); pinRef.current?.focus(); return; }
         stepUpToken = ok.token;
       }
@@ -1020,12 +1112,15 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
         const factory = data.branches.find((b) => b.kind === "FACTORY") ?? data.branches[0];
         const r = data.recipes.find((x) => x.id === resolved.recipeId)!;
         const expected = r.yieldQtyMilli * intent.batches;
-        const actualQtyMilli = actualText.trim() ? Math.round(parseFloat(actualText.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))) * 1000) : expected;
+        // الفعلي لازم يتقال/يتكتب صراحة — افتراضه = المتوقع بيخفي الهالك
+        if (!actualText.trim()) { notify(L("اكتب أو قول الناتج الفعلي اللي طلع فعلًا", "Enter or say the actual output"), true); return; }
+        const actualQtyMilli = Math.round(parseFloat(actualText.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))) * 1000);
         if (!Number.isFinite(actualQtyMilli) || actualQtyMilli <= 0) { notify(L("اكتب الناتج الفعلي اللي طلع", "Enter the actual output"), true); return; }
         if (actualQtyMilli < expected && !wasteReason.trim()) { notify(L("الناتج أقل من المتوقع — اكتب سبب الهالك", "Output below expected — enter the waste reason"), true); return; }
         const res = await productionAction({
           recipeId: r.id, branchId: factory.id, batchCount: intent.batches,
           actualQtyMilli, wasteReason: wasteReason.trim() || undefined, stepUpToken,
+          idempotencyKey: voiceKey.key,
         });
         if (!res.ok) { notify(res.error, true); return; }
         notify(res.message ?? "اتسجل الإنتاج"); refresh();
@@ -1040,6 +1135,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
         const res = await transferCreateAction({
           fromBranchId: from.id, toBranchId: resolved.branchId,
           lines: [{ productId: resolved.productId, qtyMilli: resolved.qtyMilli }],
+          idempotencyKey: voiceKey.key,
         });
         if (!res.ok) { notify(res.error, true); return; }
         notify(res.message ?? "اتعمل التحويل ومستني اعتماد المدير"); refresh();
@@ -1057,13 +1153,14 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
         if (!res.ok) { notify(res.error, true); return; }
         notify(res.message ?? "اتستلم التحويل"); refresh();
       } else if (intent.kind === "waste-record") {
-        if (!resolved?.productId || !resolved.qtyMilli || !data.user.branchId) { notify(L("اختار الصنف الأول", "Pick the item first"), true); return; }
-        const res = await wasteAction({ branchId: data.user.branchId, productId: resolved.productId, qtyMilli: resolved.qtyMilli, reason: intent.reason, stepUpToken });
+        const wasteBranchId = resolved?.branchId ?? data.user.branchId;
+        if (!resolved?.productId || !resolved.qtyMilli || !wasteBranchId) { notify(L("اختار الصنف والفرع الأول", "Pick the item and branch first"), true); return; }
+        const res = await wasteAction({ branchId: wasteBranchId, productId: resolved.productId, qtyMilli: resolved.qtyMilli, reason: intent.reason, stepUpToken, idempotencyKey: voiceKey.key });
         if (!res.ok) { notify(res.error, true); return; }
         notify(res.message ?? "اتسجل الهالك"); refresh();
       } else if (intent.kind === "cake-deliver") {
         if (!resolved?.cakeId) { notify(L("اختار الطلب الأول", "Pick the order first"), true); return; }
-        const res = await cakeCollectAction(resolved.cakeId, stepUpToken);
+        const res = await cakeCollectAction(resolved.cakeId, stepUpToken, { idempotencyKey: voiceKey.key });
         if (!res.ok) { notify(res.error, true); return; }
         notify(res.message ?? "اتسلّم واتقبض الباقي"); refresh();
       } else if (intent.kind === "pos-hold") {
@@ -1082,6 +1179,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
         if (!res.ok) { notify(res.error, true); return; }
         notify("اتقدم طلب التورتة"); refresh();
       }
+      voiceKey.rotate();
       setIntent(null); setResolved(null); setText(""); setPin("");
     } catch (e) { notify(e instanceof Error ? e.message : "حصل خطأ", true); }
     finally { setBusy(false); }
@@ -1128,7 +1226,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
         <section className="bg-panel rounded-[28px] px-9 py-9 flex flex-col items-center text-center">
           <p aria-live="polite" className="text-[19px] font-semibold text-grey min-h-[28px]">
             {supported ? status : L("المتصفح ده ما فيهوش تعرّف صوت — اكتب الأمر", "No speech recognition here — type the command")}</p>
-          <button onClick={listening ? () => recRef.current?.stop() : listen} disabled={!supported}
+          <button onClick={listening ? () => recRef.current?.stop() : listen} disabled={!supported || busy}
             aria-label={listening ? L("وقف السمع", "Stop listening") : L("اضغط واتكلم", "Tap and speak")}
             aria-pressed={listening}
             className={`mt-5 w-[92px] h-[92px] rounded-full ds-press-lg grid place-items-center text-onaccent disabled:opacity-40 bg-accent focus-visible:outline-4 focus-visible:outline-offset-4 ${listening ? "ring-8 ring-pinksoft animate-pulse" : ""}`}>
@@ -1144,11 +1242,11 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
           </div>
           <div className="mt-auto pt-9 w-full">
             <div className="flex items-center gap-3">
-              <input ref={inputRef} value={text} onChange={(e) => setText(e.target.value)}
+              <input ref={inputRef} value={text} disabled={busy} onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && handle(text)}
                 placeholder={L("أو اكتب الأمر…", "Or type the command…")} aria-label={L("اكتب الأمر", "Type the command")}
                 className="flex-1 min-w-0 h-[64px] px-6 rounded-[18px] bg-panel2 outline-none text-[19px] font-medium placeholder:text-faint focus-visible:ring-4" />
-              <button onClick={() => handle(text)} className="min-h-[64px] px-7 rounded-[18px] bg-accent text-onaccent text-[18px] font-bold shrink-0 ds-press">{L("نفذ", "Go")}</button>
+              <button onClick={() => handle(text)} disabled={busy} className="min-h-[64px] px-7 rounded-[18px] bg-accent text-onaccent text-[18px] font-bold shrink-0 ds-press disabled:opacity-45">{L("نفذ", "Go")}</button>
             </div>
             
           </div>
@@ -1161,9 +1259,9 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
             <p className="mt-8 text-[30px] font-bold leading-snug">{answer || L("قصدك أنهي واحد؟", "Which one?")}</p>
             <div className="flex flex-col gap-3 mt-6">
               {choices.map((c) => (
-                <button key={c.label} onClick={c.run}
+                <button key={c.label} onClick={c.run} disabled={busy}
                   className="text-start min-h-[72px] rounded-[18px] bg-panel2 text-ink px-6 py-4 hover:bg-white focus-visible:outline-4">
-                  <span className="block text-[21px] font-bold leading-snug">{c.label}</span>
+                  <span data-no-i18n className="block text-[21px] font-bold leading-snug">{c.label}</span>
                   {c.sub && <span className="block mt-1 text-[16px] text-grey">{c.sub}</span>}
                 </button>))}
               <button onClick={() => handle(L("إلغاء", "cancel"))}
@@ -1205,7 +1303,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
           <div className="flex flex-col gap-3 mt-5">
             {examples.map((e) => {
               const cmd = en ? e.commandEn : e.command;
-              return <button key={e.label} onClick={() => handle(cmd)}
+              return <button key={e.label} onClick={() => handle(cmd)} disabled={busy}
                 className="text-start min-h-[56px] rounded-[20px] bg-panel2 px-6 py-3 hover:text-accent focus-visible:outline-4">
                 <span className="block text-[20px] font-bold leading-snug">{en ? e.labelEn : e.label}</span>
                 <span className="block mt-2 text-[17px] leading-relaxed text-grey">«{cmd}»</span>

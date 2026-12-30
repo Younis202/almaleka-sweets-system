@@ -1,8 +1,8 @@
 import { chromium } from "playwright";
 import fs from "node:fs";
-const out = `/home/hatch/workspace/almaleka/qa/manager10`;
+const out = `qa-out/manager10`;
 fs.mkdirSync(out, { recursive: true });
-const base = "http://localhost:3123";
+const base = (process.env.BASE ?? "http://localhost:3123") + "";
 const b = await chromium.launch();
 const log = [];
 const say = (s) => { log.push(s); console.log(s); };

@@ -1,8 +1,8 @@
 import { chromium } from "playwright";
 import fs from "node:fs";
-const out = "/home/hatch/workspace/almaleka/qa/factory";
+const out = "qa-out/factory";
 fs.mkdirSync(out, { recursive: true });
-const base = "http://localhost:3123";
+const base = (process.env.BASE ?? "http://localhost:3123") + "";
 const b = await chromium.launch();
 const report = { errors: [], screens: [], actions: [], leaks: [] };
 const arD = { "0":"٠","1":"١","2":"٢","3":"٣","4":"٤","5":"٥","6":"٦","7":"٧","8":"٨","9":"٩" };

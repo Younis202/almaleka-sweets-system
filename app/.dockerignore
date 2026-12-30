@@ -1,7 +1,16 @@
 node_modules
 .next
+.git
 .env
-prisma/dev.db*
+.env.*
+!.env.example
+prisma/*.db
+prisma/*.db-journal
+prisma/*.db-wal
+prisma/*.db-shm
+**/*.db
 backups
 src/generated
 tsconfig.tsbuildinfo
+qa-out
+*.log

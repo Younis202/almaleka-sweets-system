@@ -1,12 +1,26 @@
+// Smoke: demo server must be running first (npm run dev:demo, port 3123).
+// One-time browser install: npx playwright install chromium
+// Override target with BASE=http://localhost:3123 npm run qa:smoke
 import { chromium } from "playwright";
-const b = await chromium.launch(); const page = await b.newPage({ viewport:{width:1920,height:1080} });
-await page.goto("http://localhost:3111",{waitUntil:"networkidle"});
-await page.getByRole("button",{name:/الكاشير/}).first().click(); await page.waitForTimeout(300);
-const before = await page.locator("text=الإجمالي").locator("..").innerText();
-await page.getByRole("button",{name:/كنافة بالقشطة/}).first().click(); await page.waitForTimeout(300);
-const after = await page.locator("text=الإجمالي").locator("..").innerText();
-console.log("POS total before/after add kunafa 0.5kg:", JSON.stringify(before), "->", JSON.stringify(after));
-await page.getByRole("button",{name:/الإنتاج والوصفات/}).first().click(); await page.waitForTimeout(300);
-await page.getByRole("button",{name:"٨",exact:true}).click(); await page.waitForTimeout(300);
-console.log("production 8 batches cost visible:", await page.locator("text=تكلفة ٨ تشغيلة").count());
+const BASE = process.env.BASE ?? "http://localhost:3123";
+let b;
+try { b = await chromium.launch(); }
+catch { console.error("Chromium مش متثبت — شغّل مرة واحدة: npx playwright install chromium"); process.exit(1); }
+const page = await b.newPage({ viewport: { width: 1920, height: 1080 } });
+try {
+  await page.goto(`${BASE}/login`, { waitUntil: "networkidle", timeout: 15000 });
+} catch { console.error(`الديمو مش شغال على ${BASE} — شغّل npm run dev:demo الأول`); await b.close(); process.exit(1); }
+// Demo quick-login (owner). In production these buttons must not exist —
+// that gate is frontend/backend (login-form), this script only uses demo.
+const roleBtn = page.locator("button").filter({ hasText: /المالك|Owner/ }).first();
+if (await roleBtn.count()) { await roleBtn.click(); await page.waitForTimeout(300); }
+else {
+  await page.locator("input").first().fill("owner");
+  for (const d of [..."123456"].map((x) => "٠١٢٣٤٥٦٧٨٩"[+x]))
+    await page.getByRole("button", { name: d, exact: true }).click();
+}
+await page.locator("button").filter({ hasText: /^(دخول|Login|Sign in)$/ }).first().click();
+await page.waitForTimeout(3500);
+if (page.url().includes("/login")) { console.error("الدخول فشل — القاعدة مزروعة ديمو؟"); await b.close(); process.exit(1); }
+console.log("login ok ->", page.url());
 await b.close();

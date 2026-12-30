@@ -5,9 +5,9 @@ import { useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, pct, unitLabel } from "@/lib/format";
-import { Panel, bigInput } from "./shared";
+import { Panel, PinGate, bigInput } from "./shared";
 import {
-  branchTargetAction, productPriceAction, settingAction,
+  catalogSettingsAction, settingsBatchAction,
   userCreateAction, userResetPinAction, userToggleAction, anonymizeOldPhonesAction,
   deadLetterRetryAction, deadLetterDiscardAction,
 } from "@/app/actions";
@@ -15,7 +15,7 @@ import { useAction, type Notify } from "./use-action";
 import Catalog from "./catalog";
 import { ROLE_LABEL, ROLES, canManageUser, type Role } from "@/lib/domain/core";
 
-const edgeInput = "w-[150px] h-[60px] bg-panel rounded-[16px] px-4 text-center text-[22px] font-bold outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint shrink-0";
+const edgeInput = "w-[118px] sm:w-[150px] h-[60px] bg-panel rounded-[16px] px-4 text-center text-[22px] font-bold outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint shrink-0";
 function BigField({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block min-w-0">
@@ -26,9 +26,9 @@ function BigField({ label, children }: { label: string; children: React.ReactNod
 }
 function PanelTitle({ title, sub }: { title: string; sub?: string }) {
   return (
-    <div className="px-8 pt-7 pb-5 shrink-0">
+    <div className="px-5 sm:px-8 pt-7 pb-5 shrink-0">
       <h2 className="text-[25px] font-bold leading-snug">{title}</h2>
-      {sub && <div className="text-[17px] text-grey mt-2">{sub}</div>}
+      {sub && <div className="text-[17px] font-semibold text-accent mt-2.5">{sub}</div>}
     </div>
   );
 }
@@ -45,6 +45,22 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
   const [targetEdits, setTargetEdits] = useState<Record<string, string>>({});
   const [editId, setEditId] = useState<string | null>(null);
   const [resetPin, setResetPin] = useState("");
+  const [gate, setGate] = useState<null | { title: string; action: string;
+    binding?: { entityId?: string; amountPiasters?: number };
+    exec: (token: string) => void }>(null);
+  const settingOf = (k: string) => data.settings.find((x) => x.key === k)?.value ?? "";
+  const [ops, setOps] = useState({
+    leadDays: settingOf("ops.leadDays"), leadSigmaDays: settingOf("ops.leadSigmaDays"),
+    serviceLevel: settingOf("ops.serviceLevel")
+      ? String(Math.round(Number(settingOf("ops.serviceLevel")) * 1000) / 10) : "",
+    orderCost: settingOf("ops.orderCostPiasters")
+      ? String(Number(settingOf("ops.orderCostPiasters")) / 100) : "",
+    holding: settingOf("ops.holdingRateBpsPerYear")
+      ? String(Number(settingOf("ops.holdingRateBpsPerYear")) / 100) : "",
+    shelfLife: settingOf("ops.ingredientShelfLifeDays"),
+    packQty: settingOf("ops.packQtyMilli")
+      ? String(Number(settingOf("ops.packQtyMilli")) / 1000) : "",
+  });
   const { pending, run } = useAction(notify);
 
   const isOwner = data.user.role === "OWNER";
@@ -57,42 +73,67 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
   const pricesDirty = Object.values(priceEdits).some(Boolean) ||
     Object.values(targetEdits).some(Boolean) || wasteDirty;
 
-  const savePrices = () => run(async () => {
-    for (const p of data.products) {
-      if (!priceEdits[p.id]) continue;
-      const r = await productPriceAction(p.id, Math.round(parseNum(priceEdits[p.id]) * 100));
-      if (!r.ok) return r;
+  const dirtyCount = Object.values(priceEdits).filter(Boolean).length
+    + Object.values(targetEdits).filter(Boolean).length + (wasteDirty ? 1 : 0);
+  const savePrices = () => {
+    const badPrice = data.products.some((p) => priceEdits[p.id] && parseNum(priceEdits[p.id]) <= 0);
+    const badTarget = shops.some((b) => targetEdits[b.id] && parseNum(targetEdits[b.id]) < 0);
+    const waste = parseNum(wasteLimit);
+    if (badPrice) { notify("في سعر بصفر أو غلط — صلّحه قبل الحفظ", true); return; }
+    if (badTarget || waste < 0 || waste > 100) { notify("في هدف أو حد هالك بره المدى — صلّحه قبل الحفظ", true); return; }
+    const input = {
+      prices: data.products.filter((p) => priceEdits[p.id])
+        .map((p) => ({ id: p.id, pricePiasters: Math.round(parseNum(priceEdits[p.id]) * 100) })),
+      targets: shops.filter((b) => targetEdits[b.id])
+        .map((b) => ({ id: b.id, targetPiasters: Math.round(parseNum(targetEdits[b.id]) * 100) })),
+      ...(wasteDirty ? { wasteLimitBps: Math.round(waste * 100) } : {}),
+    };
+    setGate({ title: "حفظ الأسعار والأهداف", action: "settings",
+      binding: { entityId: "catalog-settings" },
+      exec: (token) => run(() => catalogSettingsAction({ ...input, stepUpToken: token }),
+        () => { setPriceEdits({}); setTargetEdits({}); }) });
+  };
+  const saveOps = () => {
+    const entries: { key: string; value: string }[] = [];
+    const push = (key: string, raw: string, conv: (n: number) => string) => {
+      const cur = settingOf(key);
+      const next = raw.trim() === "" ? "" : conv(parseNum(raw));
+      if (next !== cur) entries.push({ key, value: next });
+    };
+    push("ops.leadDays", ops.leadDays, (n) => String(n));
+    push("ops.leadSigmaDays", ops.leadSigmaDays, (n) => String(n));
+    push("ops.serviceLevel", ops.serviceLevel, (n) => String(n / 100));
+    push("ops.orderCostPiasters", ops.orderCost, (n) => String(Math.round(n * 100)));
+    push("ops.holdingRateBpsPerYear", ops.holding, (n) => String(Math.round(n * 100)));
+    push("ops.ingredientShelfLifeDays", ops.shelfLife, (n) => String(Math.round(n)));
+    push("ops.packQtyMilli", ops.packQty, (n) => String(Math.round(n * 1000)));
+    if (!entries.length) { notify("مفيش تغيير في إعدادات التشغيل", true); return; }
+    if (entries.some((e) => e.value !== "" && !(Number(e.value) >= 0))) {
+      notify("في قيمة تشغيل مش سليمة — صلّحها قبل الحفظ", true); return;
     }
-    for (const b of shops) {
-      if (!targetEdits[b.id]) continue;
-      const r = await branchTargetAction(b.id, Math.round(parseNum(targetEdits[b.id]) * 100));
-      if (!r.ok) return r;
-    }
-    if (wasteDirty) {
-      const r = await settingAction("wasteLimitBps", String(Math.round(parseNum(wasteLimit) * 100)));
-      if (!r.ok) return r;
-    }
-    return { ok: true as const, message: "اتحفظت الأسعار والأهداف" };
-  }, () => { setPriceEdits({}); setTargetEdits({}); });
+    setGate({ title: "حفظ إعدادات التشغيل والمخزون", action: "settings",
+      binding: { entityId: "ops-settings" },
+      exec: (token) => run(() => settingsBatchAction(entries, token, "ops-settings")) });
+  };
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto scroll-thin pe-1">
     <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 xl:min-h-[calc(100vh-220px)]">
       <Panel className="min-h-0">
         <PanelTitle title="المستخدمون والصلاحيات" />
-        <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 flex flex-col gap-4">
+        <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 flex flex-col gap-4">
           {users.map((u) => {
             const hero = u.id === ownerId;
             const editing = editId === u.id;
             return (
               <div key={u.id}
-                className={`rounded-[22px] px-7 py-6 shrink-0 ${hero ? "bg-accent text-onaccent ds-elev-hero" : "bg-panel2"}`}>
+                className={`rounded-[22px] px-7 py-6 shrink-0 ${hero ? "bg-pinksoft ring-2 ring-accent/35" : "bg-panel2"}`}>
                 <div className="flex items-center gap-5">
                   <div className="flex-1 min-w-0">
-                    <div className="text-[23px] font-bold leading-snug">{u.name}</div>
-                    <div className={`facts compact mt-3 ${hero ? "on-accent" : "in-row"}`} style={{gridTemplateColumns:"repeat(auto-fit,minmax(120px,1fr))"}}>
+                    <div data-no-i18n className="text-[23px] font-bold leading-snug">{u.name}</div>
+                    <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(120px,1fr))"}}>
                       <div className="fact"><span>الدور</span><b>{ROLE_LABEL[u.role as Role] ?? u.role}</b></div>
-                      <div className="fact"><span>المكان</span><b>{hero ? "كل حاجة" : u.branchName ?? "كل الفروع"}</b></div>
+                      <div className="fact"><span>المكان</span><b data-no-i18n>{hero ? "كل حاجة" : u.branchName ?? "كل الفروع"}</b></div>
                       <div className="fact"><span>الحالة</span><b className={!u.active && !hero ? "text-danger" : ""}>{u.active ? "نشط" : "موقوف"}</b></div>
                       {u.mustChangePin && <div className="fact"><span>الرقم</span><b>مؤقت</b></div>}
                     </div>
@@ -117,14 +158,20 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
                         </BigField>
                       </div>
                       <button disabled={pending || resetPin.length < 4}
-                        onClick={() => run(() => userResetPinAction(u.id, resetPin), () => { setEditId(null); setResetPin(""); })}
+                        onClick={() => setGate({ title: `تصفير رقم ${u.name}`, action: "users",
+                          binding: { entityId: u.id },
+                          exec: (token) => run(() => userResetPinAction(u.id, resetPin, token),
+                            () => { setEditId(null); setResetPin(""); }) })}
                         className={`h-[60px] px-6 rounded-[16px] text-[18px] font-bold whitespace-nowrap disabled:opacity-45 ${hero ? "bg-panel text-accent" : "bg-pinksoft text-accent hover:bg-panel"}`}>
                         {pending ? "بيصفّر…" : "تصفير الرقم"}
                       </button>
                     </div>
                     <button disabled={pending}
-                      onClick={() => run(() => userToggleAction(u.id, !u.active), () => setEditId(null))}
-                      className={`h-[56px] rounded-[16px] text-[18px] font-bold disabled:opacity-45 ${hero ? "bg-onaccent/15 text-onaccent" : u.active ? "bg-panel text-danger" : "bg-panel text-accent"}`}>
+                      onClick={() => setGate({ title: u.active ? `إيقاف ${u.name}` : `تفعيل ${u.name}`,
+                        action: "users", binding: { entityId: u.id },
+                        exec: (token) => run(() => userToggleAction(u.id, !u.active, token),
+                          () => setEditId(null)) })}
+                      className={`h-[56px] rounded-[16px] text-[18px] font-bold disabled:opacity-45 ${u.active ? "bg-panel text-danger" : "bg-panel text-accent"}`}>
                       {u.active ? "إيقاف المستخدم" : "تفعيل المستخدم"}
                     </button>
                   </div>
@@ -144,13 +191,13 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
             );
           })}
         </div>
-        <div className="shrink-0 px-8 py-6">
+        <div className="shrink-0 px-5 sm:px-8 py-6">
           {userForm ? (
             <div className="flex flex-col gap-4">
               <BigField label="الاسم">
                 <input value={name} onChange={(e) => setName(e.target.value)} className={bigInput} placeholder="اسم الموظف" />
               </BigField>
-              <div className="grid grid-cols-2">
+              <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-4">
                 <BigField label="الدور">
                   <select value={role} onChange={(e) => setRole(e.target.value)} className={`${bigInput} cursor-pointer`}>
                     {ROLES.filter((r) => canManageUser(data.user.role, r)).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
@@ -166,12 +213,12 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
               <BigField label="رقم مؤقت">
                 <input value={pin} onChange={(e) => setPin(e.target.value)} inputMode="numeric" placeholder="٤-٨ أرقام (المالك والمدير ٦+)" className={bigInput} />
               </BigField>
-              <div className="grid grid-cols-2">
+              <div className="grid grid-cols-2 gap-4">
                 <button disabled={pending || !name || pin.length < 4}
-                  onClick={() => run(
-                    () => userCreateAction({ name, role, branchId: branchId || undefined, pin }),
-                    () => { setUserForm(false); setName(""); setPin(""); },
-                  )}
+                  onClick={() => setGate({ title: "إنشاء مستخدم جديد", action: "users",
+                    exec: (token) => run(
+                      () => userCreateAction({ name, role, branchId: branchId || undefined, pin, stepUpToken: token }),
+                      () => { setUserForm(false); setName(""); setPin(""); }) })}
                   className="h-[60px] rounded-[18px] bg-panel2 text-accent text-[19px] font-bold hover:bg-pinksoft disabled:opacity-45">
                   {pending ? "بيعمل…" : "إنشاء المستخدم"}
                 </button>
@@ -192,8 +239,8 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
 
       <Panel className="min-h-0">
         <PanelTitle title="أسعار الأصناف وأهداف الفروع" />
-        <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 flex flex-col gap-4">
-          {data.products.map((p) => (
+        <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 flex flex-col gap-4">
+          {data.products.filter((p) => p.active).map((p) => (
             <div key={p.id} className="flex items-center gap-5 rounded-[22px] bg-panel2 px-7 py-6 shrink-0">
               <div className="flex-1 min-w-0">
                 <div className="text-[23px] font-bold leading-snug">{p.name}</div>
@@ -224,10 +271,45 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
             <input value={wasteLimit} onChange={(e) => setWasteLimit(e.target.value)}
               inputMode="decimal" aria-label="حد الهالك (٪)" className={edgeInput} />
           </div>
+          <h3 className="text-[22px] font-bold leading-snug pt-3">مهلة التوريد وطلب الخامات</h3>
+          {([
+            ["leadDays", "مهلة التوريد (يوم)", "مثال: ٣"],
+            ["leadSigmaDays", "تذبذب المهلة (يوم)", "مثال: ١"],
+            ["serviceLevel", "مستوى الخدمة (٪)", "مثال: ٩٥"],
+            ["orderCost", "تكلفة طلب الشراء (ج)", "مثال: ٢٠٠"],
+            ["holding", "الاحتفاظ بالمخزون (٪/سنة)", "مثال: ٢٥"],
+            ["shelfLife", "صلاحية الخامات (يوم)", "مثال: ٣٠"],
+            ["packQty", "حجم عبوة الشراء (وحدة)", "مثال: ٢٥"],
+          ] as const).map(([k, label, ph]) => (
+            <div key={k} className="flex items-center gap-5 rounded-[22px] bg-panel2 px-7 py-6 shrink-0">
+              <div className="flex-1 min-w-0">
+                <div className="text-[23px] font-bold leading-snug">{label}</div>
+                <div className="text-[17px] font-semibold text-accent mt-2.5">
+                  {settingOf({ leadDays: "ops.leadDays", leadSigmaDays: "ops.leadSigmaDays",
+                    serviceLevel: "ops.serviceLevel", orderCost: "ops.orderCostPiasters",
+                    holding: "ops.holdingRateBpsPerYear", shelfLife: "ops.ingredientShelfLifeDays",
+                    packQty: "ops.packQtyMilli" }[k]) ? "مضبوطة" : "لسه مش مضبوطة"}
+                </div>
+              </div>
+              <input value={ops[k]} placeholder={ph}
+                onChange={(e) => setOps({ ...ops, [k]: e.target.value })}
+                inputMode="decimal" aria-label={label} className={edgeInput} />
+            </div>
+          ))}
+          <button onClick={saveOps} disabled={pending}
+            className="h-[60px] rounded-[18px] bg-panel2 text-accent text-[19px] font-bold hover:bg-pinksoft disabled:opacity-45 shrink-0">
+            احفظ إعدادات التشغيل
+          </button>
         </div>
-        <div className="shrink-0 px-8 py-6">
+        <div className="shrink-0 px-5 sm:px-8 py-6">
+          {pricesDirty && (
+            <div className="facts on-panel mb-4">
+              <div className="fact"><span>تعديلات مستنية</span><b>{ar(dirtyCount)}</b></div>
+              <div className="fact"><span>الحفظ</span><b>كله مع بعض بضغطة واحدة</b></div>
+            </div>
+          )}
           <button onClick={savePrices} disabled={pending || !pricesDirty}
-            className="w-full h-[68px] rounded-[18px] bg-accent text-onaccent text-[21px] font-bold ds-press hover:bg-accentlight disabled:opacity-45 disabled:shadow-none">
+            className="w-full h-[68px] rounded-[18px] bg-accent text-onaccent text-[21px] font-bold ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none">
             {pending ? "بيحفظ…" : "احفظ الأسعار والأهداف"}
           </button>
         </div>
@@ -235,15 +317,19 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
 
       <Panel className="min-h-0">
         <PanelTitle title="الخصوصية والتدقيق" />
-        <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 pb-7 flex flex-col gap-4">
+        <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 pb-7 flex flex-col gap-4">
           <div className="flex items-center gap-5 rounded-[22px] bg-panel2 px-7 py-6 shrink-0">
             <div className="flex-1 min-w-0">
               <div className="text-[23px] font-bold leading-snug">أرقام عملاء التورت</div>
-              <div className="text-[17px] text-grey mt-2 leading-relaxed">
-                بتتمسح بعد {ar(180)} يوم من التسليم — الطلب نفسه بيبقى للحسابات، الرقم بس بيتمسح وبيتسجل في التدقيق
+              <div className="facts compact in-row mt-3">
+                <div className="fact"><span>المسح بعد التسليم</span><b>{ar(180)} يوم</b></div>
+                <div className="fact"><span>الطلب نفسه</span><b>بيبقى للحسابات</b></div>
+                <div className="fact"><span>اللي بيتمسح</span><b>الرقم بس + تدقيق</b></div>
               </div>
             </div>
-            <button disabled={pending} onClick={() => run(() => anonymizeOldPhonesAction(180))}
+            <button disabled={pending} onClick={() => setGate({ title: "مسح أرقام العملاء القديمة",
+              action: "settings",
+              exec: (token) => run(() => anonymizeOldPhonesAction(180, token)) })}
               className="h-[56px] px-6 rounded-[16px] bg-panel text-accent text-[18px] font-bold whitespace-nowrap shrink-0 hover:bg-pinksoft disabled:opacity-45">
               نفّذ المسح
             </button>
@@ -251,7 +337,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
           <div className="flex items-center gap-5 rounded-[22px] bg-panel2 px-7 py-6 shrink-0">
             <div className="flex-1 min-w-0">
               <div className="text-[23px] font-bold leading-snug">سجل التدقيق</div>
-              <div className="text-[17px] text-grey mt-2">{ar(data.audit[0]?.seq ?? 0)} حدث · مربوط بسلسلة · حد الهالك على الطرف</div>
+              <div className="text-[17px] text-grey mt-2">{ar(data.audit[0]?.seq ?? 0)} حدث · مربوط بسلسلة</div>
             </div>
             <div className="text-[28px] font-bold text-accent whitespace-nowrap shrink-0">{pct(data.wasteLimitBps / 100)}</div>
           </div>
@@ -268,14 +354,18 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
           <h3 className="text-[22px] font-bold leading-snug pt-3">فواتير أوفلاين مستنية مراجعة</h3>
           {data.deadLetters.map((d) => (
             <div key={d.id} className="rounded-[18px] bg-panel2 px-6 py-5 shrink-0">
-              <div className="text-[19px] font-semibold leading-snug">{d.error}</div>
+              <div data-no-i18n className="text-[19px] font-semibold leading-snug">{d.error}</div>
               <div className="text-[17px] text-grey mt-2 leading-relaxed">
-                {d.userName}{d.branchName ? ` · ${d.branchName}` : ""} · {egp(d.totalPiasters)} · محاولات {ar(d.attempts)}
+                <span data-no-i18n>{d.userName}{d.branchName ? ` · ${d.branchName}` : ""}</span> · {egp(d.totalPiasters)} · محاولات {ar(d.attempts)}
               </div>
               <div className="flex gap-3 mt-4">
-                <button disabled={pending} onClick={() => run(() => deadLetterRetryAction(d.id))}
+                <button disabled={pending} onClick={() => setGate({ title: "إعادة فاتورة أوفلاين مرفوضة",
+                  action: "deadletter-review", binding: { entityId: d.id },
+                  exec: (token) => run(() => deadLetterRetryAction(d.id, token)) })}
                   className="h-[52px] px-6 rounded-[14px] bg-accent text-onaccent text-[17px] font-bold disabled:opacity-45">حاول تاني</button>
-                <button disabled={pending} onClick={() => run(() => deadLetterDiscardAction(d.id))}
+                <button disabled={pending} onClick={() => setGate({ title: "استبعاد فاتورة أوفلاين مرفوضة",
+                  action: "deadletter-review", binding: { entityId: d.id },
+                  exec: (token) => run(() => deadLetterDiscardAction(d.id, token)) })}
                   className="h-[52px] px-6 rounded-[14px] bg-panel text-accent text-[17px] font-bold disabled:opacity-45">استبعدها</button>
               </div>
             </div>
@@ -286,7 +376,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
           {data.audit.slice(0, 10).map((a) => (
             <div key={a.seq} className="flex items-center gap-5 rounded-[18px] bg-panel2 px-6 py-5 shrink-0">
               <div className="flex-1 min-w-0">
-                <div className="text-[19px] font-semibold leading-snug">{a.summary}</div>
+                <div data-no-i18n className="text-[19px] font-semibold leading-snug">{a.summary}</div>
                 <div className="text-[17px] text-grey mt-2">{new Date(a.createdAt).toLocaleDateString(locale === "en" ? "en-GB" : "ar-EG")}</div>
               </div>
               <div className="text-[19px] font-bold text-grey whitespace-nowrap shrink-0">#{ar(a.seq)}</div>
@@ -295,13 +385,19 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
           {data.audit.length === 0 && (
             <div className="rounded-[18px] bg-panel2 px-6 py-5 text-[18px] text-grey">لسه مفيش أحداث تدقيق.</div>
           )}
-          <p className="text-[17px] text-grey leading-relaxed px-2 pt-2">
-            الصلاحيات حسب الدور: المالك كل حاجة، المدير اعتماد، المصنع إنتاج، الكاشير بيع بحدوده.
-          </p>
+          <div className="facts on-panel shrink-0">
+            <div className="fact"><span>المالك</span><b>كل حاجة</b></div>
+            <div className="fact"><span>المدير</span><b>اعتماد</b></div>
+            <div className="fact"><span>المصنع</span><b>إنتاج</b></div>
+            <div className="fact"><span>الكاشير</span><b>بيع بحدوده</b></div>
+          </div>
         </div>
       </Panel>
     </div>
     <div className="mt-5 pb-2"><Catalog data={data} notify={notify} /></div>
+    {gate && <PinGate title={gate.title} action={gate.action} binding={gate.binding}
+      onClose={() => setGate(null)}
+      onToken={(token) => { const g = gate; setGate(null); g.exec(token); }} />}
     </div>
   );
 }

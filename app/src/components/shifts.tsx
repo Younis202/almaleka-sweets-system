@@ -3,14 +3,14 @@
  *  لوحده (الكاشير بيكتب المعدود والفرق بيبان بعد التأكيد)، وفتح وردية. */
 import { useState } from "react";
 import type { Snapshot } from "@/lib/types";
-import { ar, egp, parseNum } from "@/lib/format";
-import { Panel, PinGate, bigInput } from "./shared";
-import { expenseAction, shiftCloseAction, shiftOpenAction } from "@/app/actions";
+import { ar, egp, parseNum, formatLocale } from "@/lib/format";
+import { Panel, PinGate, bigInput, useIdempotencyKey } from "./shared";
+import { drawerCashOutAction, expenseAction, shiftCloseAction, shiftOpenAction } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
-import { CASHIER_CAPS, cashierNeedsManager } from "@/lib/domain/core";
+import { roleCap } from "@/lib/domain/core";
 
 const timeLabel = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleString("ar-EG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "—";
+  iso ? new Date(iso).toLocaleString(formatLocale() === "en" ? "en-GB" : "ar-EG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "—";
 
 function BigField({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -33,11 +33,35 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
   const [expAmount, setExpAmount] = useState("");
   const [expNote, setExpNote] = useState("");
   const { pending, run } = useAction(notify);
-  const [expGate, setExpGate] = useState(false);
-  const submitExpense = (managerToken?: string) => run(
-    () => expenseAction({ branchId: closing?.branchId ?? branchId, category: expCategory, amountPiasters: Math.round(parseNum(expAmount) * 100), note: expNote || undefined, managerToken }),
-    () => { setExpAmount(""); setExpNote(""); },
-  );
+  const expenseKey = useIdempotencyKey();
+  const openKey = useIdempotencyKey();
+  const [gate, setGate] = useState<null | { title: string; action: string; manager?: boolean;
+    binding?: { entityId?: string; amountPiasters?: number };
+    exec: (token: string) => void }>(null);
+  const drawerKey = useIdempotencyKey();
+  const [drawerForm, setDrawerForm] = useState({ kind: "DEPOSIT" as "DEPOSIT" | "DRAWING",
+    amount: "", note: "" });
+  const moneyGate = (title: string, action: string,
+    binding: { entityId?: string; amountPiasters?: number },
+    exec: (stepToken: string, managerToken?: string) => void) => {
+    const stepGate = (managerToken?: string) => setGate({ title, action, binding,
+      exec: (tok) => exec(tok, managerToken) });
+    if ((binding.amountPiasters ?? 0) > roleCap(data.user.role, "expensePiasters"))
+      setGate({ title: `موافقة مدير — ${title}`, action: "manager-approve", manager: true,
+        binding, exec: (mt) => stepGate(mt) });
+    else stepGate();
+  };
+  const submitExpense = () => {
+    const amountPiasters = Math.round(parseNum(expAmount) * 100);
+    const branch = closing?.branchId ?? branchId;
+    moneyGate("تسجيل مصروف من الدرج", "expense",
+      { entityId: branch, amountPiasters },
+      (stepToken, managerToken) => run(
+        () => expenseAction({ branchId: branch, category: expCategory, amountPiasters,
+          note: expNote || undefined, managerToken, stepUpToken: stepToken,
+          idempotencyKey: expenseKey.key }),
+        () => { setExpAmount(""); setExpNote(""); expenseKey.rotate(); }));
+  };
 
   const open = data.shifts.filter((s) => s.status === "OPEN");
   const closed = data.shifts.filter((s) => s.status === "CLOSED");
@@ -53,13 +77,13 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
     ?? rows.find((s) => s.status === "OPEN" && canClose(s));
 
   return (
-    <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+    <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-5">
       <Panel className="min-h-0">
-        <div className="px-8 pt-7 pb-5 shrink-0">
+        <div className="px-5 sm:px-8 pt-7 pb-5 shrink-0">
           <h2 className="text-[28px] font-bold leading-snug">الورديات</h2>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 flex flex-col gap-4">
+        <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 flex flex-col gap-4">
           {rows.map((s) => {
             const hero = s.id === heroId;
             const isOpenShift = s.status === "OPEN";
@@ -70,10 +94,10 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
               : s.countedCashPiasters ?? s.expectedCashPiasters ?? s.openingCashPiasters + s.cashSalesPiasters;
             return (
               <div key={s.id}
-                className={`flex items-center gap-5 rounded-[22px] px-7 py-6 shrink-0 flex-wrap ${hero ? "bg-accent text-onaccent ds-elev-hero" : "bg-panel2"}`}>
+                className={`flex items-center gap-5 rounded-[22px] px-7 py-6 shrink-0 flex-wrap ${hero ? "bg-pinksoft ring-2 ring-accent/35" : "bg-panel2"}`}>
                 <div className="flex-1 min-w-0">
-                  <div className="text-[23px] font-bold leading-snug">{s.branchName} — {s.userName}</div>
-                  <div className={`facts compact mt-4 ${hero ? "on-accent" : "in-row"}`} style={{gridTemplateColumns:"repeat(auto-fit,minmax(135px,1fr))"}}>
+                  <div className="text-[23px] font-bold leading-snug"><span data-no-i18n>{s.branchName}</span> — <span data-no-i18n>{s.userName}</span></div>
+                  <div className="facts compact in-row mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(135px,1fr))"}}>
                     <div className="fact"><span>الحالة</span><b>{isOpenShift ? "مفتوحة" : "مقفولة"}</b></div>
                     <div className="fact"><span>اتفتحت</span><b>{timeLabel(s.openedAt)}</b></div>
                     <div className="fact"><span>فاتورة</span><b>{ar(s.invoices)}</b></div>
@@ -85,7 +109,7 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
                   </div>
                 </div>
                 <div className="flex flex-col items-end gap-3 flex-1 min-w-[170px] ms-auto">
-                  <div className={`text-[26px] sm:text-[30px] font-bold text-end leading-snug ${hero ? "" : "text-accent"}`}>{edge === null ? "لسه ما اتعدّش" : `${egp(edge)} ج`}</div>
+                  <div className="text-[26px] sm:text-[30px] font-bold text-end leading-snug text-accent">{edge === null ? "لسه ما اتعدّش" : `${egp(edge)} ج`}</div>
                   {isOpenShift && canClose(s) && (
                     <button onClick={() => { setClosingId(s.id); setCounted(""); }}
                       className={`min-h-[52px] px-6 py-2 rounded-[16px] text-[18px] font-bold text-center leading-snug ${hero ? "bg-panel text-accent ds-elev-accent" : closing?.id === s.id ? "bg-pinksoft text-accent" : "bg-panel text-accent hover:bg-pinksoft"}`}>
@@ -103,7 +127,7 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
           )}
         </div>
 
-        <div className="shrink-0 grid grid-cols-1 sm:grid-cols-3 gap-4 px-8 py-6">
+        <div className="shrink-0 grid grid-cols-3 gap-2.5 sm:gap-4 px-5 sm:px-8 py-4 sm:py-6">
           {(isCashier ? [
             { label: "ورديتك", value: open.some((s) => s.userId === data.user.id) ? "مفتوحة" : "مقفولة", sub: "العدّ الأعمى آخر اليوم" },
             { label: "ورديات مفتوحة في فرعك", value: ar(open.length), sub: open.length ? "لسه ما اتقفلتش" : "كله مقفول" },
@@ -118,22 +142,22 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
                 : "مفيش فروق في المقفولة",
             },
           ]).map((t) => (
-            <div key={t.label} className="bg-panel2 rounded-[22px] px-7 py-6 min-w-0">
+            <div key={t.label} className="bg-panel2 rounded-[22px] px-4 sm:px-7 py-4 sm:py-6 min-w-0">
               <div className="text-[17px] text-grey">{t.label}</div>
-              <div className="text-[38px] font-bold leading-tight mt-3 whitespace-nowrap">{t.value}</div>
-              <div className="text-[17px] text-grey mt-2">{t.sub}</div>
+              <div className="text-[clamp(19px,5vw,38px)] font-bold leading-tight mt-2 sm:mt-3 break-words">{t.value}</div>
+              <div className="hidden sm:block text-[17px] text-grey mt-2">{t.sub}</div>
             </div>
           ))}
         </div>
       </Panel>
 
       <Panel className="min-h-0">
-        <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 pt-7 pb-7 flex flex-col gap-5">
+        <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 pt-7 pb-7 flex flex-col gap-5">
           <div>
             <h2 className="text-[28px] font-bold leading-snug">قفل الوردية — عدّ أعمى</h2>
             <div className="text-[17px] text-grey mt-2">
               {closing
-                ? `${closing.branchName} · ${closing.userName} — عدّ الدرج واكتب الرقم، من غير ما تشوف المفروض`
+                ? <><span data-no-i18n>{closing.branchName} · {closing.userName}</span> — عدّ الدرج واكتب الرقم، من غير ما تشوف المفروض</>
                 : "مفيش وردية مفتوحة تتقفل دلوقتي"}
             </div>
           </div>
@@ -152,7 +176,7 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
               () => shiftCloseAction({ shiftId: closing.id, countedCashPiasters: Math.round(parseNum(counted) * 100) }),
               () => { setClosingId(null); setCounted(""); },
             )}
-            className="h-[68px] rounded-[18px] bg-accent text-onaccent text-[21px] font-bold ds-press hover:bg-accentlight disabled:opacity-45 disabled:shadow-none shrink-0">
+            className="h-[68px] rounded-[18px] bg-accent text-onaccent text-[21px] font-bold ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none shrink-0">
             {pending ? "بيقفل…" : "اقفل الوردية"}
           </button>
 
@@ -168,9 +192,18 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
             <input value={opening} onChange={(e) => setOpening(e.target.value)} inputMode="numeric" className={`${bigInput} text-[26px] font-bold`} />
           </BigField>
           <button disabled={pending}
-            onClick={() => run(
-              () => shiftOpenAction({ branchId, openingCashPiasters: Math.round(parseNum(opening) * 100) }),
-            )}
+            onClick={() => {
+              const openingCashPiasters = Math.round(parseNum(opening) * 100);
+              const doOpen = (managerToken?: string) => run(
+                () => shiftOpenAction({ branchId, openingCashPiasters, idempotencyKey: openKey.key, managerToken }),
+                () => openKey.rotate());
+              // عهدة فوق ٥٠٠٠ ج محتاجة موافقة مدير (نفس حد الخادم)
+              if (openingCashPiasters > 500000 && data.user.role !== "OWNER")
+                setGate({ title: "موافقة مدير على عهدة الدرج", action: "manager-approve",
+                  manager: true, binding: { entityId: branchId, amountPiasters: openingCashPiasters },
+                  exec: (mt) => doOpen(mt) });
+              else doOpen();
+            }}
             className="h-[64px] rounded-[18px] bg-panel2 text-ink text-[20px] font-bold hover:bg-pinksoft disabled:opacity-45 shrink-0">
             {pending ? "بيفتح…" : "افتح الوردية"}
           </button>
@@ -193,16 +226,59 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
             <input value={expNote} onChange={(e) => setExpNote(e.target.value)} placeholder="اتصرف في إيه؟" className={bigInput} />
           </BigField>
           <button disabled={pending || !expAmount}
-            onClick={() => cashierNeedsManager(data.user.role, Math.round(parseNum(expAmount) * 100), CASHIER_CAPS.expensePiasters)
-              ? setExpGate(true) : submitExpense()}
+            onClick={submitExpense}
             className="h-[64px] rounded-[18px] bg-panel2 text-accent text-[20px] font-bold hover:bg-pinksoft disabled:opacity-45 shrink-0">
             {pending ? "بيسجّل…" : "سجّل المصروف"}
           </button>
+
+          <div className="pt-3">
+            <h2 className="text-[28px] font-bold leading-snug">إيداع ومسحوبات الدرج</h2>
+            <div className="text-[17px] font-semibold text-accent mt-2.5">نقدية تطلع من الدرج المفتوح بقيد وتدقيق</div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <BigField label="النوع">
+              <select value={drawerForm.kind}
+                onChange={(e) => setDrawerForm({ ...drawerForm, kind: e.target.value as "DEPOSIT" | "DRAWING" })}
+                className={`${bigInput} cursor-pointer`}>
+                <option value="DEPOSIT">إيداع في البنك</option>
+                <option value="DRAWING">مسحوبات مالك</option>
+              </select>
+            </BigField>
+            <BigField label="المبلغ (ج)">
+              <input value={drawerForm.amount}
+                onChange={(e) => setDrawerForm({ ...drawerForm, amount: e.target.value })}
+                inputMode="numeric" placeholder="٠" className={`${bigInput} text-[26px] font-bold`} />
+            </BigField>
+          </div>
+          <BigField label="ملحوظة">
+            <input value={drawerForm.note}
+              onChange={(e) => setDrawerForm({ ...drawerForm, note: e.target.value })}
+              placeholder="إيداع بنك، مسحوبات…" className={bigInput} />
+          </BigField>
+          <div className="facts on-panel shrink-0">
+            <div className="fact"><span>الفرع</span><b data-no-i18n>{closing?.branchName ?? myBranch?.name ?? "—"}</b></div>
+            <div className="fact"><span>الشرط</span><b>{closing ? "وردية مفتوحة" : "افتح وردية الأول"}</b></div>
+          </div>
+          <button disabled={pending || !drawerForm.amount || !closing}
+            onClick={() => {
+              if (!closing) return;
+              const amountPiasters = Math.round(parseNum(drawerForm.amount) * 100);
+              moneyGate(drawerForm.kind === "DEPOSIT" ? "إيداع من الدرج" : "مسحوبات من الدرج",
+                "drawer", { entityId: closing.branchId, amountPiasters },
+                (stepToken, managerToken) => run(
+                  () => drawerCashOutAction({ branchId: closing.branchId, kind: drawerForm.kind,
+                    amountPiasters, note: drawerForm.note || undefined,
+                    idempotencyKey: drawerKey.key, stepUpToken: stepToken, managerToken }),
+                  () => { drawerKey.rotate(); setDrawerForm({ ...drawerForm, amount: "", note: "" }); }));
+            }}
+            className="h-[64px] rounded-[18px] bg-panel2 text-accent text-[20px] font-bold hover:bg-pinksoft disabled:opacity-45 shrink-0">
+            {pending ? "بيسجّل…" : "سجّل حركة الدرج"}
+          </button>
         </div>
       </Panel>
-  {expGate && <PinGate manager title="موافقة مدير على المصروف" action="manager-approve"
-      onClose={() => setExpGate(false)}
-      onToken={(tok) => { setExpGate(false); submitExpense(tok); }} />}
+  {gate && <PinGate title={gate.title} action={gate.action} manager={gate.manager}
+      binding={gate.binding} onClose={() => setGate(null)}
+      onToken={(tok) => { const g = gate; setGate(null); g.exec(tok); }} />}
     </div>
   );
 }

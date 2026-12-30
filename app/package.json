@@ -3,25 +3,30 @@
   "version": "0.1.0",
   "private": true,
   "engines": {
-    "node": ">=22"
+    "node": "22.x",
+    "npm": ">=10 <12"
   },
   "scripts": {
     "postinstall": "node scripts/ensure-prisma.mjs --if-schema",
-    "dev": "next dev",
+    "dev": "node scripts/ensure-prisma.mjs --if-missing && next dev -H 127.0.0.1 -p 3123",
     "dev:demo": "node scripts/dev-demo.mjs",
-    "build": "prisma generate && prisma generate --config prisma.config.postgres.ts && next build",
-    "start": "next start",
+    "build": "node scripts/ensure-prisma.mjs && next build",
+    "start": "node scripts/start-prod.mjs",
     "test": "vitest run",
     "db:push": "prisma db push",
-    "db:seed": "prisma generate && prisma generate --config prisma.config.postgres.ts && tsx prisma/seed.ts",
-    "db:setup": "prisma generate && prisma generate --config prisma.config.postgres.ts && prisma db push && tsx prisma/seed.ts",
+    "db:seed": "node scripts/ensure-prisma.mjs --if-missing && tsx prisma/seed.ts",
+    "db:setup": "node scripts/ensure-prisma.mjs --if-missing && prisma db push && tsx prisma/seed.ts",
     "db:migrate": "prisma migrate deploy",
     "db:pg:migrate": "prisma migrate deploy --config prisma.config.postgres.ts",
-    "db:bootstrap": "prisma generate && prisma generate --config prisma.config.postgres.ts && tsx scripts/bootstrap-owner.ts",
+    "db:bootstrap": "node scripts/ensure-prisma.mjs --if-missing && tsx scripts/bootstrap-owner.ts",
     "db:schema-twin": "node scripts/check-schema-twin.mjs",
     "db:generate": "prisma generate && prisma generate --config prisma.config.postgres.ts",
     "db:verify-seed": "node scripts/verify-seed.mjs",
-    "design:check": "node scripts/check-design-system.mjs"
+    "design:check": "node scripts/check-design-system.mjs",
+    "backup": "node scripts/backup.mjs",
+    "restore": "node scripts/restore.mjs",
+    "env:check": "node scripts/env-check.mjs",
+    "qa:smoke": "node scripts/smoke.mjs"
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans": "^5.3.1",
@@ -29,12 +34,15 @@
     "@prisma/adapter-better-sqlite3": "^7.10.1",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
-    "better-sqlite3": "^12.11.1",
+    "better-sqlite3": "12.11.1",
     "lucide-react": "^1.96.0",
     "next": "^16.0.0",
     "pg": "^8.23.1",
+    "prisma": "^7.10.1",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.0.0",
@@ -43,14 +51,12 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "playwright": "^1.55.0",
-    "prisma": "^7.10.1",
     "tailwindcss": "^4.0.0",
-    "tsx": "^4.20.0",
-    "typescript": "^5.9.0",
     "vitest": "^4.1.12"
   },
   "overrides": {
     "effect": "^3.22.1",
     "mysql2": "^3.25.0"
-  }
+  },
+  "packageManager": "npm@10.9.4"
 }

@@ -1,10 +1,10 @@
 import { chromium } from "playwright";
 import fs from "node:fs";
 const tag=process.argv[2]||"after";
-const out=`/home/hatch/workspace/almaleka/qa/density-${tag}`; fs.mkdirSync(out,{recursive:true});
+const out=`qa-out/density-${tag}`; fs.mkdirSync(out,{recursive:true});
 const b=await chromium.launch();
 async function login(p,lang,code="owner",pin="123456"){
- await p.goto("http://localhost:3123/login",{waitUntil:"networkidle"});
+ await p.goto((process.env.BASE ?? "http://localhost:3123") + "/login",{waitUntil:"networkidle"});
  await p.evaluate(l=>{localStorage.setItem("almaleka-locale",l);sessionStorage.clear();},lang);
  await p.reload({waitUntil:"networkidle"});
  await p.screenshot({path:`${out}/login-${lang}.png`});

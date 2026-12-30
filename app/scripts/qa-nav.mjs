@@ -1,10 +1,10 @@
 import { chromium } from "playwright";
 import fs from "node:fs";
-const out="/home/hatch/workspace/almaleka/qa/nav-fix"; fs.mkdirSync(out,{recursive:true});
+const out="qa-out/nav-fix"; fs.mkdirSync(out,{recursive:true});
 const b=await chromium.launch();
 for(const lang of ["ar","en"]){
  const p=await b.newPage({viewport:{width:1920,height:1080}});
- await p.goto("http://localhost:3123/login",{waitUntil:"networkidle"});
+ await p.goto((process.env.BASE ?? "http://localhost:3123") + "/login",{waitUntil:"networkidle"});
  await p.evaluate(l=>{localStorage.setItem("almaleka-locale",l);sessionStorage.clear();},lang);
  await p.reload({waitUntil:"networkidle"});
  await p.locator("button").filter({hasText:/المالك|Owner/}).first().click(); await p.waitForTimeout(300);

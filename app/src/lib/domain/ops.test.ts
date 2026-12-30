@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   backtestMape, classifyDemand, coverDays, expiryRisk, forecastHorizon, forecastTomorrow,
-  learnedWasteBps, learnedWasteDetail, newsvendorPlan, normCdf, normInv, productionPlan,
+  batchExpiryRisk, learnedWasteBps, learnedWasteDetail, newsvendorPlan, normCdf, normInv, productionPlan,
   reorderPlan, safetyStock, stockoutRisk, suggestedBatches, transferVsProduce,
 } from "./ops";
 
@@ -97,9 +97,10 @@ describe("متانة وفترة تنبؤ واتجاه", () => {
   });
   it("فترة ٨٠٪: ثابت = ضيقة، متقلب = واسعة وبتحتوي التوقّع", () => {
     const flat = forecastTomorrow(Array(28).fill(1000), wd(28), 1)!;
-    expect(flat.sigmaQty).toBe(0);
-    expect(flat.loQty).toBe(1000);
-    expect(flat.hiQty).toBe(1000);
+    // أرضية عدم يقين: ثابت مش يقين — σ وفترة ما ينكمشوش لنقطة
+    expect(flat.sigmaQty).toBeGreaterThan(0);
+    expect(flat.loQty!).toBeLessThan(1000);
+    expect(flat.hiQty!).toBeGreaterThan(1000);
     const wild = forecastTomorrow(wd(28).map((_, i) => 1000 + ((i * 7919) % 2000)), wd(28), 1)!;
     expect(wild.sigmaQty!).toBeGreaterThan(300);
     expect(wild.loQty!).toBeLessThanOrEqual(wild.qty);
@@ -368,5 +369,52 @@ describe("انهيار التهيئة", () => {
   });
   it("بوابة الصدق: أقل من ٤ أيام بيع = لا توقع", () => {
     expect(forecastTomorrow([0,0,0,0,0,0,0,5000,0,6000], [0,1,2,3,4,5,6,0,1,2], 3)).toBeNull();
+  });
+});
+
+describe("إصلاحات مثبتة: جديد/ميت/متقطع/تكلفة صفر/تشغيلات", () => {
+  it("أصفار قبل أول بيع بتتقص: صنف جديد من أسبوع ليه توقّع حقيقي", () => {
+    const f = forecastTomorrow([...Array(21).fill(0), ...Array(7).fill(1000)], wd(28), 1)!;
+    expect(f.qty).toBe(1000);
+    expect(f.days).toBe(7);
+    expect(f.stale).toBe(false);
+  });
+  it("منتج ميت: لا بيع من أسبوعين = توقّع مضمحل وعلم ركود", () => {
+    const f = forecastTomorrow([...Array(14).fill(4000), ...Array(14).fill(0)], wd(28), 1)!;
+    expect(f.qty).toBeLessThan(200);
+    expect(f.trailingZeroDays).toBe(14);
+    expect(f.stale).toBe(true);
+  });
+  it("WAPE للمتقطع ما بتختفيش عشان أيام البيع قليلة", () => {
+    const bt = backtestMape(Array.from({ length: 28 }, (_, i) => (i % 4 === 3 ? 4000 : 0)), wd(28));
+    expect(bt).not.toBeNull();
+    expect(bt!.wapePct).toBeGreaterThan(0);
+    expect(bt!.days).toBe(7);
+  });
+  it("تكلفة صفر مش هالك ببلاش: لا هدف اقتصادي، والعلم معلن مع خدمة صريحة", () => {
+    expect(newsvendorPlan({ forecastQtyMilli: 10000, sigmaQtyMilli: 2000, pricePiasters: 1000, unitCostPiasters: 0 })).toBeNull();
+    const sl = newsvendorPlan({ forecastQtyMilli: 10000, sigmaQtyMilli: 2000, pricePiasters: 1000, unitCostPiasters: 0, serviceLevel: 0.85 })!;
+    expect(sl.economicsIncomplete).toBe(true);
+    expect(sl.basis).toBe("service-level");
+  });
+  it("انتهاء من التشغيلات: المنتهي كامل، والقريب بأفقه الحقيقي", () => {
+    const r = batchExpiryRisk({
+      batches: [
+        { qtyMilli: 5000, daysToExpiry: -1 },
+        { qtyMilli: 30000, daysToExpiry: 1 },
+        { qtyMilli: 10000, daysToExpiry: 10 },
+      ],
+      forecastDailyQtyMilli: 10000,
+    });
+    expect(r.expiredQtyMilli).toBe(5000);
+    expect(r.expectedExpiredQtyMilli).toBe(25000); // ٥ منتهي + ٢٠ فائض بكرة
+    expect(r.nearestDaysToExpiry).toBe(-1);
+  });
+  it("إعادة طلب: يوم شاذ ما يضخمش، وخامة ميتة ما تتطلبش", () => {
+    const outlier = reorderPlan({ stockQtyMilli: 0, usedQtyMilli28d: 28000, minStockQtyMilli: 0,
+      dailyUseSeriesQtyMilli: [...Array(27).fill(1000), 100000], leadDays: 3 })!;
+    expect(outlier.dailyUseQtyMilli).toBeLessThan(1600);
+    expect(reorderPlan({ stockQtyMilli: 0, usedQtyMilli28d: 28000, minStockQtyMilli: 0,
+      dailyUseSeriesQtyMilli: [...Array(14).fill(2000), ...Array(14).fill(0)], leadDays: 3 })).toBeNull();
   });
 });

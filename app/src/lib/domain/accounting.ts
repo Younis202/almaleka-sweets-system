@@ -111,3 +111,60 @@ export function loyaltyRedeemJournal(value:number):JournalEntry{
 export function deliveryCancelJournal(cost:number):JournalEntry{
  return {source:"delivery-cancel",summary:"إلغاء طلب توصيل — البضاعة رجعت للمخزون",lines:[L(ACC.inventory,cost),L(ACC.deliveryTransit,0,cost)]};
 }
+
+/* ---- قيود الدرج والتسوية والتحويل والتورتة بالطريقة ---- */
+export const ACC2 = { ownerCapital:"٣٠١٠ رأس مال/مسحوبات المالك", cashVariance:"٥٠٣٠ فرق درج",
+  inventoryGain:"٤٠٥٠ مكسب تسوية مخزون", otherIncome:"٤٠٦٠ إيرادات أخرى" } as const;
+const payAcc = (method?: string) => method === "CASH" || !method ? ACC.cash
+  : method === "CREDIT" ? ACC.customerCredit : ACC.card;
+/** عهدة افتتاح الدرج: نقدية قصاد رأس مال المالك — مش إيراد. */
+export function openingCashJournal(amount:number):JournalEntry{
+ return {source:"shift-open",summary:"عهدة افتتاح درج",lines:[L(ACC.cash,amount),L(ACC2.ownerCapital,0,amount)]};}
+/** قفل الوردية: المعدود بيطلع من الدرج لعهدة المالك/الخزنة، فعهدة
+ *  الوردية الجاية ما بتتحسبش نقدية جديدة فوق نفس الفلوس. */
+export function closingCashJournal(amount:number):JournalEntry{
+ return {source:"shift-close",summary:"قفل وردية — المعدود لعهدة المالك/الخزنة",lines:[L(ACC2.ownerCapital,amount),L(ACC.cash,0,amount)]};}
+/** إيداع درج في البنك/الخزنة أو سحب منه — حركة نقدية مش مصروف/إيراد. */
+export function drawerDepositJournal(amount:number):JournalEntry{
+ return {source:"drawer-deposit",summary:"إيداع من الدرج",lines:[L(ACC.card,amount),L(ACC.cash,0,amount)]};}
+export function drawerDrawingJournal(amount:number):JournalEntry{
+ return {source:"drawer-drawing",summary:"مسحوبات مالك من الدرج",lines:[L(ACC2.ownerCapital,amount),L(ACC.cash,0,amount)]};}
+/** فرق عدّ الدرج: عجز مصروف، زيادة إيراد — بيتقيد مش بيتدفن. */
+export function shiftVarianceJournal(variance:number):JournalEntry{
+ return variance<0
+  ? {source:"shift-variance",summary:"عجز درج وردية",lines:[L(ACC2.cashVariance,-variance),L(ACC.cash,0,-variance)]}
+  : {source:"shift-variance",summary:"زيادة درج وردية",lines:[L(ACC.cash,variance),L(ACC2.otherIncome,0,variance)]};}
+/** تسوية مخزون: النقص هالك، والزيادة مكسب تسوية — وخامة غير منتج نهائي. */
+export function adjustJournal2(deltaCost:number,raw=false):JournalEntry{
+ const inv=raw?ACC.raw:ACC.inventory;
+ return deltaCost<0
+  ? {source:"inventory-adjust",summary:raw?"تسوية نقص خامات":"تسوية نقص مخزون",lines:[L(ACC.waste,-deltaCost),L(inv,0,-deltaCost)]}
+  : {source:"inventory-adjust",summary:raw?"تسوية زيادة خامات":"تسوية زيادة مخزون",lines:[L(inv,deltaCost),L(ACC2.inventoryGain,0,deltaCost)]};}
+/** سداد تكاليف التحويل المستحقة (عمالة/تغليف) — بيقفل المستحق. */
+export function conversionSettlementJournal(amount:number,method="CASH"):JournalEntry{
+ return {source:"conversion-settle",summary:"سداد تكاليف إنتاج مستحقة",lines:[L(ACC.accruedConversion,amount),L(payAcc(method),0,amount)]};}
+/** تسليم تورتة بطريقة قبض وتكلفة بضاعة لو اتخصمت من مخزون. */
+export function cakeDeliveryJournal2(deposit:number,balance:number,balanceMethod="CASH",cost=0):JournalEntry{
+ const lines:JournalLine[]=[];
+ if(balance>0)lines.push(L(payAcc(balanceMethod),balance));
+ if(deposit>0)lines.push(L(ACC.deposit,deposit));
+ lines.push(L(ACC.sales,0,deposit+balance));
+ if(cost>0)lines.push(L(ACC.cogs,cost),L(ACC.inventory,0,cost));
+ return {source:"cake-delivery",summary:"تسليم تورتة — العربون بقى إيراد والباقي اتقبض",lines};}
+export function cakeDepositJournal2(amount:number,method="CASH"):JournalEntry{
+ return {source:"cake-deposit",summary:"عربون تورتة — التزام مش مبيعات",lines:[L(payAcc(method),amount),L(ACC.deposit,0,amount)]};}
+export function cakeCancelJournal2(deposit:number,refund:number,refundMethod="CASH"):JournalEntry{
+ const lines:JournalLine[]=[];
+ if(deposit>0)lines.push(L(ACC.deposit,deposit));
+ if(refund>0)lines.push(L(payAcc(refundMethod),0,refund));
+ if(deposit-refund>0)lines.push(L(ACC.sales,0,deposit-refund));
+ return {source:"cake-cancel",summary:"إلغاء تورتة — رد عربون والباقي المحتجَز إيراد",lines};}
+/** استرجاع نقاط ولاء على مرتجع: عكس قيد الكسب. */
+export function loyaltyClawbackJournal(value:number):JournalEntry{
+ return {source:"loyalty-clawback",summary:"استرجاع نقاط ولاء على مرتجع",lines:[L(ACC.loyaltyLiability,value),L(ACC.loyaltyExpense,0,value)]};}
+/** مرتجع شراء لمورد: خامات خارجة قصاد تخفيض المستحق. */
+export function purchaseReturnJournal(amount:number):JournalEntry{
+ return {source:"purchase-return",summary:"مرتجع شراء لمورد",lines:[L(ACC.payable,amount),L(ACC.raw,0,amount)]};}
+/** إلغاء شراء قبل الاستلام الفعلي/بعد رد البضاعة: عكس قيد الشراء. */
+export function purchaseCancelJournal(amount:number):JournalEntry{
+ return {source:"purchase-cancel",summary:"إلغاء شراء",lines:[L(ACC.payable,amount),L(ACC.raw,0,amount)]};}

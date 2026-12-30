@@ -4,7 +4,7 @@
 import { useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, pct, qtyLabel } from "@/lib/format";
-import { Panel, PinGate, bigInputOnSoft as inputCls } from "./shared";
+import { Panel, PinGate, bigInputOnSoft as inputCls, daysLabel, useIdempotencyKey } from "./shared";
 import { transferApproveAction, transferCreateAction, transferReceiveAction, transferResolveDiffAction } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
 
@@ -25,9 +25,10 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
   const [receiveId, setReceiveId] = useState<string | null>(null);
   const [from, setFrom] = useState(factory?.id ?? "");
   const [to, setTo] = useState(data.user.role === "CASHIER" && data.user.branchId ? data.user.branchId : shops[0]?.id ?? "");
-  const [productId, setProductId] = useState(data.products[0]?.id ?? "");
+  const [productId, setProductId] = useState(data.products.find((x) => x.active)?.id ?? "");
   const [qty, setQty] = useState("");
   const { pending, run } = useAction(notify);
+  const transferKey = useIdempotencyKey();
 
   const isFactory = data.user.role === "FACTORY";
   const isCashier = data.user.role === "CASHIER";
@@ -52,8 +53,8 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
     .sort((a, b) => a.ratio - b.ratio)
     .slice(0, 12);
   const belowMin = isCashier && data.user.branchId
-    ? data.products.filter((p) => (p.stockByBranch[data.user.branchId!] ?? 0) < p.minStockQtyMilli).length
-    : data.products.reduce((a, p) =>
+    ? data.products.filter((p) => p.active && (p.stockByBranch[data.user.branchId!] ?? 0) < p.minStockQtyMilli).length
+    : data.products.filter((p) => p.active).reduce((a, p) =>
       a + shops.filter((b) => (p.stockByBranch[b.id] ?? 0) < p.minStockQtyMilli).length, 0);
   const product = data.products.find((p) => p.id === productId);
 
@@ -69,9 +70,9 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
   const fieldLabel = "block text-[17px] font-semibold text-grey mb-3";
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col gap-5">
+    <div className="flex-1 min-h-0 overflow-y-auto scroll-thin pe-1 flex flex-col gap-5">
       {/* ===== بطاقة لكل فرع ===== */}
-      <div className="shrink-0 grid grid-cols-1 sm:grid-cols-3 gap-5">
+      <div className="shrink-0 grid grid-cols-1 lg:grid-cols-3 gap-5">
         {isCashier && myBranch ? (<>
           {(() => { const d = data.branchDay.find((x) => x.branchId === myBranch.id);
             const sales = d?.salesPiasters ?? 0;
@@ -80,7 +81,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
             const arriving = data.transfers.filter((t) => t.toBranchId === myBranch.id && t.status === "IN_TRANSIT").length;
             const openCakes = data.cakes.filter((c) => c.status !== "DELIVERED" && c.status !== "CANCELLED").length;
             return (<>
-            <Panel className="px-8 py-7">
+            <Panel className="px-5 sm:px-8 py-6 sm:py-7">
               <h2 className="text-[28px] font-bold leading-snug">{myBranch.name} — فرعك</h2>
               <div className="facts on-panel mt-5">
                 <div className="fact"><span>مبيعات اليوم</span><b>{egp(sales)} ج</b></div>
@@ -96,14 +97,14 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
               </span>
               <p className="mt-2.5 text-grey text-[16px] leading-relaxed">هدف اليوم {egp(myBranch.targetPiasters)} ج</p>
             </Panel>
-            <Panel className="px-8 py-7">
+            <Panel className="px-5 sm:px-8 py-6 sm:py-7">
               <h2 className="text-[28px] font-bold leading-snug">في الطريق لفرعك</h2>
               <div className="mt-4 flex items-baseline gap-4"><span className="text-[56px] font-bold leading-none">{arriving ? ar(arriving) : "صفر"}</span><span className="text-[22px] text-grey font-semibold">تحويل</span></div>
               <p className="mt-3 text-grey text-[17px] leading-relaxed">
                 {arriving ? "اتعتمد واتحرّك — أكّد الاستلام لما يوصل" : "مفيش تحويلات في الطريق دلوقتي"}
               </p>
             </Panel>
-            <Panel className="px-8 py-7">
+            <Panel className="px-5 sm:px-8 py-6 sm:py-7">
               <h2 className="text-[28px] font-bold leading-snug">محتاج متابعة في فرعك</h2>
               <div className="mt-4 flex items-baseline gap-4"><span className="text-[56px] font-bold leading-none">{belowMin ? ar(belowMin) : "صفر"}</span><span className="text-[22px] text-grey font-semibold">صنف تحت الحد</span></div>
               <div className="facts on-panel mt-4">
@@ -118,11 +119,11 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
           const p = b.targetPiasters ? (sales / b.targetPiasters) * 100 : 0;
           const shift = data.shifts.find((s) => s.branchId === b.id && s.status === "OPEN");
           if (isFactory) {
-            const below = data.products.filter((prod) => (prod.stockByBranch[b.id] ?? 0) < prod.minStockQtyMilli).length;
+            const below = data.products.filter((prod) => prod.active && (prod.stockByBranch[b.id] ?? 0) < prod.minStockQtyMilli).length;
             const openCakes = data.cakes.filter((c) => c.branchId === b.id && c.status !== "DELIVERED" && c.status !== "CANCELLED").length;
             const arriving = data.transfers.filter((t) => t.toBranchId === b.id && t.status === "IN_TRANSIT").length;
             return (
-            <Panel key={b.id} className="px-8 py-7">
+            <Panel key={b.id} className="px-5 sm:px-8 py-6 sm:py-7">
               <h2 className="text-[28px] font-bold leading-snug">{b.name}</h2>
               <div className="mt-4 flex items-baseline gap-4"><span className="text-[56px] font-bold leading-none">{ar(below)}</span><span className="text-[22px] text-grey font-semibold">صنف تحت الحد</span></div>
               <div className="facts on-panel mt-4">
@@ -151,7 +152,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
             );
           }
           return (
-            <Panel key={b.id} className="px-8 py-7">
+            <Panel key={b.id} className="px-5 sm:px-8 py-6 sm:py-7">
               <h2 className="text-[28px] font-bold leading-snug">{b.name}</h2>
               <div className="facts on-panel mt-5">
                 <div className="fact"><span>مبيعات اليوم</span><b>{egp(sales)} ج</b></div>
@@ -180,10 +181,10 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
         })}
       </div>
 
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div className="lg:flex-1 lg:min-h-0 grid grid-cols-1 lg:grid-cols-2 gap-5 pb-2">
         {/* ===== تحويلات مستنية: صفوف قرار ===== */}
-        <Panel>
-          <div className="flex items-center justify-between gap-4 px-8 pt-7 pb-4 shrink-0">
+        <Panel className="min-h-[520px] lg:min-h-0">
+          <div className="flex items-center justify-between gap-4 px-5 sm:px-8 pt-7 pb-4 shrink-0">
             <div>
               <h2 className="text-[26px] font-bold">تحويلات مستنية</h2>
             </div>
@@ -194,9 +195,9 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
           </div>
 
           {formOpen && (
-            <div className="shrink-0 mx-8 mb-5 bg-panel2 rounded-[24px] px-7 py-6">
+            <div className="shrink-0 mx-5 sm:mx-8 mb-5 bg-panel2 rounded-[24px] px-7 py-6">
               <div className="text-[20px] font-bold pb-5">{isCashier ? "اطلب تحويل لفرعك" : "تحويل جديد"}</div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-4">
                 <label className="block min-w-0">
                   <span className={fieldLabel}>من</span>
                   <select value={from} onChange={(e) => setFrom(e.target.value)} disabled={isFactory || isCashier} className={inputCls}>
@@ -212,7 +213,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                 <label className="block min-w-0">
                   <span className={fieldLabel}>الصنف</span>
                   <select value={productId} onChange={(e) => setProductId(e.target.value)} className={inputCls}>
-                    {data.products.map((p) => <option key={p.id} value={p.id}>{p.name} — باقي عند المصدر {qtyLabel(p.stockByBranch[from] ?? 0, p.sellBy)}</option>)}
+                    {data.products.filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.name} — باقي عند المصدر {qtyLabel(p.stockByBranch[from] ?? 0, p.sellBy)}</option>)}
                   </select>
                 </label>
                 <label className="block min-w-0">
@@ -225,11 +226,11 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                   onClick={() => run(
                     () => transferCreateAction({
                       fromBranchId: from, toBranchId: to,
-                      lines: [{ productId, qtyMilli: Math.round(parseNum(qty) * 1000) }],
+                      lines: [{ productId, qtyMilli: Math.round(parseNum(qty) * 1000) }], idempotencyKey: transferKey.key,
                     }),
-                    () => { setFormOpen(false); setQty(""); },
+                    () => { setFormOpen(false); setQty(""); transferKey.rotate(); },
                   )}
-                  className="flex-1 h-[60px] bg-accent text-onaccent text-[19px] font-bold rounded-[16px] ds-press hover:bg-accentlight disabled:opacity-45 disabled:shadow-none">
+                  className="flex-1 h-[60px] bg-accent text-onaccent text-[19px] font-bold rounded-[16px] ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none">
                   {pending ? "بيعمل…" : isCashier ? "ابعت الطلب للمدير" : "إنشاء التحويل"}
                 </button>
                 <button onClick={() => setFormOpen(false)}
@@ -238,7 +239,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
             </div>
           )}
 
-          <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 pb-7 space-y-3.5">
+          <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 pb-7 space-y-3.5">
             {transfers.length === 0 && (
               <div className="bg-panel2 rounded-[22px] px-7 py-6">
                 <div className="text-[21px] font-bold">مفيش تحويلات لسه</div>
@@ -257,7 +258,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                     <div className={`text-[22px] font-bold leading-snug ${t.status === "RECEIVED_DIFF" ? "text-danger" : ""}`}>
                       {ar(t.code)} · {st.label}
                     </div>
-                    <div className="mt-2 text-[17px] font-semibold text-grey">{t.fromName} ← {t.toName}{t.note ? ` — ${t.note}` : ""}</div>
+                    <div className="mt-2 text-[17px] font-semibold text-grey"><span data-no-i18n>{t.fromName} ← {t.toName}</span>{t.note ? <> — <span data-no-i18n>{t.note}</span></> : ""}</div>
                     <div className="facts mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))"}}>
                       {t.lines.map((l, li) => (
                         <div key={li} className="fact"><span>{l.productName}</span><b>{qtyLabel(l.qtyMilli, l.sellBy)}</b></div>
@@ -277,7 +278,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                     </button>
                   ) : t.status === "RECEIVED_DIFF" && ["OWNER","ADMIN"].includes(data.user.role) ? (
                     <button disabled={pending} onClick={() => run(() => transferResolveDiffAction(t.id))}
-                      className="mt-4 w-full h-[56px] px-7 rounded-[16px] text-[18px] font-bold disabled:opacity-45 bg-accent text-onaccent ds-press hover:bg-accentlight">
+                      className="mt-4 w-full h-[56px] px-7 rounded-[16px] text-[18px] font-bold disabled:opacity-45 bg-accent text-onaccent ds-press hover:bg-accentlight disabled:hover:bg-accent">
                       اقبل الفرق واقفل
                     </button>
                   ) : (
@@ -290,11 +291,11 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
         </Panel>
 
         {/* ===== مخزون محتاج متابعة ===== */}
-        <Panel>
-          <div className="px-8 pt-7 pb-4 shrink-0">
+        <Panel className="min-h-[520px] lg:min-h-0">
+          <div className="px-5 sm:px-8 pt-7 pb-4 shrink-0">
             <h2 className="text-[26px] font-bold">مخزون محتاج متابعة</h2>
           </div>
-          <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-8 pb-7 space-y-3.5">
+          <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 pb-7 space-y-3.5">
             {stockRows.length === 0 && (
               <div className="bg-panel2 rounded-[22px] px-7 py-6">
                 <div className="text-[21px] font-bold">المخزون فاضي</div>
@@ -316,7 +317,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                     <div className="facts mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))"}}>
                       <div className="fact"><span>باقي</span><b>{qtyLabel(s.qtyMilli, s.sellBy)}</b></div>
                       <div className="fact"><span>الحد</span><b>{qtyLabel(s.minStockQtyMilli, s.sellBy)}</b></div>
-                      {days !== null && <div className={`fact${expiring ? " danger" : ""}`}><span>الصلاحية</span><b>{days <= 0 ? "ينتهي الليلة" : days === 1 ? "ينتهي بكرة" : `بعد ${ar(days)} أيام`}</b></div>}
+                      {days !== null && <div className={`fact${expiring ? " danger" : ""}`}><span>الصلاحية</span><b>{days <= 0 ? "ينتهي الليلة" : days === 1 ? "ينتهي بكرة" : `بعد ${daysLabel(days)}`}</b></div>}
                     </div>
                   </div>
                   <button onClick={() => requestTransfer(s.branchId, s.productId)}
@@ -331,10 +332,10 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
           </div>
         </Panel>
       </div>
-  {approveId && <PinGate title="اعتماد التحويل وتحريك البضاعة" action="transfer-approve"
+  {approveId && <PinGate title="اعتماد التحويل وتحريك البضاعة" action="transfer-approve" binding={{ entityId: approveId }}
       onClose={() => setApproveId(null)}
       onToken={(tok) => { const id = approveId; setApproveId(null); run(() => transferApproveAction(id, tok)); }} />}
-  {receiveId && <PinGate title="تأكيد استلام التحويل" action="transfer-receive"
+  {receiveId && <PinGate title="تأكيد استلام التحويل" action="transfer-receive" binding={{ entityId: receiveId }}
       onClose={() => setReceiveId(null)}
       onToken={(tok) => { const id = receiveId; setReceiveId(null); run(() => transferReceiveAction(id, undefined, tok)); }} />}
     </div>
