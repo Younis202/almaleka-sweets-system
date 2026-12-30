@@ -15,12 +15,16 @@ import { setFormatLocale } from "@/lib/format";
 export const metadata: Metadata = {
   title: "الملكة — نظام الحلويات",
   description: "نظام تشغيل حلواني الملكة: فروع، إنتاج، كاشير، طلبات تورت",
+  applicationName: "الملكة",
+  appleWebApp: { capable: true, title: "الملكة", statusBarStyle: "black-translucent" },
+  formatDetection: { telephone: false },
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   themeColor: "rgb(100 31 49)",
+  viewportFit: "cover",
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {

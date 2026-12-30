@@ -7,10 +7,10 @@
     "npm": ">=10 <12"
   },
   "scripts": {
-    "postinstall": "node scripts/ensure-prisma.mjs --if-schema",
-    "dev": "node scripts/ensure-prisma.mjs --if-missing && next dev -H 127.0.0.1 -p 3123",
+    "postinstall": "node scripts/ensure-prisma.mjs --if-schema && node scripts/ensure-icons.mjs",
+    "dev": "node scripts/ensure-prisma.mjs --if-missing && node scripts/ensure-icons.mjs && next dev -H 127.0.0.1 -p 3123",
     "dev:demo": "node scripts/dev-demo.mjs",
-    "build": "node scripts/ensure-prisma.mjs && next build",
+    "build": "node scripts/ensure-prisma.mjs && node scripts/ensure-icons.mjs && next build",
     "start": "node scripts/start-prod.mjs",
     "test": "vitest run",
     "db:push": "prisma db push",

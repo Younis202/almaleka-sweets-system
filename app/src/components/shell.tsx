@@ -24,6 +24,7 @@ import Accounting from "./accounting";
 import Growth from "./growth";
 import VoiceControl, { type PosVoiceAction } from "./voice";
 import Executive from "./executive";
+import FullscreenButton from "./fullscreen";
 import { OpsPlan } from "./ops-panel";
 import { logoutAction } from "@/app/actions";
 import { LanguageToggle, useI18n, translateText } from "@/lib/i18n";
@@ -253,6 +254,7 @@ export default function Shell({ data }: { data: Snapshot }) {
       <h1 className="sr-only">الملكة — اختار تدخل إزاي</h1>
       <div className="gate-controls relative row-start-2 lg:row-start-auto lg:absolute lg:top-1/2 lg:left-1/2 lg:-translate-x-1/2 lg:-translate-y-1/2 z-20 flex flex-wrap justify-center items-center gap-2 sm:gap-3 px-2 py-2 lg:p-0 bg-porcelain lg:bg-transparent max-w-[calc(100vw-8px)] lg:max-w-[calc(100vw-16px)]">
         <VoiceControl data={data} dark={theme==="dark"} go={(x)=>{ if (nav.some((n)=>n.id===x)) { setScreen(x as Screen); setEntry("full"); } else notify("الشاشة دي مش من صلاحياتك", true); }} posAdd={(productId,qtyMilli)=>{ setVoiceAdd({productId,qtyMilli,nonce:Date.now()}); setScreen("pos"); setEntry("full"); }} posAction={(a)=>{ posAction(a); setScreen("pos"); setEntry("full"); }} notify={notify} refresh={()=>router.refresh()} />
+        <FullscreenButton />
         <LanguageToggle />
         <button title={theme==="dark"?"الوضع الفاتح":"الوضع الغامق"} aria-label="تبديل الثيم" onClick={toggleTheme}
           className="h-[54px] w-[54px] rounded-full grid place-items-center bg-panel text-grey ds-elev-card hover:text-ink">{theme==="dark"?<Sun size={24}/>:<Moon size={24}/>}</button>
@@ -315,6 +317,7 @@ export default function Shell({ data }: { data: Snapshot }) {
         mode="simple" onSwitch={(m)=>setEntry(m)} refresh={()=>router.refresh()}
         headerExtra={<>
           <VoiceControl data={data} dark={theme==="dark"} go={(x)=>{ if (nav.some((n)=>n.id===x)) { setScreen(x as Screen); setEntry("full"); } else notify("الشاشة دي مش من صلاحياتك", true); }} posAdd={(productId,qtyMilli)=>{ setVoiceAdd({productId,qtyMilli,nonce:Date.now()}); setScreen("pos"); setEntry("full"); }} posAction={(a)=>{ posAction(a); setScreen("pos"); setEntry("full"); }} notify={notify} refresh={()=>router.refresh()} />
+          <FullscreenButton />
           <LanguageToggle />
           <button title={theme==="dark"?"الوضع الفاتح":"الوضع الغامق"} aria-label="تبديل الثيم" onClick={toggleTheme}
             className="h-[54px] w-[54px] rounded-full grid place-items-center bg-panel text-grey ds-elev-card hover:text-ink">{theme==="dark"?<Sun size={24}/>:<Moon size={24}/>}</button>
@@ -341,6 +344,7 @@ export default function Shell({ data }: { data: Snapshot }) {
         })}
         </div>
         <div className="mt-auto flex flex-col items-center gap-[10px] pt-[10px]">
+          <FullscreenButton rail />
           <LanguageToggle rail />
           <button title={theme==="dark"?"الوضع الفاتح":"الوضع الغامق"} aria-label="تبديل الثيم" onClick={toggleTheme}
             className="w-[52px] h-[52px] sm:w-[58px] sm:h-[58px] xl:w-[58px] xl:h-[58px] rounded-[20px] grid place-items-center bg-panel2 text-grey hover:text-ink shrink-0">

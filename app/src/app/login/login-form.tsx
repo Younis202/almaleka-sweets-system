@@ -7,6 +7,7 @@ import { loginAction } from "@/app/actions";
 import { ar, arFor } from "@/lib/format";
 import { pinDigits } from "@/components/money-input";
 import { LanguageToggle, useI18n } from "@/lib/i18n";
+import FullscreenButton from "@/components/fullscreen";
 
 export default function LoginForm({ demoRoles = [], needsBootstrap }:
   { demoRoles?: { label: string; code: string; pin: string }[]; needsBootstrap?: boolean }) {
@@ -44,7 +45,7 @@ export default function LoginForm({ demoRoles = [], needsBootstrap }:
   });
   const keyCls = "h-[clamp(50px,7.5vh,72px)] bg-panel rounded-[18px] text-[30px] font-bold ds-elev-card hover:bg-pinksoft disabled:opacity-40";
   return (
-    <div data-theme={theme} className="relative min-h-[100dvh] lg:h-screen grid grid-cols-1 lg:grid-cols-2 bg-porcelain lg:overflow-hidden text-ink">
+    <div data-theme={theme} className="relative min-h-[100dvh] grid grid-cols-1 lg:grid-cols-2 bg-porcelain text-ink">
       {/* النصف المارون */}
       <section className="bg-brand text-white px-5 sm:px-10 2xl:px-16 py-4 lg:py-8 2xl:py-12 flex flex-col">
         <div className="flex items-center justify-between">
@@ -62,6 +63,7 @@ export default function LoginForm({ demoRoles = [], needsBootstrap }:
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <h1 className="text-[clamp(30px,2.4vw,40px)] font-bold leading-tight">تسجيل الدخول</h1>
           <span className="flex items-center gap-2.5 shrink-0">
+            <FullscreenButton />
             <LanguageToggle />
             <button type="button" onClick={toggleTheme} aria-label="تبديل الثيم" title={theme === "dark" ? "الوضع الفاتح" : "الوضع الغامق"}
               className="h-[54px] w-[54px] rounded-full grid place-items-center bg-panel text-grey ds-elev-card hover:text-ink">
@@ -69,21 +71,21 @@ export default function LoginForm({ demoRoles = [], needsBootstrap }:
             </button>
           </span>
         </div>
-        {demo && <div className="mt-7 grid grid-cols-2 min-[520px]:grid-cols-4 gap-3" role="group" aria-label="دخول تجريبي">
+        {demo && <div className="mt-7 [@media(max-height:820px)]:mt-4 grid grid-cols-2 min-[520px]:grid-cols-4 gap-3" role="group" aria-label="دخول تجريبي">
           {demoRoles.map((r) => (
             <button key={r.code} onClick={() => { setCode(r.code); setPin(r.pin); setError(""); }}
               aria-pressed={code === r.code}
               className={`min-h-[52px] px-2 rounded-full text-[17px] sm:text-[18px] leading-tight font-bold ds-elev-card ${code === r.code ? "bg-accent text-onaccent" : "bg-panel text-ink hover:bg-pinksoft"}`}>{r.label}</button>
           ))}
         </div>}
-        <label className="block mt-7">
+        <label className="block mt-7 [@media(max-height:820px)]:mt-4">
           <span className="block text-[19px] font-semibold text-grey mb-3">كود الموظف</span>
           <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="username"
             placeholder="مثال: matafi1" dir="ltr" aria-label="كود الموظف"
             onKeyDown={(e) => e.key === "Enter" && submit()}
-            className="w-full h-[62px] px-7 rounded-[18px] bg-panel ds-elev-card outline-none text-[24px] font-semibold placeholder:text-faint focus:ring-[3px] focus:ring-accentlight/50" />
+            className="w-full h-[62px] [@media(max-height:820px)]:h-[54px] px-7 rounded-[18px] bg-panel ds-elev-card outline-none text-[24px] font-semibold placeholder:text-faint focus:ring-[3px] focus:ring-accentlight/50" />
         </label>
-        <div className="mt-6">
+        <div className="mt-6 [@media(max-height:820px)]:mt-3">
           <span className="block text-[19px] font-semibold text-grey">الرقم السري</span>
           <div className="flex gap-3.5 h-14 items-center mt-2" aria-label="الرقم المدخل">
             {Array.from({ length: Math.max(4, pin.length) }).map((_, i) => (

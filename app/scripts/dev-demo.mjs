@@ -9,6 +9,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensurePrismaClients } from "./ensure-prisma.mjs";
+import { ensureIcons } from "./ensure-icons.mjs";
 
 const appDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const demoDb = path.join(appDir, "prisma", "dev.db");
@@ -18,6 +19,7 @@ const port = process.env.PORT ?? "3123";
 if (!/^\d+$/.test(port) || +port < 1 || +port > 65535) { console.error("PORT غلط"); process.exit(1); }
 
 ensurePrismaClients({ ifMissing: true }); // regenerates when schema is newer
+ensureIcons(); // PWA icons (PNGs travel as base64, see ensure-icons.mjs)
 
 // حالة القاعدة: فاضية → ازرع؛ ديمو كامل → شغّل؛ غير كده ارفض.
 // الفحص قبل db push مش بعده: push بيعدّل مخطط الملف، فلو dev.db دي قاعدة

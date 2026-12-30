@@ -7,8 +7,19 @@ const dev = process.env.NODE_ENV !== "production";
 const https = process.env.ALMALEKA_HTTPS === "1";
 const scriptSrc = dev ? "'self' 'unsafe-inline' 'unsafe-eval'" : "'self' 'unsafe-inline'";
 const connectSrc = dev ? "'self' ws: wss:" : "'self'";
+// Dev tunnels (VS Code port forwarding) serve the app from a different
+// origin than localhost: Next rejects Server Actions / dev resources from
+// unknown origins ("Invalid Server Actions request"). Allow tunnel origins
+// in development only; production stays strict unless the operator lists
+// real proxy origins in ALMALEKA_ALLOWED_ORIGINS (comma-separated hosts).
+const extraOrigins = (process.env.ALMALEKA_ALLOWED_ORIGINS ?? "")
+  .split(",").map((x) => x.trim()).filter(Boolean);
+const tunnelOrigins = dev ? ["*.devtunnels.ms", "*.eun1.devtunnels.ms", "*.asse.devtunnels.ms", "*.uks1.devtunnels.ms", "*.use.devtunnels.ms", "*.usw2.devtunnels.ms"] : [];
+const allowedOrigins = [...tunnelOrigins, ...extraOrigins];
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  ...(dev ? { allowedDevOrigins: allowedOrigins } : {}),
+  experimental: { serverActions: { allowedOrigins } },
   async headers() {
     return [
       { source: "/_next/static/:path*", headers: [
