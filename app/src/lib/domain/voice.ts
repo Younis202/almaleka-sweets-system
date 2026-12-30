@@ -13,6 +13,7 @@ export type VoiceIntent =
   | { kind: "navigate"; screen: string; readback: string }
   | { kind: "pos-add"; productQuery: string; qtyMilli: number; items: VoiceItem[]; readback: string }
   | { kind: "query"; topic: VoiceTopic; productQuery?: string; readback: string }
+  | { kind: "ask"; query: string; readback: string }
   | { kind: "production"; productQuery: string; batches: number; actualQtyMilli?: number; wasteReason?: string; readback: string; needsPin: true }
   | { kind: "transfer-approve"; branchQuery?: string; readback: string; needsPin: true }
   | { kind: "transfer-create"; productQuery: string; qtyMilli: number; unit: VoiceItem["unit"]; branchQuery?: string; readback: string }
@@ -64,26 +65,29 @@ export function parseMasriNumber(text: string): number | null {
   const t = norm(text);
   const frac = t.match(/(\d+)\s*\/\s*(\d+)/);
   if (frac && Number(frac[2]) !== 0) return Number(frac[1]) / Number(frac[2]);
-  const digit = t.match(/\d+(?:\.\d+)?/);
-  let total = digit ? Number(digit[0]) : 0;
-  let found = Boolean(digit);
-  let last = digit ? total : 0;
-  let subtract = false;
+  // سلم مية/ألف: «one hundred» ١٠٠ مش ١٠١، و«one thousand five
+  // hundred» ١٥٠٠، و«خمس مية» ٥٠٠، و«مية ألف» ١٠٠٠٠٠.
+  // رقم وكلمة مكررين من التعرف الصوتي («5 خمسة») بيتحسبوا مرة واحدة.
+  let total = 0, current = 0, found = false, subtract = false;
+  let prev: { value: number; digit: boolean } | null = null;
   for (const raw of t.split(" ")) {
+    if (!raw) continue;
     if (raw === "الا" || raw === "minus" || raw === "less") { subtract = true; continue; }
     if (raw === "a" || raw === "an" || raw === "and" || raw === "و") continue;
-    const w = raw.startsWith("و") && NUM[raw.slice(1)] != null ? raw.slice(1) : raw;
-    const v = NUM[w];
-    if (v == null) continue;
+    const digitTok = /^\d+(?:\.\d+)?$/.test(raw);
+    const w = !digitTok && raw.startsWith("و") && NUM[raw.slice(1)] != null
+      ? raw.slice(1) : raw;
+    const v = digitTok ? Number(raw) : NUM[w];
+    if (v == null) { prev = null; continue; }
+    if (prev && prev.digit !== digitTok && prev.value === v && !subtract) continue;
     found = true;
-    if (subtract) { total -= v; subtract = false; last = v; continue; }
-    // «خمس مية» / «عشرين ألف» / "five hundred": المضاعف بعد عدد صغير وحده
-    if ((v === 100 || v === 1000) && last >= 2 && last < v && Math.abs(total - last) < 1e-9) {
-      total = last * v;
-    } else total += v;
-    last = v;
+    if (subtract) { current -= v; subtract = false; prev = { value: v, digit: digitTok }; continue; }
+    if (v === 100) current = (current === 0 ? 1 : current) * 100;
+    else if (v === 1000) { total += (current === 0 ? 1 : current) * 1000; current = 0; }
+    else current += v;
+    prev = { value: v, digit: digitTok };
   }
-  return found ? Math.round(total * 1000) / 1000 : null;
+  return found ? Math.round((total + current) * 1000) / 1000 : null;
 }
 
 const arNum = (n: number) => String(Math.round(n * 1000) / 1000)
@@ -369,12 +373,27 @@ export function parseVoice(rawInput: string, ctx: VoiceContext = {}): VoiceInten
   if (/^(انتج|شغل|اعمل|جهز|produce|make|run)(\s|$)/.test(body) && /(تشغيل|انتاج|batch|batches)/.test(body)
       || /^(انتج|produce)(\s|$)/.test(body) || /تشغيلتين|تشغيلات|تشغيله/.test(body) && /^(تشغيل|اعمل|شغل)/.test(body)) {
     // «فعلي ٤٨» ناتج مش عدد تشغيلات — بيتنزع قبل حساب التشغيلات
-    const actualMatch = body.match(/(?:الفعلي|فعلي|actual)\s+([\d.]+|\S+(?:\s+و\S+)?)/);
-    const actualQtyMilli = actualMatch ? Math.round((parseMasriNumber(actualMatch[1]) ?? 0) * 1000) || undefined : undefined;
+    // «فعلي تمانية وأربعين» ناتج مش عدد تشغيلات — عبارة العدد كلها
+    // بتتنزع قبل حساب التشغيلات واسم الصنف، بالأرقام أو بالكلام.
     const reasonMatch = body.match(/(?:سبب الهالك|السبب|because|reason)\s+(.+)$/);
-    const prodBody = body
-      .replace(/(?:الفعلي|فعلي|actual)\s+[\d.]+/g, " ")
-      .replace(/(?:سبب الهالك|السبب|because|reason)\s+.+$/, " ");
+    let actualQtyMilli: number | undefined;
+    let prodBody = body.replace(/(?:سبب الهالك|السبب|because|reason)\s+.+$/, " ");
+    const actualAt = prodBody.search(/(?:^|\s)(?:الفعلي|فعلي|actual)(?:\s|$)/);
+    if (actualAt >= 0) {
+      const toks = prodBody.slice(actualAt).trim().split(" ").filter(Boolean);
+      const numToks: string[] = [];
+      for (const tok of toks.slice(1)) {
+        const bare = tok.startsWith("و") && NUM[tok.slice(1)] != null ? tok.slice(1) : tok;
+        if (/^\d+(?:\.\d+)?$/.test(tok) || NUM[bare] != null
+            || tok === "و" || tok === "and" || tok === "الا" || tok === "a" || tok === "an")
+          numToks.push(tok);
+        else break;
+      }
+      const actual = numToks.length ? parseMasriNumber(numToks.join(" ")) : null;
+      if (actual !== null && actual > 0) actualQtyMilli = Math.round(actual * 1000);
+      prodBody = `${prodBody.slice(0, actualAt)} ${toks.slice(1 + numToks.length).join(" ")}`
+        .replace(/\s+/g, " ").trim();
+    }
     const batches = /تشغيلتين|two batches/.test(prodBody) ? 2 : Math.round(parseMasriNumber(prodBody) ?? 1);
     const product = cleanProduct(prodBody
       .replace(/^(انتج|شغل|اعمل|جهز|produce|make|run)\s*/, "")
@@ -476,6 +495,11 @@ export function parseVoice(rawInput: string, ctx: VoiceContext = {}): VoiceInten
       return { kind: "navigate", screen, readback: `فتح ${words[0]}` };
   }
 
+  /* ---- سؤال حر للـRAG: وصفة/مكونات/ازاي حاجة بتتعمل — الخادم
+     بيجاوب من بيانات المحل بمصادر وبصلاحية الدور، مش من هنا ---- */
+  if (/ازاي|إزاي|كيف|وصفه|مكونات|مقادير|recipe|ingredients|how do|how does|how to/.test(body))
+    return { kind: "ask", query: rawInput.trim(), readback: "سؤال للسيستم" };
+
   /* ---- اسم صنف لوحده غامض: إضافة ولا سؤال مخزون؟ ---- */
   if (body.split(" ").length <= 3 && !/كام|ايه|فين|ليه|ازاي|النهارده|اوي|حلو|الجو/.test(body))
     return {
@@ -497,7 +521,7 @@ export function roleCan(role: string, intent: VoiceIntent): boolean {
   if (!known) return false; // دور مش معروف = رفض، مش سماح افتراضي
   const owner = role === "OWNER" || role === "ADMIN";
   switch (intent.kind) {
-    case "control": case "clarify": case "unknown": return true;
+    case "control": case "clarify": case "unknown": case "ask": return true;
     case "navigate": {
       const screens: Record<string, string[] | null> = {
         today: null, branches: null, cakes: null, inventory: null, executive: null,
@@ -539,6 +563,7 @@ export const VOICE_EXAMPLES_BY_ROLE: Record<string, VoiceExample[]> = {
     ex("صلاحية قربت", "Expiring soon", "إيه اللي قربت صلاحيته تخلص؟", "what is expiring soon?"),
     ex("فواتير معلقة", "Held invoices", "المعلقات إيه؟", "what held invoices do I have?"),
     ex("رسايل مفتوحة", "Open messages", "الرسايل المفتوحة إيه؟", "what messages are open?"),
+    ex("اسأل السيستم", "Ask the system", "ازاي أعمل مرتجع؟", "how do I make a return?"),
   ],
   FACTORY: [
     ex("سجّل إنتاج", "Record production", "انتج تلات تشغيلات بسبوسة", "produce three batches of basbousa"),
@@ -548,6 +573,7 @@ export const VOICE_EXAMPLES_BY_ROLE: Record<string, VoiceExample[]> = {
     ex("خامات قربت", "Ingredients low", "الخامات اللي قربت تخلص إيه؟", "which ingredients are running low?"),
     ex("احتياج الفروع", "Branch needs", "الفروع ناقصها إيه؟", "what do the branches need?"),
     ex("حوّل لفرع", "Transfer to a branch", "حوّل خمسة كيلو بسبوسة لفرع ميدان المطافي", "transfer five kilos of basbousa to the Fire Station branch"),
+    ex("اسأل السيستم", "Ask the system", "وصفة البسبوسة فيها إيه؟", "what is in the basbousa recipe?"),
   ],
   OWNER: [
     ex("ملخص النهاردة", "Today's briefing", "كلمني عن النهاردة", "give me today's briefing"),
@@ -556,6 +582,7 @@ export const VOICE_EXAMPLES_BY_ROLE: Record<string, VoiceExample[]> = {
     ex("خطة بكرة", "Tomorrow's plan", "ننتج إيه بكرة؟", "what should we produce tomorrow?"),
     ex("اعتماد تحويل", "Approve transfer", "اعتمد التحويل اللي مستني", "approve the pending transfer"),
     ex("هالك وصلاحية", "Waste & expiry", "الهالك كام وإيه اللي قرب يخلص؟", "what is the waste?"),
+    ex("اسأل السيستم", "Ask the system", "وصفة البسبوسة فيها إيه؟", "what is in the basbousa recipe?"),
   ],
 };
 VOICE_EXAMPLES_BY_ROLE.ADMIN = [
@@ -565,5 +592,6 @@ VOICE_EXAMPLES_BY_ROLE.ADMIN = [
   ex("ابعت رسالة", "Send a message", "ابعت رسالة للكل إن فيه اجتماع بكرة", "send a message to everyone that there is a meeting tomorrow"),
   ex("تحويلات مستنية", "Pending transfers", "التحويلات المستنية فين؟", "what transfers are pending?"),
   ex("هالك وصلاحية", "Waste & expiry", "الهالك كام وإيه اللي قرب يخلص؟", "what is the waste?"),
+  ex("اسأل السيستم", "Ask the system", "آخر رسالة عن الكنافة إيه؟", "what is the latest message about kunafa?"),
 ];
 export const VOICE_EXAMPLES = VOICE_EXAMPLES_BY_ROLE.OWNER.map((e) => e.command);

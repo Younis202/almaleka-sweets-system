@@ -27,6 +27,8 @@ export interface CakeDTO {
   id: string; code: string; customerName: string; customerPhone: string; description: string;
   inscription: string | null; branchId: string; branchName: string; pickupAt: string;
   totalPiasters: number; depositPiasters: number; collectedPiasters: number; status: string;
+  /** طريقة قبض العربون — الرد بيها حصرًا */
+  depositMethod?: string;
   refundPiasters: number; cancelReason: string | null;
 }
 export interface ShiftDTO {
@@ -96,6 +98,9 @@ export interface GrowthPayrollEmployeeDTO {
   monthlyPiasters: number; presentDays: number; absentDays: number; leaveDays: number;
   lateMinutes: number; overtimeMinutes: number;
   advancesPiasters: number; netPiasters: number; paidPiasters: number;
+  /** فائض سلف مترحل من فترات فاتت + مستحق قبل السلف + سلفة فترة سابقة لسه ما اتسوّتش */
+  carriedPiasters?: number; grossPiasters?: number; unsettledPiasters?: number;
+  phone?: string | null; restWeekday?: number;
   branchId?: string | null;
   /** false = منتهية خدمته ولسه له مرتب أخير مستحق */
   active?: boolean;
@@ -109,6 +114,8 @@ export interface GrowthDeliveryOrderDTO {
   branchId?: string; customerId?: string | null;
   branchName: string; status: string; totalPiasters: number; deliveryFeePiasters: number;
   paymentMethod: string; createdAt: string;
+  /** مقدم/مدفوع فعليًا/ناقص قبض مستحق عند العميل */
+  prepaidPiasters?: number; paidPiasters?: number; shortPiasters?: number;
   /** عدد سطور الطلب (أصناف مختلفة) */
   items: number;
 }
@@ -155,6 +162,13 @@ export interface Snapshot {
     monthSalesPiasters: number; monthCostPiasters: number; monthExpensesPiasters: number;
     daily: number[]; wastePct: number; depositLiabilityPiasters: number; balanceDuePiasters: number;
     drawerCashPiasters: number;
+    /** حساب كاش الفرع (خزنة) — حركات كاش إدارية بره وردية، محسوبة مش يتيمة */
+    branchCashPiasters?: number;
+    /** صافي حقيقي من قيود P&L للفترة — null لمدير مربوط بفرع (المحاسبة عامة) */
+    netProfitPiasters?: number | null;
+    netBreakdown?: { revenuePiasters: number; cogsPiasters: number; wastePiasters: number;
+      payrollPiasters: number; expensesPiasters: number; loyaltyPiasters: number;
+      variancePiasters: number } | null;
     rows: { branchId: string; branchName: string; salesPiasters: number; targetPct: number; wastePct: number; marginPct: number }[];
   };
   messages: WorkMessageDTO[];

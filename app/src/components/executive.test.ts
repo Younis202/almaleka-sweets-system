@@ -35,6 +35,7 @@ const data = {
   ],
   owner: {
     monthSalesPiasters: 1000000, monthCostPiasters: 600000, monthExpensesPiasters: 100000,
+    netProfitPiasters: 300000, netBreakdown: { revenuePiasters: 1000000, cogsPiasters: 600000, wastePiasters: 0, payrollPiasters: 0, expensesPiasters: 100000, loyaltyPiasters: 0, variancePiasters: 0 },
     daily: [], wastePct: 3.5, depositLiabilityPiasters: 0, balanceDuePiasters: 0,
     drawerCashPiasters: 70000,
     rows: [
@@ -73,7 +74,7 @@ describe("answerQuestion — أولوية موضوع/فرع/صنف/تاريخ", 
     expect(answerQuestion(data, "هالك الجارحي كام؟")).toContain("هالك الجارحي");
   });
   it("صافي ربح ومورد بعينه ورصيد دائن", () => {
-    expect(answerQuestion(data, "صافي الربح كام؟")).toContain("صافي آخر ٢٥ يوم");
+    expect(answerQuestion(data, "صافي الربح كام؟")).toContain("صافي حقيقي آخر ٢٥ يوم");
     expect(answerQuestion(data, "علينا كام لشركة النور؟")).toContain("علينا لـشركة النور");
     expect(answerQuestion(data, "رصيد مورد السكر كام؟")).toContain("رصيد دائن");
     expect(answerQuestion(data, "علينا كام للموردين؟")).toContain("رصيد دائن");

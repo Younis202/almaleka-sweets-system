@@ -7,12 +7,13 @@ import {
   consumeRateLimit, pinFingerprint, pinGateBlocked, revokeStepUpGrants, safeErrorMessage,
   verifyPin, weakPin,
   createStepUpGrant, consumeStepUpGrant, consumeStepUpGrantApprover, assertNotDemoInProduction,
+  withGrantScope, setGrantOperationKey, restoreTrackedGrants,
   type StepUpBinding,
 } from "@/lib/infra/auth";
 import { canonicalDeviceKey } from "@/lib/infra/offline";
 import * as svc from "@/lib/infra/services";
 import { writeAudit } from "@/lib/infra/audit";
-import { assertCan, canManageUser, normalizeName, ROLES } from "@/lib/domain/core";
+import { assertCan, canManageUser, managerApprovalHash, normalizeName, ROLES } from "@/lib/domain/core";
 
 export type ActionResult = { ok: true; message?: string; token?: string } | { ok: false; error: string };
 const fail = (e: unknown): ActionResult => ({ ok: false, error: safeErrorMessage(e) });
@@ -29,12 +30,18 @@ async function actor() {
   return user;
 }
 async function run(fn: (a: Awaited<ReturnType<typeof actor>>) => Promise<string | void>): Promise<ActionResult> {
-  try {
-    await dbReady();
-    const message = await fn(await actor());
-    revalidatePath("/");
-    return { ok: true, message: message ?? undefined };
-  } catch (e) { return fail(e); }
+  return withGrantScope(async () => {
+    try {
+      await dbReady();
+      const message = await fn(await actor());
+      revalidatePath("/");
+      return { ok: true, message: message ?? undefined } as ActionResult;
+    } catch (e) {
+      // فشل العملية ما يحرقش تصريح الرقم/المدير — بيرجع حي لإعادة المحاولة
+      await restoreTrackedGrants();
+      return fail(e);
+    }
+  });
 }
 
 /* ---------------- الدخول ---------------- */
@@ -169,12 +176,18 @@ async function managerApproval(userId: string, token?: string, binding?: StepUpB
 function requireKey(key?: string) {
   if (!key || typeof key !== "string" || key.length > 128)
     throw new Error("مفتاح عدم التكرار ناقص — حدّث الشاشة وحاول تاني");
+  setGrantOperationKey(key);
 }
 /* ---------------- العمليات ---------------- */
 export async function productionAction(input: { recipeId: string; branchId: string; batchCount: number; actualQtyMilli: number; wasteReason?: string; stepUpToken?: string ; idempotencyKey?: string; managerToken?: string }) {
   return run(async (a) => { requireKey(input.idempotencyKey);
     await requireStepUp(a.id, "production", input.stepUpToken, { sessionId: a.sessionId, entityId: input.recipeId });
-    const approval = await managerApproval(a.id, input.managerToken, { sessionId: a.sessionId, entityId: input.recipeId });
+    const approval = await managerApproval(a.id, input.managerToken,
+      { sessionId: a.sessionId, entityId: input.recipeId,
+        payloadHash: managerApprovalHash("production.create", {
+          recipeId: input.recipeId, branchId: input.branchId,
+          batchCount: input.batchCount, actualQtyMilli: input.actualQtyMilli,
+          wasteReason: input.wasteReason ?? null }) });
     const { stepUpToken: _s, managerToken: _m, ...rest } = input;
     const b = await svc.createProductionBatch(db, a, { ...rest, ...approval }); return `اتسجلت ${b.code}`; });
 }
@@ -216,7 +229,9 @@ export async function cakeCollectAction(id: string, stepUpToken?: string,
 export async function shiftOpenAction(input: { branchId: string; openingCashPiasters: number ; idempotencyKey?: string; managerToken?: string }) {
   return run(async (a) => { requireKey(input.idempotencyKey);
     const approval = await managerApproval(a.id, input.managerToken,
-      { sessionId: a.sessionId, entityId: input.branchId, amountPiasters: input.openingCashPiasters });
+      { sessionId: a.sessionId, entityId: input.branchId, amountPiasters: input.openingCashPiasters,
+        payloadHash: managerApprovalHash("shift.open", {
+          branchId: input.branchId, openingCashPiasters: input.openingCashPiasters }) });
     const { managerToken: _m, ...rest } = input;
     await svc.openShift(db, a, { ...rest, ...approval }); return "الوردية اتفتحت"; });
 }
@@ -230,21 +245,37 @@ export async function wasteAction(input: { branchId: string; productId?: string;
   return run(async (a) => { requireKey(input.idempotencyKey);
     const entityId = input.productId ?? input.ingredientId;
     await requireStepUp(a.id, "waste-record", input.stepUpToken, { sessionId: a.sessionId, entityId });
-    const approval = await managerApproval(a.id, input.managerToken, { sessionId: a.sessionId, entityId });
+    const approval = await managerApproval(a.id, input.managerToken,
+      { sessionId: a.sessionId, entityId,
+        payloadHash: managerApprovalHash("inventory.waste", {
+          branchId: input.branchId, productId: input.productId ?? null,
+          ingredientId: input.ingredientId ?? null, qtyMilli: input.qtyMilli,
+          reason: input.reason }) });
     await svc.wasteInventory(db, a, { ...input, ...approval }); return "اتسجل الهالك"; });
 }
 export async function adjustAction(input: { branchId: string; productId?: string; ingredientId?: string; deltaQtyMilli: number; reason: string; unitCostPiasters?: number; expiresAt?: string ; idempotencyKey?: string; stepUpToken?: string; managerToken?: string }) {
   return run(async (a) => { requireKey(input.idempotencyKey);
     const entityId = input.productId ?? input.ingredientId;
     await requireStepUp(a.id, "adjust", input.stepUpToken, { sessionId: a.sessionId, entityId });
-    const approval = await managerApproval(a.id, input.managerToken, { sessionId: a.sessionId, entityId });
+    const approval = await managerApproval(a.id, input.managerToken,
+      { sessionId: a.sessionId, entityId,
+        payloadHash: managerApprovalHash("inventory.adjust", {
+          branchId: input.branchId, productId: input.productId ?? null,
+          ingredientId: input.ingredientId ?? null,
+          deltaQtyMilli: input.deltaQtyMilli, reason: input.reason,
+          unitCostPiasters: input.unitCostPiasters ?? null,
+          expiresAt: input.expiresAt ?? null }) });
     await svc.adjustInventory(db, a, { ...input, ...approval }); return "اتعملت التسوية"; });
 }
-export async function expenseAction(input: { branchId?: string; category: string; amountPiasters: number; note?: string; managerToken?: string ; idempotencyKey?: string; stepUpToken?: string }) {
+export async function expenseAction(input: { branchId?: string; category: string; amountPiasters: number; note?: string; method?: string; managerToken?: string ; idempotencyKey?: string; stepUpToken?: string }) {
   return run(async (a) => { requireKey(input.idempotencyKey);
     const binding = { sessionId: a.sessionId, amountPiasters: input.amountPiasters, entityId: input.branchId };
     await requireStepUp(a.id, "expense", input.stepUpToken, binding);
-    const approval = await managerApproval(a.id, input.managerToken, binding);
+    const approval = await managerApproval(a.id, input.managerToken,
+      { ...binding, payloadHash: managerApprovalHash("expense.create", {
+        branchId: input.branchId ?? null, category: input.category,
+        amountPiasters: input.amountPiasters, note: input.note ?? null,
+        method: input.method ?? "CASH" }) });
     await svc.createExpense(db, a, { ...input, ...approval }); return "اتسجل المصروف"; });
 }
 export async function purchaseAction(input: { supplierId: string; branchId: string; lines: { ingredientId: string; qtyMilli: number; unitCostPiasters: number; expiresAt?: string }[]; idempotencyKey?: string; managerToken?: string; stepUpToken?: string }) {
@@ -253,7 +284,14 @@ export async function purchaseAction(input: { supplierId: string; branchId: stri
       x + Math.round((l.qtyMilli / 1000) * l.unitCostPiasters), 0);
     const binding = { sessionId: a.sessionId, amountPiasters: total, entityId: input.supplierId };
     await requireStepUp(a.id, "purchase", input.stepUpToken, binding);
-    const approval = await managerApproval(a.id, input.managerToken, binding);
+    const approval = await managerApproval(a.id, input.managerToken,
+      { ...binding, payloadHash: managerApprovalHash("purchase.create", {
+        supplierId: input.supplierId, branchId: input.branchId,
+        lines: [...(input.lines ?? [])].map((l) => ({
+          ingredientId: l.ingredientId, qtyMilli: l.qtyMilli,
+          unitCostPiasters: l.unitCostPiasters, expiresAt: l.expiresAt ?? null }))
+          .sort((x, y) => x.ingredientId.localeCompare(y.ingredientId)
+            || x.qtyMilli - y.qtyMilli) }) });
     const p = await svc.createPurchase(db, a, { ...input, ...approval });
     return `اتسجل ${p.code} ودخل المخزن`; });
 }
@@ -475,7 +513,8 @@ export async function branchTargetAction(id: string, targetPiasters: number, ste
 }
 
 /* ---------------- جهاز الكاشير + خصوصية الزباين ---------------- */
-export async function registerDeviceKeyAction(publicJwk: string): Promise<ActionResult> {
+export async function registerDeviceKeyAction(publicJwk: string,
+  opts?: { rotate?: boolean }): Promise<ActionResult> {
   try {
     const user = await actor();
     assertCan(user.role, "sale.create");
@@ -490,14 +529,20 @@ export async function registerDeviceKeyAction(publicJwk: string): Promise<Action
     }
     const active = await db.deviceKey.findMany({
       where: { userId: user.id, revokedAt: null }, orderBy: { createdAt: "asc" } });
-    if (active.length >= 5)
+    // استرداد صريح من الجهاز: المفتاح القديم اتلغى/ضاع، فكل مفاتيح
+    // المستخدم الحية بتتلغي والمفتاح الجديد بيبقى الوحيد — بتدقيق.
+    if (opts?.rotate && active.length)
+      await db.deviceKey.updateMany({
+        where: { id: { in: active.map((k) => k.id) } },
+        data: { revokedAt: new Date() } });
+    else if (active.length >= 5)
       await db.deviceKey.updateMany({
         where: { id: { in: active.slice(0, active.length - 4).map((k) => k.id) } },
         data: { revokedAt: new Date() } });
     const k = await db.$transaction(async (tx) => {
       const created = await tx.deviceKey.create({ data: { userId: user.id, publicJwk: jwk, thumbprint } });
       await writeAudit(tx as never, { actorId: user.id, action: "device.register", entity: "DeviceKey",
-        entityId: created.id, summary: `${user.name} سجّل مفتاح جهاز للأوفلاين` });
+        entityId: created.id, summary: `${user.name} ${opts?.rotate ? "جدّد مفتاح جهاز الأوفلاين وألغى القديم" : "سجّل مفتاح جهاز للأوفلاين"}` });
       return created;
     });
     return { ok: true, token: k.id };
@@ -556,10 +601,12 @@ export async function verifyManagerPinAction(pin: string, purpose = "sale-discou
   if (purpose === "sale-discount"
       && !/^[0-9a-f]{64}$/.test(binding?.payloadHash ?? ""))
     return { ok: false, error: "موافقة الخصم لازم تتربط بالفاتورة نفسها" };
-  if (purpose === "manager-approve" && !binding?.entityId
-      && !Number.isInteger(binding?.amountPiasters)
+  // موافقة المدير لازم بصمة العملية الكاملة (نوع+مبلغ+كمية+حقولها
+  // بـmanagerApprovalHash من core) — ربط بكيان/مبلغ بس كان بيخلي
+  // توكن هالك كيلو يتصرف على عشرة وتوكن إيداع يبقى مسحوبات.
+  if (purpose === "manager-approve"
       && !/^[0-9a-f]{64}$/.test(binding?.payloadHash ?? ""))
-    return { ok: false, error: "موافقة المدير لازم تتربط بعملية بعينها" };
+    return { ok: false, error: "موافقة المدير لازم تتربط ببصمة العملية نفسها" };
   const key = `mgrpin:${user.id}`;
   if (!(await consumeRateLimit(key))) {
     await auditSecurity(user.id, "auth.rateLimited", "محاولات موافقة مدير كتير اتقفلت");
@@ -595,8 +642,14 @@ export async function verifyManagerPinAction(pin: string, purpose = "sale-discou
 }
 export async function saleReturnAction(input: { saleId: string; reason: string; refundMethod?: string; idempotencyKey: string; lines: { saleLineId: string; qtyMilli: number }[]; managerToken?: string }) {
   return run(async (a) => {
-    if (!input.idempotencyKey || input.idempotencyKey.length > 128) throw new Error("مفتاح عدم تكرار المرتجع ناقص");
-    const approval = await managerApproval(a.id, input.managerToken, { sessionId: a.sessionId, entityId: input.saleId });
+    requireKey(input.idempotencyKey);
+    const approval = await managerApproval(a.id, input.managerToken,
+      { sessionId: a.sessionId, entityId: input.saleId,
+        payloadHash: managerApprovalHash("sale.return", {
+          saleId: input.saleId, reason: input.reason,
+          refundMethod: input.refundMethod ?? null,
+          lines: [...(input.lines ?? [])].sort((x, y) =>
+            x.saleLineId.localeCompare(y.saleLineId) || x.qtyMilli - y.qtyMilli) }) });
     const r = await svc.createSaleReturn(db, a, { ...input, ...approval });
     return `اتسجل ${r.saleReturn.code} — الرد ${(r.saleReturn.totalPiasters/100).toFixed(0)} جنيه`;
   });
@@ -707,22 +760,33 @@ export async function cakeCancelAction(id: string, input: {
     await requireStepUp(a.id, "cake-cancel", input.stepUpToken,
       { sessionId: a.sessionId, amountPiasters: input.refundPiasters, entityId: id });
     const approval = await managerApproval(a.id, input.managerToken,
-      { sessionId: a.sessionId, amountPiasters: input.refundPiasters, entityId: id });
+      { sessionId: a.sessionId, amountPiasters: input.refundPiasters, entityId: id,
+        payloadHash: managerApprovalHash("cake.cancel", {
+          orderId: id, refundPiasters: input.refundPiasters,
+          refundMethod: input.refundMethod ?? null, reason: input.reason }) });
     await svc.cancelCakeOrder(db, a, id, { ...input, ...approval });
     return "اتلغى الطلب واتسجل الرد"; });
 }
-export async function supplierPayAction(input: { supplierId: string; amountPiasters: number; method: string; note?: string ; idempotencyKey?: string; stepUpToken?: string; managerToken?: string }) {
+export async function supplierPayAction(input: { supplierId: string; amountPiasters: number; method: string; note?: string; branchId?: string; idempotencyKey?: string; stepUpToken?: string; managerToken?: string }) {
   return run(async (a) => { requireKey(input.idempotencyKey);
     const binding = { sessionId: a.sessionId, amountPiasters: input.amountPiasters, entityId: input.supplierId };
     await requireStepUp(a.id, "supplier-pay", input.stepUpToken, binding);
-    const approval = await managerApproval(a.id, input.managerToken, binding);
+    const approval = await managerApproval(a.id, input.managerToken,
+      { ...binding, payloadHash: managerApprovalHash("supplier.pay", {
+        supplierId: input.supplierId, amountPiasters: input.amountPiasters,
+        method: input.method, note: input.note ?? null,
+        branchId: input.branchId ?? null }) });
     await svc.paySupplier(db, a, { ...input, ...approval }); return "اتسجل دفع المورد"; });
 }
-export async function supplierRefundAction(input: { supplierId: string; amountPiasters: number; method: string; note?: string ; idempotencyKey?: string; stepUpToken?: string; managerToken?: string }) {
+export async function supplierRefundAction(input: { supplierId: string; amountPiasters: number; method: string; note?: string; branchId?: string; idempotencyKey?: string; stepUpToken?: string; managerToken?: string }) {
   return run(async (a) => { requireKey(input.idempotencyKey);
     const binding = { sessionId: a.sessionId, amountPiasters: input.amountPiasters, entityId: input.supplierId };
     await requireStepUp(a.id, "supplier-pay", input.stepUpToken, binding);
-    const approval = await managerApproval(a.id, input.managerToken, binding);
+    const approval = await managerApproval(a.id, input.managerToken,
+      { ...binding, payloadHash: managerApprovalHash("supplier.refund", {
+        supplierId: input.supplierId, amountPiasters: input.amountPiasters,
+        method: input.method, note: input.note ?? null,
+        branchId: input.branchId ?? null }) });
     await svc.refundSupplier(db, a, { ...input, ...approval }); return "اتسجل استرداد المورد"; });
 }
 export async function productCreateAction(input: { name: string; category: string; sellBy: string; pricePiasters: number; shelfLifeDays: number; minStockQtyMilli: number; idempotencyKey?: string; stepUpToken?: string }) {
@@ -787,7 +851,7 @@ export async function deliveryCreateAction(input: {
   productId?: string; qtyMilli?: number;
   lines?: { productId: string; qtyMilli: number }[];
   channel?: string; deliveryFeePiasters?: number; paymentMethod?: string;
-  note?: string; idempotencyKey?: string;
+  note?: string; idempotencyKey?: string; prepaidPiasters?: number;
 }) {
   return run(async (a) => { requireKey(input.idempotencyKey);
     const lines = input.lines?.length ? input.lines
@@ -796,11 +860,16 @@ export async function deliveryCreateAction(input: {
     return r.duplicate ? `الطلب ${r.order.code} موجود أصلًا` : `اتعمل طلب ${r.order.code}`;
   });
 }
-export async function deliveryAdvanceAction(id: string) {
+export async function deliveryAdvanceAction(id: string,
+  opts?: { collectedPiasters?: number }) {
   return run(async (a) => {
-    const o = await svc.advanceDeliveryOrder(db, a, id);
-    return { PREPARING: "الطلب بيتحضّر", OUT_FOR_DELIVERY: "الطلب خرج للتوصيل",
-      DELIVERED: "اتسلّم واتقبضت قيمته" }[o.status] ?? "اتقدّم الطلب";
+    const o = await svc.advanceDeliveryOrder(db, a, id, opts);
+    if (o.status === "DELIVERED")
+      return o.shortPiasters > 0
+        ? `اتسلّم — ناقص ${(o.shortPiasters / 100).toFixed(0)} جنيه مستحق عند العميل`
+        : "اتسلّم واتقبضت قيمته";
+    return { PREPARING: "الطلب بيتحضّر", OUT_FOR_DELIVERY: "الطلب خرج للتوصيل" }[o.status]
+      ?? "اتقدّم الطلب";
   });
 }
 export async function loyaltyRedeemAction(customerId: string, points: number, idempotencyKey?: string) {
@@ -841,7 +910,8 @@ export async function etaRetryAction(id: string,
 /* ---------------- إنشاء تشغيلي / إلغاء توصيل / طابور ETA ---------------- */
 export async function employeeCreateAction(input: {
   name: string; role: string; branchId?: string; monthlyPiasters: number;
-  restWeekday?: number; phone?: string; userId?: string; idempotencyKey?: string; stepUpToken?: string;
+  restWeekday?: number; phone?: string; userId?: string; hiredAt?: string;
+  idempotencyKey?: string; stepUpToken?: string;
 }) {
   return run(async (a) => { requireKey(input.idempotencyKey);
     await requireStepUp(a.id, "users", input.stepUpToken, { sessionId: a.sessionId });
@@ -854,6 +924,16 @@ export async function employeeTerminateAction(id: string, stepUpToken?: string) 
     await requireStepUp(a.id, "users", stepUpToken, { sessionId: a.sessionId, entityId: id });
     const e = await svc.terminateEmployee(db, a, id);
     return `انتهت خدمة ${e.name} — مرتبه الأخير المستحق بيتصرف عادي`; });
+}
+export async function employeeUpdateAction(id: string, input: {
+  name?: string; role?: string; branchId?: string | null; monthlyPiasters?: number;
+  restWeekday?: number; phone?: string | null; active?: boolean; stepUpToken?: string;
+}) {
+  return run(async (a) => {
+    await requireStepUp(a.id, "users", input.stepUpToken, { sessionId: a.sessionId, entityId: id });
+    const { stepUpToken: _t, ...rest } = input;
+    const e = await svc.updateEmployee(db, a, id, rest);
+    return input.active === true ? `اتفعّل ${e.name} من جديد` : `اتعدّل موظف ${e.name}`; });
 }
 export async function payrollAdvanceAction(input: {
   employeeId: string; amountPiasters: number; periodKey?: string; note?: string;
@@ -900,7 +980,11 @@ export async function etaRetryQueueAction(limit = 50, stepUpToken?: string) {
 export async function ingredientDisposeAction(input: { branchId: string; ingredientId: string; qtyMilli: number; reason: string; stepUpToken?: string; managerToken?: string ; idempotencyKey?: string }) {
   return run(async (a) => { requireKey(input.idempotencyKey);
     await requireStepUp(a.id, "waste-record", input.stepUpToken, { sessionId: a.sessionId, entityId: input.ingredientId });
-    const approval = await managerApproval(a.id, input.managerToken, { sessionId: a.sessionId, entityId: input.ingredientId });
+    const approval = await managerApproval(a.id, input.managerToken,
+      { sessionId: a.sessionId, entityId: input.ingredientId,
+        payloadHash: managerApprovalHash("ingredient.dispose", {
+          branchId: input.branchId, ingredientId: input.ingredientId,
+          qtyMilli: input.qtyMilli, reason: input.reason }) });
     await svc.disposeIngredient(db, a, { ...input, ...approval }); return "اتعدم الخامة واتسجلت هالك"; });
 }
 
@@ -913,7 +997,10 @@ export async function drawerCashOutAction(input: {
     await requireStepUp(a.id, "drawer", input.stepUpToken,
       { sessionId: a.sessionId, amountPiasters: input.amountPiasters, entityId: input.branchId });
     const approval = await managerApproval(a.id, input.managerToken,
-      { sessionId: a.sessionId, amountPiasters: input.amountPiasters, entityId: input.branchId });
+      { sessionId: a.sessionId, amountPiasters: input.amountPiasters, entityId: input.branchId,
+        payloadHash: managerApprovalHash("drawer.cashOut", {
+          branchId: input.branchId, kind: input.kind,
+          amountPiasters: input.amountPiasters, note: input.note ?? null }) });
     const r = await svc.drawerCashOut(db, a, { ...input, ...approval });
     return r.duplicate ? "الحركة متسجلة أصلًا"
       : input.kind === "DEPOSIT" ? "اتسجل إيداع الدرج" : "اتسجلت المسحوبات";
@@ -941,9 +1028,14 @@ export async function deliveryReturnAction(id: string, input?: {
   reason?: string; refundMethod?: string; idempotencyKey?: string; managerToken?: string;
 }) {
   return run(async (a) => { requireKey(input?.idempotencyKey);
-    const order = await db.deliveryOrder.findUnique({ where: { id }, select: { totalPiasters: true } });
+    const order = await db.deliveryOrder.findUnique({ where: { id },
+      select: { totalPiasters: true, paidPiasters: true } });
     const approval = await managerApproval(a.id, input?.managerToken,
-      { sessionId: a.sessionId, entityId: id, amountPiasters: order?.totalPiasters });
+      { sessionId: a.sessionId, entityId: id, amountPiasters: order?.paidPiasters,
+        payloadHash: managerApprovalHash("delivery.return", {
+          orderId: id, reason: input?.reason ?? null,
+          refundMethod: input?.refundMethod ?? null,
+          amountPiasters: order?.paidPiasters ?? null }) });
     const o = await svc.returnDeliveryOrder(db, a, id, { ...input, ...approval });
     return `اتسجل مرتجع توصيل ${o.code}`;
   });

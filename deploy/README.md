@@ -18,6 +18,9 @@
    بذرة العرض مش موجودة في صورة الإنتاج أصلًا.
 4. نسخ يومي: `docker compose --profile backup up -d backup` — نسخة
    AES-256-GCM متحقق منها (فك + فحص قبل الاعتماد) على volume `almaleka-backups`.
+   الفشل العابر بيُعاد تلقائيًا (`BACKUP_ATTEMPTS`، الافتراضي ٣)، وبقايا
+   tmp القديمة بتتنضف، والاحتفاظ (`BACKUP_RETENTION_DAYS`) بيمسح بس نسخ
+   الملكة الدقيقة الاسم اللي جواها علامة ALM1 — أي ملف تاني ما يتلمسش.
    خد نسخة من الـvolume بره السيرفر دوريًا؛ نسخة على نفس القرص مش حماية.
 
 ## استرجاع (اتدرب عليه شهريًا على قاعدة تجريبية)
@@ -30,7 +33,8 @@
 - Postgres: الهدف صريح ومختلف قصدًا عن DATABASE_URL، وبيتبعت وقتها بس:
   `docker compose --profile backup run --rm --no-deps -e RESTORE_DATABASE_URL=postgresql://… --entrypoint node backup scripts/restore.mjs /backups/<file>.pgdump.gz.enc --confirm-restore`
 - SQLite (بملف الـcompose بتاع SQLite): وقّف التطبيق الأول وخد نسخة من
-  الحالي، وبعدين
+  الحالي (الاسترجاع نفسه بيرفض لو القاعدة شغالة/مقفولة — WAL موجود أو
+  كتابة جارية — حتى مع `--force`)، وبعدين
   `docker compose -f docker-compose.sqlite.yml --profile backup run --rm --no-deps --entrypoint node backup scripts/restore.mjs /backups/<file>.db.gz.enc --to /data/almaleka.db --force`
   (من غير `--force` بيرفض يكتب فوق موجود.)
 

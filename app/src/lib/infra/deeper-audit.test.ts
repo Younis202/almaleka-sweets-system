@@ -186,7 +186,11 @@ describe("حجز ورد توصيل ونطاق", () => {
       { id: boundAdmin.id, name: "مدير فرع", role: "ADMIN", branchId, mustChangePin: false });
     expect(snap.cakes.every((c) => c.branchId === branchId)).toBe(true);
     expect(snap.inventory.every((i) => i.branchId === branchId)).toBe(true);
-    const bal = snap.ops.supplierBalances.find((b) => b.supplierId === supplierId);
+    // أرصدة الموردين العامة مش لمدير مربوط بفرع (تسريب عالمي) — المالك بس
+    expect(snap.ops.supplierBalances).toEqual([]);
+    const ownerSnap = await queries.loadSnapshot(
+      { id: owner.id, name: "المالك", role: "OWNER", branchId: null, mustChangePin: false });
+    const bal = ownerSnap.ops.supplierBalances.find((b) => b.supplierId === supplierId);
     // شراء ١٠٠٠ج ناقص مرتجع ٥٠٠ = مستحق ٥٠٠ قبل أي دفع
     expect(bal?.duePiasters).toBe(50000);
   });

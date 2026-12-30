@@ -442,6 +442,7 @@ model SaleReturnAllocation {
   qtyMilli         Int
   restocked        Boolean        @default(false)
   unitCostPiasters Int            @default(0)
+  costPiasters     Int            @default(0) // تكلفة الجزء المرتجع من تشغيلته الأصلية بالظبط
   @@index([returnLineId])
 }
 model HeldInvoice {
@@ -593,6 +594,7 @@ model StepUpGrant {
   entityId    String?
   sessionId   String?
   tokenHash String    @unique
+  operationKey String? // مفتاح عدم تكرار العملية اللي صرفت التصريح — إعادة نفس العملية بنفس التوكن مكررة آمنة
   expiresAt DateTime
   usedAt    DateTime?
   createdAt DateTime  @default(now())
@@ -778,7 +780,9 @@ model DeliveryOrder {
   totalPiasters       Int
   costPiasters        Int       @default(0)
   paymentMethod       String    @default("CASH") // CASH | CARD | WALLET
-  paidPiasters        Int       @default(0)
+  paidPiasters        Int       @default(0) // المدفوع فعليًا: مقدم + قبض السائق
+  prepaidPiasters     Int       @default(0) // مقدم عند الإنشاء — التزام لحد التسليم
+  shortPiasters       Int       @default(0) // ناقص قبض عند التسليم — مستحق عند العميل
   payloadHash         String?
   deliveredById       String?
   cancelledById       String?

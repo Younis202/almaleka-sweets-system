@@ -195,9 +195,12 @@ describe("أوفلاين: سعر بتاريخه وdead-letter نهائية", () 
 
 describe("درج ومرتجع تراكمي", () => {
   it("إيداع ومسحوبات بسقف الدرج، وفرق القفل بقيد", async () => {
+    // المسحوبات للمالك/المدير بس — الكاشير بيترفض حتى بموافقة مدير
     await expect(svc.drawerCashOut(db, cashier,
-      { branchId, kind: "DRAWING", amountPiasters: 99999999,
-        managerApproved: true, managerId: admin.id })).rejects.toThrow("أكبر من اللي في الدرج");
+      { branchId, kind: "DRAWING", amountPiasters: 1000,
+        managerApproved: true, managerId: admin.id })).rejects.toThrow("للمالك أو المدير بس");
+    await expect(svc.drawerCashOut(db, owner,
+      { branchId, kind: "DRAWING", amountPiasters: 99999999 })).rejects.toThrow("أكبر من اللي في الدرج");
     const dep = await svc.drawerCashOut(db, cashier,
       { branchId, kind: "DEPOSIT", amountPiasters: 10000, idempotencyKey: key("dep") });
     expect(dep.duplicate).toBe(false);

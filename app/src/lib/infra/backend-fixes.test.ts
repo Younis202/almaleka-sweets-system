@@ -121,7 +121,11 @@ describe("إنشاء تشغيلي", () => {
     await expect(svc.createPayrollAdvance(db, cashier,
       { employeeId: emp.id, amountPiasters: 1000 })).rejects.toThrow("صلاحياتك");
 
-    const ing = await svc.createIngredient(db, factoryActor,
+    // الخامة كتالوج عام لكل الفروع: المصنع ما يخلقهاش، الإدارة العامة بس
+    await expect(svc.createIngredient(db, factoryActor,
+      { name: "فستق حلبي", baseUnit: "KG", costPiastersPerUnit: 90000, minStockQtyMilli: 5000 }))
+      .rejects.toThrow("صلاحياتك");
+    const ing = await svc.createIngredient(db, admin,
       { name: "فستق حلبي", baseUnit: "KG", costPiastersPerUnit: 90000, minStockQtyMilli: 5000 });
     expect(ing.name).toBe("فستق حلبي");
     await expect(svc.createIngredient(db, cashier,
@@ -213,7 +217,8 @@ describe("ETA: إشعار دائن وطابور أقدم أولًا", () => {
       expect(await db.etaDocument.count({ where: { saleId: oldestSale!.id } })).toBeGreaterThan(0);
     // بيانات ETA كاملة: الطابور QUEUED بيتحول READY جماعيًا
     for (const [k, v] of [["eta.taxId", "123456789"], ["eta.branchCode", "0"],
-      ["eta.activityCode", "1071"], ["eta.cert", "1"], ["eta.itemCodes", "1"]] as const)
+      ["eta.activityCode", "1071"], ["eta.cert", "1"], ["eta.itemCodes", "1"],
+      ["eta.governate", "Fayoum"], ["eta.regionCity", "Ibsheway"]] as const)
       await db.setting.upsert({ where: { key: k }, create: { key: k, value: v }, update: { value: v } });
     const queuedBefore = await db.etaDocument.count({ where: { status: "QUEUED" } });
     const r = await svc.retryEtaQueue(db, owner, 200, true); // إعادة يدوية فورية
@@ -529,5 +534,332 @@ describe("أكواد تسلسلية بإزاحة مزروعة", () => {
     const emp = await svc.createEmployee(db, admin, { name: "موظف بعد الإزاحة", role: "عامل",
       branchId, monthlyPiasters: 300000, restWeekday: 5 });
     expect(emp.code).toBe(`موظف-${base + 3}`);
+  });
+});
+
+describe("إصلاحات أعمق: توصيل مرتجع/أوفلاين/درج/موافقة مدير", () => {
+  it("إلغاء طلب مرتجع ما بيردش المقدم مرة تانية", async () => {
+    const r = await svc.createDeliveryOrder(db, cashier, { branchId,
+      customerName: "زبون مرتجع إلغاء", phone: "01066660001",
+      address: "شارع الجمهورية ٩", lines: [{ productId, qtyMilli: 1000 }],
+      prepaidPiasters: 20000, idempotencyKey: key("del-ret-cancel") });
+    await svc.advanceDeliveryOrder(db, cashier, r.order.id);
+    await svc.advanceDeliveryOrder(db, cashier, r.order.id);
+    await svc.advanceDeliveryOrder(db, cashier, r.order.id);
+    const returned = await svc.returnDeliveryOrder(db, cashier, r.order.id,
+      { idempotencyKey: key("del-ret-cancel-ret") });
+    expect(returned.status).toBe("RETURNED");
+    await expect(svc.cancelDeliveryOrder(db, cashier, r.order.id))
+      .rejects.toThrow("مرتجع واترد");
+    const refunds = await db.cashMovement.aggregate({
+      where: { refType: "DeliveryOrder", refId: r.order.id,
+        kind: { in: ["RETURN", "DELIVERY_PREPAID_REFUND"] } },
+      _sum: { amountPiasters: true } });
+    expect(refunds._sum.amountPiasters).toBe(-20000); // رد واحد بس
+  });
+
+  it("أوفلاين: وردية وقت الإنشاء لو لسه مفتوحة، ولو اتقفلت كاش الفرع مش وردية النهاردة", async () => {
+    const b = await db.branch.create({ data: { code: "offline-shift", name: "فرع أوفلاين" } });
+    const u = await db.user.create({ data: { name: "كاشير أوفلاين", role: "CASHIER",
+      branchId: b.id, pinHash: "x" } });
+    const actor = { id: u.id, role: "CASHIER", branchId: b.id };
+    await db.inventoryBatch.create({ data: { branchId: b.id, productId,
+      qtyMilli: 100000, unitCostPiasters: 12000,
+      expiresAt: new Date(Date.now() + 3 * 86400_000) } });
+    const shift1 = await svc.openShift(db, actor, { branchId: b.id, openingCashPiasters: 10000 });
+    const ct = new Date().toISOString();
+    const s1 = await svc.createSale(db, actor, { idempotencyKey: key("off-open"),
+      branchId: b.id, paymentMethod: "CASH", paidPiasters: 20000, offline: true,
+      clientCreatedAt: ct, lines: [{ productId, qtyMilli: 1000 }] });
+    expect(s1.sale.shiftId).toBe(shift1.id); // لسه مفتوحة وقت المزامنة
+    await svc.closeShift(db, actor, { shiftId: shift1.id, countedCashPiasters: 30000 });
+    const shift2 = await svc.openShift(db, actor, { branchId: b.id, openingCashPiasters: 5000 });
+    // فاتورة اتعملت وقت الوردية الأولى واتزامنت بعد قفلها وفتح التانية
+    const s2 = await svc.createSale(db, actor, { idempotencyKey: key("off-closed"),
+      branchId: b.id, paymentMethod: "CASH", paidPiasters: 20000, offline: true,
+      clientCreatedAt: ct, lines: [{ productId, qtyMilli: 1000 }] });
+    expect(s2.sale.shiftId).toBeNull();
+    const branchCash = await db.cashMovement.findFirst({
+      where: { refType: "Sale", refId: s2.sale.id } });
+    expect(branchCash).toMatchObject({ branchId: b.id, shiftId: null, amountPiasters: 20000 });
+    const shift2Cash = await db.cashMovement.aggregate({
+      where: { shiftId: shift2.id }, _sum: { amountPiasters: true } });
+    expect(shift2Cash._sum.amountPiasters).toBe(5000); // ما اتلزقش في وردية النهاردة
+  });
+
+  it("أرضية الدرج: الخروج فوق اللي في الدرج باقيه على حساب كاش الفرع، والكاش من غير فرع بيترفض", async () => {
+    const b = await db.branch.create({ data: { code: "floor-branch", name: "فرع أرضية" } });
+    const u = await db.user.create({ data: { name: "كاشير أرضية", role: "CASHIER",
+      branchId: b.id, pinHash: "x" } });
+    const actor = { id: u.id, role: "CASHIER", branchId: b.id };
+    const shift = await svc.openShift(db, actor, { branchId: b.id, openingCashPiasters: 10000 });
+    await svc.createExpense(db, actor, { category: "نقل", amountPiasters: 15000 });
+    const shiftCash = await db.cashMovement.aggregate({
+      where: { shiftId: shift.id }, _sum: { amountPiasters: true } });
+    expect(shiftCash._sum.amountPiasters).toBe(0); // الدرج ما قلبش سالب
+    const branchCash = await db.cashMovement.aggregate({
+      where: { branchId: b.id, shiftId: null, kind: "EXPENSE" },
+      _sum: { amountPiasters: true } });
+    expect(branchCash._sum.amountPiasters).toBe(-5000); // الباقي من الخزنة ومتسجل
+    // كاش من غير فرع بيختفي من الدفتر — بيترفض حتى للمالك، والبنك عادي
+    await expect(svc.createExpense(db, owner, { category: "عام", amountPiasters: 1000 }))
+      .rejects.toThrow("لازم تتربط بفرع");
+    await svc.createExpense(db, owner, { category: "عام بنك", amountPiasters: 1000, method: "BANK" });
+    await expect(svc.paySupplier(db, owner,
+      { supplierId: "x", amountPiasters: 1000, method: "CASH" }))
+      .rejects.toThrow("لازم تتربط بفرع");
+    await expect(svc.settleConversionAccrual(db, owner,
+      { amountPiasters: 1000, method: "CASH" })).rejects.toThrow("لازم تتربط بفرع");
+    const emp = await svc.createEmployee(db, owner, { name: "موظف عام كاش",
+      role: "عامل", monthlyPiasters: 600000 });
+    await expect(svc.createPayrollAdvance(db, owner,
+      { employeeId: emp.id, amountPiasters: 1000 })).rejects.toThrow("لازم تتربط بفرع");
+    await svc.createPayrollAdvance(db, owner,
+      { employeeId: emp.id, amountPiasters: 1000, method: "BANK" });
+  });
+
+  it("بصمة موافقة المدير بتربط النوع والكمية والمبلغ", async () => {
+    const { managerApprovalHash } = await import("@/lib/domain/core");
+    const waste1 = managerApprovalHash("inventory.waste",
+      { branchId, productId, qtyMilli: 1000, reason: "تلف" });
+    expect(managerApprovalHash("inventory.waste",
+      { branchId, productId, qtyMilli: 10000, reason: "تلف" })).not.toBe(waste1);
+    expect(managerApprovalHash("drawer.cashOut",
+      { branchId, kind: "DEPOSIT", amountPiasters: 10000 }))
+      .not.toBe(managerApprovalHash("drawer.cashOut",
+        { branchId, kind: "DRAWING", amountPiasters: 10000 }));
+    const auth = await import("./auth");
+    const token = await auth.createStepUpGrant(cashier.id, "manager-approve", admin.id,
+      { payloadHash: waste1 });
+    const bigger = managerApprovalHash("inventory.waste",
+      { branchId, productId, qtyMilli: 10000, reason: "تلف" });
+    expect(await auth.consumeStepUpGrantApprover(cashier.id, "manager-approve", token,
+      { payloadHash: bigger })).toBeUndefined();
+    expect(await auth.consumeStepUpGrantApprover(cashier.id, "manager-approve", token,
+      { payloadHash: waste1 })).toBe(admin.id);
+  });
+});
+
+describe("إصلاحات أعمق: مرتبات وعزل فروع", () => {
+  it("حضور/سلفة/مرتب قبل التعيين بيترفضوا، وتغيير المرتب بعد صرف الفترة بيترفض", async () => {
+    const { cairoPeriodKey } = await import("@/lib/domain/growth");
+    const emp = await svc.createEmployee(db, owner, { name: "موظف تعيين جديد",
+      role: "بائع", branchId, monthlyPiasters: 600000 });
+    const yesterday = cairoDateKey(new Date(Date.now() - 86400_000));
+    await expect(svc.markAttendance(db, owner,
+      { employeeId: emp.id, status: "PRESENT", date: yesterday }))
+      .rejects.toThrow("قبل تاريخ تعيين");
+    const prevPeriod = cairoPeriodKey(new Date(Date.now() - 32 * 86400_000));
+    if (prevPeriod < cairoPeriodKey(new Date())) {
+      await expect(svc.createPayrollAdvance(db, owner,
+        { employeeId: emp.id, amountPiasters: 1000, periodKey: prevPeriod, method: "BANK" }))
+        .rejects.toThrow("قبل تعيين");
+      await expect(svc.payPayroll(db, owner,
+        { employeeId: emp.id, periodKey: prevPeriod, method: "BANK" }))
+        .rejects.toThrow("قبل تعيين");
+    }
+    // تغيير مرتب قبل أي صرف/سلفة في الفترة عادي، وبعده بيترفض
+    const emp2 = await svc.createEmployee(db, owner, { name: "موظف مرتب يتغير",
+      role: "بائع", branchId, monthlyPiasters: 600000,
+      hiredAt: new Date(Date.now() - 40 * 86400_000) });
+    const raised = await svc.updateEmployee(db, owner, emp2.id, { monthlyPiasters: 650000 });
+    expect(raised.monthlyPiasters).toBe(650000);
+    await svc.markAttendance(db, owner, { employeeId: emp2.id, status: "PRESENT" });
+    await svc.payPayroll(db, owner, { employeeId: emp2.id, amountPiasters: 1000, method: "BANK" });
+    await expect(svc.updateEmployee(db, owner, emp2.id, { monthlyPiasters: 700000 }))
+      .rejects.toThrow("الفترة الجاية");
+    const emp3 = await svc.createEmployee(db, owner, { name: "موظف سلفة مرتب",
+      role: "بائع", branchId, monthlyPiasters: 600000 });
+    await svc.createPayrollAdvance(db, owner,
+      { employeeId: emp3.id, amountPiasters: 1000, method: "BANK" });
+    await expect(svc.updateEmployee(db, owner, emp3.id, { monthlyPiasters: 700000 }))
+      .rejects.toThrow("الفترة الجاية");
+  });
+
+  it("موظف من غير فرع للإدارة العامة بس، والمصنع ما يديرش خامة عامة، وعميل التوصيل من فرع تاني ما بيتلينكش", async () => {
+    const boundAdminUser = await db.user.create({ data: { name: "مدير فرع عزل",
+      role: "ADMIN", branchId, pinHash: "x" } });
+    const boundAdmin = { id: boundAdminUser.id, role: "ADMIN", branchId };
+    const emp = await svc.createEmployee(db, owner, { name: "موظف عام عزل",
+      role: "عامل", monthlyPiasters: 500000 });
+    await expect(svc.terminateEmployee(db, boundAdmin, emp.id)).rejects.toThrow("مش مربوط بفرع");
+    await expect(svc.markAttendance(db, boundAdmin, { employeeId: emp.id, status: "PRESENT" }))
+      .rejects.toThrow("مش مربوط بفرع");
+    await expect(svc.updateEmployee(db, boundAdmin, emp.id, { branchId }))
+      .rejects.toThrow("مش مربوط بفرع");
+    await expect(svc.createPayrollAdvance(db, boundAdmin,
+      { employeeId: emp.id, amountPiasters: 1000, method: "BANK" }))
+      .rejects.toThrow("مش مربوط بفرع");
+    await expect(svc.payPayroll(db, boundAdmin, { employeeId: emp.id, method: "BANK" }))
+      .rejects.toThrow("مش مربوط بفرع");
+    await expect(svc.updateIngredient(db, factoryActor, ingredientId,
+      { costPiastersPerUnit: 1 })).rejects.toThrow("صلاحياتك");
+    // عميل مسجل في فرع تاني: الطلب بيتنفذ من غير ربط ولا نقاط ولا تعديل
+    const cust = await svc.createCustomer(db, owner, { name: "عميل فرع تاني توصيل",
+      phone: "01066660002", branchId: otherBranchId });
+    await db.customer.update({ where: { id: cust.id }, data: { points: 50 } });
+    const r = await svc.createDeliveryOrder(db, cashier, { branchId,
+      customerName: "عميل فرع تاني توصيل", phone: "01066660002",
+      address: "شارع الجمهورية ١٠", lines: [{ productId, qtyMilli: 1000 }],
+      idempotencyKey: key("del-other-cust") });
+    expect(r.order.customerId).toBeNull();
+    await svc.advanceDeliveryOrder(db, cashier, r.order.id);
+    await svc.advanceDeliveryOrder(db, cashier, r.order.id);
+    await svc.advanceDeliveryOrder(db, cashier, r.order.id);
+    const after = await db.customer.findUniqueOrThrow({ where: { id: cust.id } });
+    expect(after).toMatchObject({ points: 50, visits: 0, branchId: otherBranchId });
+  });
+});
+
+describe("إصلاحات أعمق: بصمات عدم تكرار كاملة وETA", () => {
+  it("نفس المفتاح بمحتوى مختلف في أي حقل مؤثر بيترفض", async () => {
+    const expKey = key("idem-exp");
+    await svc.createExpense(db, cashier, { category: "أكياس بصمة", amountPiasters: 1000,
+      note: "أ", idempotencyKey: expKey });
+    await expect(svc.createExpense(db, cashier, { category: "أكياس بصمة",
+      amountPiasters: 1000, note: "ب", idempotencyKey: expKey }))
+      .rejects.toThrow("بمحتوى مختلف");
+    const prodKey = key("idem-prod");
+    await svc.createProduct(db, owner, { name: "صنف بصمة كاملة", category: "شرقي",
+      sellBy: "PIECE", pricePiasters: 1000, shelfLifeDays: 2, minStockQtyMilli: 0,
+      idempotencyKey: prodKey });
+    await expect(svc.createProduct(db, owner, { name: "صنف بصمة كاملة", category: "غربي",
+      sellBy: "PIECE", pricePiasters: 1000, shelfLifeDays: 2, minStockQtyMilli: 0,
+      idempotencyKey: prodKey })).rejects.toThrow("بمحتوى مختلف");
+    const supKey = key("idem-sup");
+    await svc.createSupplier(db, owner, { name: "مورد بصمة", phone: "01066660003",
+      idempotencyKey: supKey });
+    await expect(svc.createSupplier(db, owner, { name: "مورد بصمة", phone: "01066660004",
+      idempotencyKey: supKey })).rejects.toThrow("بمحتوى مختلف");
+    const brKey = key("idem-branch");
+    await svc.createBranch(db, owner, { name: "فرع بصمة", dailyTargetPiasters: 1000,
+      idempotencyKey: brKey });
+    await expect(svc.createBranch(db, owner, { name: "فرع بصمة", dailyTargetPiasters: 2000,
+      idempotencyKey: brKey })).rejects.toThrow("بمحتوى مختلف");
+    const ingKey = key("idem-ing");
+    await svc.createIngredient(db, owner, { name: "خامة بصمة", baseUnit: "KG",
+      costPiastersPerUnit: 1000, idempotencyKey: ingKey });
+    await expect(svc.createIngredient(db, owner, { name: "خامة بصمة", baseUnit: "KG",
+      costPiastersPerUnit: 2000, idempotencyKey: ingKey })).rejects.toThrow("بمحتوى مختلف");
+    const custKey = key("idem-cust");
+    await svc.createCustomer(db, cashier, { name: "عميل بصمة", phone: "01066660005",
+      address: "شارع أ", idempotencyKey: custKey });
+    await expect(svc.createCustomer(db, cashier, { name: "عميل بصمة تاني",
+      phone: "01066660005", address: "شارع أ", idempotencyKey: custKey }))
+      .rejects.toThrow("بمحتوى مختلف");
+    const empKey = key("idem-emp");
+    await svc.createEmployee(db, owner, { name: "موظف بصمة", role: "بائع", branchId,
+      monthlyPiasters: 500000, phone: "01066660006", idempotencyKey: empKey });
+    await expect(svc.createEmployee(db, owner, { name: "موظف بصمة", role: "شيف", branchId,
+      monthlyPiasters: 500000, phone: "01066660006", idempotencyKey: empKey }))
+      .rejects.toThrow("بمحتوى مختلف");
+    const trKey = key("idem-transfer");
+    await svc.createTransfer(db, owner, { fromBranchId: factoryId, toBranchId: branchId,
+      note: "أ", lines: [{ productId, qtyMilli: 1000 }], idempotencyKey: trKey });
+    await expect(svc.createTransfer(db, owner, { fromBranchId: factoryId,
+      toBranchId: branchId, note: "ب", lines: [{ productId, qtyMilli: 1000 }],
+      idempotencyKey: trKey })).rejects.toThrow("بمحتوى مختلف");
+    const holdKey = key("idem-hold");
+    await svc.holdInvoice(db, cashier, { branchId, label: "أ",
+      cart: { [productId]: 1000 }, idempotencyKey: holdKey });
+    await expect(svc.holdInvoice(db, cashier, { branchId, label: "ب",
+      cart: { [productId]: 1000 }, idempotencyKey: holdKey }))
+      .rejects.toThrow("بمحتوى مختلف");
+    const cakeKey = key("idem-cake");
+    const pickupAt = new Date(Date.now() + 86400_000);
+    await svc.createCakeOrder(db, cashier, { customerName: "زبون بصمة",
+      customerPhone: "01066660007", description: "شوكولاتة", branchId, pickupAt,
+      totalPiasters: 50000, depositPiasters: 0, idempotencyKey: cakeKey });
+    await expect(svc.createCakeOrder(db, cashier, { customerName: "زبون بصمة",
+      customerPhone: "01066660007", description: "فانيليا", branchId, pickupAt,
+      totalPiasters: 50000, depositPiasters: 0, idempotencyKey: cakeKey }))
+      .rejects.toThrow("بمحتوى مختلف");
+    const wasteKey = key("idem-waste");
+    await svc.wasteInventory(db, owner, { branchId, productId, qtyMilli: 100,
+      reason: "تلف أ", idempotencyKey: wasteKey });
+    await expect(svc.wasteInventory(db, owner, { branchId, productId, qtyMilli: 100,
+      reason: "تلف ب", idempotencyKey: wasteKey })).rejects.toThrow("بمحتوى مختلف");
+    const adjKey = key("idem-adjust");
+    await svc.adjustInventory(db, owner, { branchId, ingredientId, deltaQtyMilli: 100,
+      reason: "جرد", unitCostPiasters: 3800, idempotencyKey: adjKey });
+    await expect(svc.adjustInventory(db, owner, { branchId, ingredientId,
+      deltaQtyMilli: 100, reason: "جرد", unitCostPiasters: 3900, idempotencyKey: adjKey }))
+      .rejects.toThrow("بمحتوى مختلف");
+    const drawerKey = key("idem-drawer");
+    await svc.drawerCashOut(db, cashier, { branchId, kind: "DEPOSIT",
+      amountPiasters: 1000, note: "أ", idempotencyKey: drawerKey });
+    await expect(svc.drawerCashOut(db, cashier, { branchId, kind: "DEPOSIT",
+      amountPiasters: 1000, note: "ب", idempotencyKey: drawerKey }))
+      .rejects.toThrow("بمحتوى مختلف");
+    const delKey = key("idem-delivery");
+    await svc.createDeliveryOrder(db, cashier, { branchId, customerName: "زبون بصمة توصيل",
+      phone: "01066660008", address: "شارع الجمهورية ١١", note: "أ",
+      lines: [{ productId, qtyMilli: 1000 }], idempotencyKey: delKey });
+    await expect(svc.createDeliveryOrder(db, cashier, { branchId,
+      customerName: "زبون بصمة توصيل", phone: "01066660008",
+      address: "شارع الجمهورية ١١", note: "ب",
+      lines: [{ productId, qtyMilli: 1000 }], idempotencyKey: delKey }))
+      .rejects.toThrow("بمحتوى مختلف");
+    const saleKey = key("idem-sale-ct");
+    await svc.createSale(db, cashier, { idempotencyKey: saleKey, branchId,
+      paymentMethod: "CASH", paidPiasters: 20000, offline: true,
+      clientCreatedAt: new Date().toISOString(),
+      lines: [{ productId, qtyMilli: 1000 }] });
+    await expect(svc.createSale(db, cashier, { idempotencyKey: saleKey, branchId,
+      paymentMethod: "CASH", paidPiasters: 20000, offline: true,
+      clientCreatedAt: new Date(Date.now() - 3600_000).toISOString(),
+      lines: [{ productId, qtyMilli: 1000 }] })).rejects.toThrow("بمحتوى مختلف");
+  });
+
+  it("ETA: إيصال برقم شركة بيترفض، والإيصال بيتحول فاتورة، والفاتورة ما بتنزلش إيصال", async () => {
+    const mkSale = async () => (await svc.createSale(db, cashier, {
+      idempotencyKey: key("eta-kind"), branchId, paymentMethod: "CASH",
+      paidPiasters: 20000, clientCreatedAt: new Date().toISOString(),
+      lines: [{ productId, qtyMilli: 1000 }] })).sale;
+    const sale = await mkSale();
+    await expect(svc.queueEtaDocument(db, owner,
+      { saleId: sale.id, kind: "RECEIPT", receiverTaxId: "123456789" }))
+      .rejects.toThrow("فاتورة شركة مش إيصال");
+    const receipt = await svc.queueEtaDocument(db, owner, { saleId: sale.id });
+    expect(receipt.document.kind).toBe("RECEIPT");
+    const invoice = await svc.queueEtaDocument(db, owner,
+      { saleId: sale.id, kind: "INVOICE", receiverName: "شركة النور",
+        receiverTaxId: "123456789" });
+    expect(invoice.document.id).toBe(receipt.document.id); // نفس السجل اتحول
+    expect(invoice.document.kind).toBe("INVOICE");
+    const payload = JSON.parse(invoice.document.payloadJson);
+    expect(payload.documentType).toBe("I");
+    expect(payload.receiver).toMatchObject({ type: "B", id: "123456789" });
+    await expect(svc.queueEtaDocument(db, owner, { saleId: sale.id, kind: "RECEIPT" }))
+      .rejects.toThrow("فاتورة شركة أصلًا");
+    // فاتورة FAILED من غير رقم: إعادة الطلب بالرقم بتصلح نفس السجل
+    const sale2 = await mkSale();
+    const failed = await svc.queueEtaDocument(db, owner, { saleId: sale2.id, kind: "INVOICE" });
+    expect(failed.document.status).toBe("FAILED");
+    const fixed = await svc.queueEtaDocument(db, owner,
+      { saleId: sale2.id, kind: "INVOICE", receiverTaxId: "987654321" });
+    expect(fixed.document.id).toBe(failed.document.id);
+    expect(fixed.document.status).not.toBe("FAILED");
+    expect(JSON.parse(fixed.document.payloadJson).receiver.id).toBe("987654321");
+    // تصحيح إيصال برقم شركة في إعادة التجهيز بيحوله فاتورة
+    const sale3 = await mkSale();
+    const r3 = await svc.queueEtaDocument(db, owner, { saleId: sale3.id });
+    const converted = await svc.retryEtaDocument(db, owner, r3.document.id,
+      { receiverName: "شركة الأمل", receiverTaxId: "111222333" });
+    expect(converted.kind).toBe("INVOICE");
+    expect(JSON.parse(converted.payloadJson).documentType).toBe("I");
+    // إشعار دائن على فاتورة شركة بيحمل مستلمها
+    const sale4 = await mkSale();
+    await svc.queueEtaDocument(db, owner,
+      { saleId: sale4.id, kind: "INVOICE", receiverName: "شركة النور",
+        receiverTaxId: "123456789" });
+    const line = await db.saleLine.findFirstOrThrow({ where: { saleId: sale4.id } });
+    const ret = await svc.createSaleReturn(db, cashier, { saleId: sale4.id,
+      reason: "مرتجع شركة", refundMethod: "CASH", idempotencyKey: key("eta-cn-ret"),
+      lines: [{ saleLineId: line.id, qtyMilli: 500 }] });
+    const credit = await db.etaDocument.findFirstOrThrow({
+      where: { saleReturnId: ret.saleReturn.id, kind: "CREDIT_NOTE" } });
+    expect(JSON.parse(credit.payloadJson).receiver)
+      .toMatchObject({ type: "B", id: "123456789" });
   });
 });

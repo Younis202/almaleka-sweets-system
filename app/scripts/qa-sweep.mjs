@@ -1,6 +1,7 @@
 // مسح بصري شامل: كل دور/صفحة/حالة، عربي/إنجليزي، فاتح/غامق،
 // وعروض 1920/1440/1024/768/390/360. بيصوّر ويدقّق آليًا:
 // فيض أفقي، نص مقصوص، تباين ضعيف (أبيض على أبيض)، لمس صغير،
+// تكديس تبويبات/أزرار ملفوفة، تداخل عناصر تفاعلية، وانضغاط عند عرض صغير،
 // وفراغات ضخمة تحت آخر محتوى في اللوح. الحكم النهائي بالعين على الصور.
 // تشغيل: node scripts/qa-sweep.mjs <tag>   (السيرفر على 3123 ديمو)
 import { chromium } from "playwright";
@@ -17,7 +18,23 @@ const AUDIT = () => {
     return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none"; };
   const label = (el) => el.tagName.toLowerCase() + "." + [...el.classList].slice(0, 3).join(".") +
     " «" + (el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 36) + "»";
+  // كروت طويلة مقصودة مش انضغاط: سطحا البوابة (اختيار ملء الشاشة،
+  // وأدوات الصوت/اللغة/الخروج راكبة فوقهم بالتصميم) وبلاطات/صفوف
+  // الأصناف في الكاشير (pos-tile/plain-btn). غيرهم الطويل يفضل يتلقط.
+  const gateSurface = (el) => el.classList.contains("lg:row-start-auto") &&
+    (el.classList.contains("row-start-1") || el.classList.contains("row-start-3"));
+  const intentionalTall = (el) => gateSurface(el) ||
+    el.classList.contains("pos-tile") || el.classList.contains("plain-btn");
+  // عنصر جوه حاوية منزلقة أفقيًا (تبويبات nowrap) مش فيض — هو مقصود
+  // يبقى بره الشاشة لحد ما تنزلق له، والحاوية نفسها هي اللي تتدقق
+  const inHScroll = (el) => { let n = el.parentElement;
+    while (n && n !== document.body) { const s = getComputedStyle(n);
+      if ((s.overflowX === "auto" || s.overflowX === "scroll")
+        && n.scrollWidth > n.clientWidth + 2) return true;
+      n = n.parentElement; }
+    return false; };
   const overflow = [...document.querySelectorAll("body *")].filter(vis)
+    .filter((el) => !inHScroll(el))
     .filter((el) => { const r = el.getBoundingClientRect(); return r.right > vw + 2 || r.left < -2; })
     .slice(0, 5).map(label);
   const clipped = [...document.querySelectorAll("body *")].filter(vis)
@@ -63,12 +80,82 @@ const AUDIT = () => {
       if (dr.height > 0 && dr.bottom <= r.bottom + 2) lastBottom = Math.max(lastBottom, dr.bottom); }
     if (r.bottom - lastBottom > 220) voids.push(`${Math.round(r.bottom - lastBottom)}px ${label(el)}`);
   }
-  return { vw, overflow, clipped, smallTouch, lowContrast, voids: voids.slice(0, 4) };
+  // تكديس: تبويبات لازم صف واحد منزلق مش ملفوفة فوق بعض، وزر نصه
+  // ملفوف لطول شاذ (بره بلاطات الأصناف) يعني انضغط في عرض صغير
+  const stacking = [];
+  for (const bar of document.querySelectorAll('[role="tablist"], [data-qa="tabs"]')) {
+    if (!vis(bar)) continue;
+    const kids = [...bar.children].filter(vis);
+    if (kids.length < 2) continue;
+    const tops = kids.map((k) => k.getBoundingClientRect().top);
+    if (Math.max(...tops) - Math.min(...tops) > 10)
+      stacking.push(`tabs wrapped ${label(bar)}`);
+  }
+  for (const el of document.querySelectorAll("button")) {
+    if (!vis(el) || intentionalTall(el)) continue;
+    const r = el.getBoundingClientRect();
+    if (r.height > 84 && (el.textContent || "").trim())
+      stacking.push(`${Math.round(r.height)}px tall ${label(el)}`);
+    if (stacking.length >= 5) break;
+  }
+  // تداخل: عنصران تفاعليان متقاطعان بجد (مش أب/ابن، ومش شريط عائم مقصود)
+  const overlaps = [];
+  const fixedish = (el) => { let n = el;
+    while (n && n !== document.body) { const p = getComputedStyle(n).position;
+      if (p === "fixed" || p === "sticky") return true; n = n.parentElement; }
+    return false; };
+  const interactives = [...document.querySelectorAll("button,input,select,a[href]")]
+    .filter((el) => vis(el) && !fixedish(el));
+  outer: for (let i = 0; i < interactives.length; i++) {
+    const a = interactives[i], ra = a.getBoundingClientRect();
+    for (let j = i + 1; j < interactives.length; j++) {
+      const b = interactives[j];
+      if (a.contains(b) || b.contains(a)) continue;
+      if (gateSurface(a) || gateSurface(b)) continue; // أدوات البوابة فوق السطح بالتصميم
+      const rb = b.getBoundingClientRect();
+      const ix = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
+      const iy = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
+      if (ix > 8 && iy > 8
+        && ix * iy > 0.25 * Math.min(ra.width * ra.height, rb.width * rb.height)) {
+        // مقصوص تحت هيدر/حاوية مش تداخل باين: نقطة التقاطع لازم تكون
+        // فعلًا فوق واحد منهم في الرسم
+        const cx = Math.max(ra.left, rb.left) + ix / 2;
+        const cy = Math.max(ra.top, rb.top) + iy / 2;
+        const top = document.elementFromPoint(cx, cy);
+        if (!top || !(a.contains(top) || b.contains(top))) continue;
+        overlaps.push(`${label(a)} × ${label(b)}`);
+        if (overlaps.length >= 5) break outer;
+      }
+    }
+  }
+  // عرض صغير (≤٤٣٠): نص منضغط في عمود كلمات، لمس ضيق، حقل ضيق،
+  // وسكرول أفقي للصفحة كلها حتى لو العناصر لوحدها جوه
+  const smallWidth = [];
+  if (vw <= 430) {
+    if (document.documentElement.scrollWidth > vw + 2)
+      smallWidth.push(`page scrollWidth ${document.documentElement.scrollWidth} > ${vw}`);
+    for (const el of document.querySelectorAll("button,input,select")) {
+      if (!vis(el)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 40) smallWidth.push(`${Math.round(r.width)}px wide ${label(el)}`);
+      if (smallWidth.length >= 5) break;
+    }
+    if (smallWidth.length < 5) for (const el of document.querySelectorAll("body *")) {
+      if (!vis(el) || el.children.length || !(el.textContent || "").trim()) continue;
+      const r = el.getBoundingClientRect(), fs = parseFloat(getComputedStyle(el).fontSize);
+      if (r.width > 0 && r.width < 56 && r.height > fs * 2.6)
+        smallWidth.push(`squeezed ${Math.round(r.width)}x${Math.round(r.height)} ${label(el)}`);
+      if (smallWidth.length >= 5) break;
+    }
+  }
+  return { vw, overflow, clipped, smallTouch, lowContrast, voids: voids.slice(0, 4),
+    stacking: stacking.slice(0, 5), overlaps, smallWidth };
 };
 
 async function audit(p, name) {
   const r = await p.evaluate(AUDIT).catch((e) => ({ error: e.message }));
-  const bad = ["overflow", "clipped", "smallTouch", "lowContrast", "voids"].filter((k) => r[k]?.length);
+  const bad = ["overflow", "clipped", "smallTouch", "lowContrast", "voids",
+    "stacking", "overlaps", "smallWidth"].filter((k) => r[k]?.length);
   if (bad.length || r.error) { findings.push({ name, ...r }); console.log(name, JSON.stringify(r)); }
   else console.log(name, "ok");
   return r;

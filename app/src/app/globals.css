@@ -138,7 +138,7 @@
  nav.rail button[aria-current="true"]:active{box-shadow:0 1px 0 rgb(62 18 32)}
  /* حقائق بلاطات وصفوف — ممنوع فقرات النمل */
  .facts{display:flex;flex-wrap:wrap;gap:10px}
- .fact{background:var(--c-panel);border-radius:16px;padding:12px 16px;min-width:0;flex:1 1 128px}
+ .fact{background:var(--c-panel);border-radius:16px;padding:12px 16px;min-width:0;flex:1 1 min(128px,46%)}
  .facts.on-panel .fact{background:var(--c-panel2)}
  .fact span{display:block;font-size:17px;font-weight:600;color:var(--c-grey);margin-bottom:7px;line-height:1.4}
  .fact b{display:block;font-size:23px;font-weight:700;line-height:1.25;overflow-wrap:anywhere}
@@ -157,6 +157,10 @@
  /* موبايل: حقائق الصف عمودين بالشبكة المعلنة inline — flex كان بيكدّسها
     بلاطة فوق بلاطة وصف الموظف يعدي ٧٥٠px. سطح المكتب زي ما هو. */
  @media (max-width:640px){.facts.in-row{display:grid}}
+ /* تحت ٥٦٠: صف التوقع عمود (عنوان فوق قيمة) بدل عمودين منضغطين
+    ٢٤–٥٥px — العنوان والقيمة كل واحد سطر كامل. فوق ٥٦٠ زي المعتمد. */
+ @media (max-width:559px){.minirow{flex-direction:column;align-items:flex-start;gap:6px}
+  .facts{gap:8px}.fact{padding-inline:13px}.facts.compact .fact{padding-inline:11px}}
  /* تبديل اللغة: شريط loader هادي بلون الملكة */
  @keyframes lang-loader{0%{transform:translateX(-110%)}100%{transform:translateX(230%)}}
  .lang-loader-bar{animation:lang-loader .85s ease-in-out infinite}

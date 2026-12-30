@@ -28,6 +28,9 @@
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const clean = (v: number) => (Number.isFinite(v) ? Math.max(0, v) : 0);
+/** سلسلة طلب صافي: يوم مرتجعاته أكتر من بيعه سالب حقيقي، قصّه لصفر
+ *  بيضخّم الطلب. السالب يفضل في السلسلة، والناتج بس ما ينزلش تحت صفر. */
+const cleanSeries = (xs: number[]) => xs.map((v) => (Number.isFinite(v) ? v : 0));
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 const round1 = (v: number) => Math.round(v * 10) / 10;
 
@@ -79,7 +82,7 @@ export interface DemandProfile {
 }
 /** Syntetos–Boylan: حدود ADI=1.32 وCV²=0.49. */
 export function classifyDemand(series: number[]): DemandProfile | null {
-  const xs = series.map(clean);
+  const xs = cleanSeries(series);
   const nz = xs.filter((v) => v > 0);
   if (xs.length < 7 || nz.length < 4) return null;
   const adi = xs.length / nz.length;
@@ -134,7 +137,7 @@ function weekdayIndices(series: number[], weekdays: number[]): number[] {
  *  وإلا صنف اتولد من أسبوع يبان متقطع وتوقّعه ينهار. الأصفار اللي بعد
  *  أول بيع حقيقية وبتفضل. */
 export function trimLeadingZeros(series: number[], weekdays: number[]): { xs: number[]; wd: number[] } {
-  const cleanXs = series.map(clean);
+  const cleanXs = cleanSeries(series);
   const first = cleanXs.findIndex((v) => v > 0);
   if (first <= 0) return { xs: cleanXs, wd: weekdays.slice(0, cleanXs.length) };
   return { xs: cleanXs.slice(first), wd: weekdays.slice(first, cleanXs.length) };
@@ -167,7 +170,11 @@ function coreForecast(series: number[], weekdays: number[], tomorrowWeekday: num
     if (!seen || p <= 0) return null;
     const overdue = Math.max(0, since - p);
     const decay = Math.exp(-overdue / Math.max(1, p));
-    const base = (1 - alpha / 2) * (z / p) * decay;
+    // مرتجعات صافية (أيام سالبة) بتخصم من معدل الطلب الإيجابي بنسبة
+    // الصافي للموجب — ما تتقصش لصفر ولا تختفي من SBA.
+    const posMean = mean(xs.map((v) => Math.max(0, v)));
+    const netRatio = posMean > 0 ? clamp(mean(xs) / posMean, 0, 1) : 1;
+    const base = (1 - alpha / 2) * (z / p) * decay * netRatio;
     const f = 1; // موسمية أسبوع على متقطع ضجيج — من غير عامل
     return { qty: Math.max(0, base * f), level: base, trendPerDay: 0, factor: f, method: "sba", category: profile.category };
   }
@@ -197,7 +204,7 @@ function coreForecast(series: number[], weekdays: number[], tomorrowWeekday: num
 
 /** بواقي rolling-origin لآخر ≤١٤ يوم: كل يوم اتوقع باللي قبله بس. */
 function rollingResiduals(series: number[], weekdays: number[], maxDays = 14): number[] {
-  const xs = series.map(clean);
+  const xs = cleanSeries(series);
   const out: number[] = [];
   for (let i = Math.max(7, xs.length - maxDays); i < xs.length; i++) {
     const f = coreForecast(xs.slice(0, i), weekdays.slice(0, i), weekdays[i]);
@@ -454,9 +461,10 @@ export function stockoutRisk(input: { stockQtyMilli: number; forecastQtyMilli: n
 /** خطر انتهاء: طلب أفق الصلاحية μ·d وσ·√d مقابل المخزون — كمية متوقع
  *  تفضل وتموت، واحتمال أي هالك انتهاء. من غير σ: حتمي واحتمال null. */
 export function expiryRisk(input: {
-  stockQtyMilli: number; forecastDailyQtyMilli: number;
+  stockQtyMilli: number; forecastDailyQtyMilli: number | null;
   sigmaDailyQtyMilli?: number; daysToExpiry: number;
 }): { atRiskQtyMilli: number; expectedExpiredQtyMilli: number; expiryWastePct: number | null; coverDays: number | null } | null {
+  if (input.forecastDailyQtyMilli === null) return null;
   const stock = clean(input.stockQtyMilli), mu = clean(input.forecastDailyQtyMilli);
   const d = clean(input.daysToExpiry);
   if (mu <= 0 || d <= 0) return null;
@@ -476,9 +484,12 @@ export function expiryRisk(input: {
  *  مقابل التراكمي اللي بينتهي لحد الأفق ده). */
 export function batchExpiryRisk(input: {
   batches: { qtyMilli: number; daysToExpiry: number }[];
-  forecastDailyQtyMilli: number; sigmaDailyQtyMilli?: number;
+  /** null = مفيش توقّع، مش طلب صفر: المنتهي فعلًا بس هو المؤكد،
+   *  والمستقبلي ما يتحسبش كله هالك لمجرد غياب التوقّع */
+  forecastDailyQtyMilli: number | null; sigmaDailyQtyMilli?: number;
 }): { expiredQtyMilli: number; expectedExpiredQtyMilli: number; atRiskQtyMilli: number; nearestDaysToExpiry: number | null } {
-  const mu = clean(input.forecastDailyQtyMilli);
+  const mu = input.forecastDailyQtyMilli === null ? null
+    : clean(input.forecastDailyQtyMilli);
   const sigma = input.sigmaDailyQtyMilli !== undefined ? clean(input.sigmaDailyQtyMilli) : null;
   const live = input.batches.filter((b) => b.qtyMilli > 0)
     .sort((a, b) => a.daysToExpiry - b.daysToExpiry);
@@ -486,7 +497,7 @@ export function batchExpiryRisk(input: {
     .reduce((a, b) => a + b.qtyMilli, 0);
   let cum = 0, expected = 0, atRisk = 0;
   for (const b of live) {
-    if (b.daysToExpiry <= 0) continue;
+    if (b.daysToExpiry <= 0 || mu === null) continue;
     cum += b.qtyMilli;
     const d = b.daysToExpiry;
     const leftover = sigma === null
@@ -608,6 +619,10 @@ export interface BranchPosition {
   forecastQtyMilli: number;
   sigmaQtyMilli?: number;
   stockQtyMilli: number;
+  /** تحويلات معلّقة/في الطريق داخلة وخارجة — المركز الفعلي بيتحسب بيها،
+   *  وإلا بنقترح تحويل مكرر أو بنحسب مخزون وعدنا بيه فرع تاني فائض */
+  pendingInQtyMilli?: number;
+  pendingOutQtyMilli?: number;
   shelfLifeDays?: number;
   serviceLevel?: number;
 }
@@ -630,7 +645,9 @@ export function transferVsProduce(input: {
   minTransferQtyMilli?: number;
 }): TransferPlan {
   const positions = input.branches.map((b) => {
-    const mu = clean(b.forecastQtyMilli), stock = clean(b.stockQtyMilli);
+    const mu = clean(b.forecastQtyMilli);
+    const stock = Math.max(0, clean(b.stockQtyMilli)
+      - clean(b.pendingOutQtyMilli ?? 0) + clean(b.pendingInQtyMilli ?? 0));
     let target = mu;
     if (b.sigmaQtyMilli !== undefined && b.serviceLevel !== undefined) {
       const nv = newsvendorPlan({ forecastQtyMilli: mu, sigmaQtyMilli: b.sigmaQtyMilli, serviceLevel: b.serviceLevel });
@@ -720,7 +737,7 @@ export function reorderPlan(input: ReorderInput): ReorderPlan | null {
   const stock = clean(input.stockQtyMilli), onOrder = clean(input.onOrderQtyMilli ?? 0);
   let dailyUse: number, dailySigma: number | null = null;
   if (input.dailyUseSeriesQtyMilli && input.dailyUseSeriesQtyMilli.length >= 7) {
-    const xs = input.dailyUseSeriesQtyMilli.map(clean);
+    const xs = cleanSeries(input.dailyUseSeriesQtyMilli);
     if (mean(xs) <= 0) return null;
     // خامة ماتت: لا استهلاك آخر ١٤ يوم = لا إعادة طلب مهما كان تاريخها،
     // حتى لو المخزون صفر — طلبها بيحوّل راكد جديد.
@@ -754,12 +771,23 @@ export function reorderPlan(input: ReorderInput): ReorderPlan | null {
   };
 
   if (input.leadDays === undefined || input.leadDays <= 0) {
-    const target = Math.max(dailyUse * (input.targetCoverDays ?? 14), clean(input.minStockQtyMilli));
+    // اللي مطلوب فعلًا (on-order) جزء من المركز حتى من غير مهلة —
+    // تجاهله كان بيطلب نفس الخامة مرتين.
+    let target = Math.max(dailyUse * (input.targetCoverDays ?? 14), clean(input.minStockQtyMilli));
+    let cappedByExpiry = false;
+    if (input.shelfLifeDays !== undefined && input.shelfLifeDays > 0
+        && target > dailyUse * input.shelfLifeDays) {
+      target = dailyUse * input.shelfLifeDays; cappedByExpiry = true;
+    }
+    let reorder = Math.max(0, target - stock - onOrder);
+    if (reorder > 0 && input.packQtyMilli !== undefined && input.packQtyMilli > 0)
+      reorder = Math.ceil(reorder / input.packQtyMilli) * input.packQtyMilli;
     return {
       ...base,
-      reorderQtyMilli: Math.max(0, Math.round(target - stock)),
+      reorderQtyMilli: Math.round(reorder),
       reorderPointQtyMilli: null, safetyStockQtyMilli: null, eoqQtyMilli: null,
-      stockoutBeforeArrivalPct: null, cappedByExpiry: false, aboveReorderPoint: false,
+      stockoutBeforeArrivalPct: null, cappedByExpiry,
+      aboveReorderPoint: stock + onOrder >= target,
     };
   }
 
@@ -809,8 +837,12 @@ export function reorderPlan(input: ReorderInput): ReorderPlan | null {
   };
 }
 
-/** أيام تغطية مخزون صنف على توقّع بكرة — فوق عمر الصلاحية يعني خطر هالك. */
-export function coverDays(stockQtyMilli: number, forecastQtyMilli: number): number | null {
+/** أيام تغطية مخزون صنف على توقّع بكرة — التغطية ما تعديش عمر
+ *  الصلاحية: مخزون يكفي حسابيًا ٢٠ يوم ويموت بعد ٤ تغطيته ٤ بس. */
+export function coverDays(stockQtyMilli: number, forecastQtyMilli: number,
+  shelfLifeDays?: number): number | null {
   if (forecastQtyMilli <= 0) return null;
-  return round1(stockQtyMilli / forecastQtyMilli);
+  const cover = stockQtyMilli / forecastQtyMilli;
+  return round1(shelfLifeDays !== undefined && shelfLifeDays > 0
+    ? Math.min(cover, shelfLifeDays) : cover);
 }

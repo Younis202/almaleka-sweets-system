@@ -263,7 +263,7 @@ describe("جولة تانية: إلغاء تورتة وموردين وكتالو
       lines: [{ ingredientId: sugar.id, qtyMilli: 10000, unitCostPiasters: 3800 }] });
     await expect(svc.paySupplier(db, cashier, { supplierId: supplier.id, amountPiasters: 1000, method: "CASH" }))
       .rejects.toThrow("صلاحياتك");
-    await expect(svc.paySupplier(db, owner, { supplierId: supplier.id, amountPiasters: 999999, method: "CASH" }))
+    await expect(svc.paySupplier(db, owner, { supplierId: supplier.id, amountPiasters: 999999, method: "CASH", branchId: factoryId }))
       .rejects.toThrow("أكبر من المستحق");
     await svc.paySupplier(db, owner, { supplierId: supplier.id, amountPiasters: 20000, method: "BANK" });
     const paid = await db.supplierPayment.aggregate({ where: { supplierId: supplier.id }, _sum: { amountPiasters: true } });

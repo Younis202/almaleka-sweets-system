@@ -6,6 +6,12 @@ export const setFormatLocale = (l: Locale) => { current = l; };
 export const formatLocale = (): Locale => current;
 
 const AR = ["٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"];
+/** تنسيق أرقام بلغة صريحة — شاشات SSR (الدخول) ما تعتمدش على
+ *  متغير عام بيتبدل بين الطلبات فيعمل hydration mismatch. */
+export const arFor = (locale: Locale, v: number | string): string =>
+  locale === "en"
+    ? String(v).replace(/[٠-٩]/g, (d) => String(AR.indexOf(d))).replace(/٫/g, ".").replace(/٬/g, ",")
+    : String(v).replace(/[0-9]/g, (d) => AR[Number(d)]).replace(/\./g, "٫");
 export const ar = (v: number | string): string =>
   current !== "en" && (v === 0 || v === "0") ? "صفر\u00a0"
   : current === "en"

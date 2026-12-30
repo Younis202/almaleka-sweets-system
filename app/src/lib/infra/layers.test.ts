@@ -16,9 +16,11 @@ let priv: ReturnType<typeof generateKeyPairSync>["privateKey"];
 const owner = { id: "", role: "OWNER", branchId: null as string | null };
 const cashier = { id: "", role: "CASHIER", branchId: "" };
 
-const signedSale = (idempotencyKey: string, prevHash: string, qtyMilli: number, unitPricePiasters?: number) => {
+const signedSale = (idempotencyKey: string, prevHash: string, qtyMilli: number,
+  unitPricePiasters?: number, customerId?: string) => {
   const raw = { idempotencyKey, branchId, paymentMethod: "CASH", paidPiasters: 99999999,
     clientCreatedAt: new Date().toISOString(),
+    ...(customerId ? { customerId } : {}),
     lines: [{ productId, qtyMilli, ...(unitPricePiasters ? { unitPricePiasters } : {}) }],
     deviceKeyId: keyId, prevHash };
   const signature = sign("sha256", Buffer.from(canonicalSale(raw)),
@@ -82,6 +84,23 @@ describe("dead-letter: المسمومة ما تقفلش السلسلة", () => {
     const r = await svc.retryDeadLetter(db, owner, dl!.id);
     expect(r.sale.userId).toBe(cashier.id);
     expect((await db.syncDeadLetter.findUnique({ where: { id: dl!.id } }))?.status).toBe("RESOLVED");
+  });
+  it("إعادة dead-letter بتحتفظ بالعميل الموقّع v2 ونقاطه", async () => {
+    const cust = await db.customer.create({ data: { name: "عميل أوفلاين",
+      phone: "01077770001", branchId } });
+    const head = (await db.deviceKey.findUnique({ where: { id: keyId } }))!.lastQueueHash;
+    const big = signedSale("dl-customer", head, 999000, undefined, cust.id);
+    const res = await svc.syncOfflineSales(db, cashier, [big]);
+    expect(res[0]).toMatchObject({ ok: false, deadLetter: true });
+    const dl = await db.syncDeadLetter.findUnique({ where: { idempotencyKey: "dl-customer" } });
+    await db.inventoryBatch.create({ data: { branchId, productId, qtyMilli: 999000,
+      unitCostPiasters: 14000, expiresAt: new Date(Date.now() + 86400_000) } });
+    const r = await svc.retryDeadLetter(db, owner, dl!.id);
+    expect(r.sale.customerId).toBe(cust.id);
+    const after = await db.customer.findUniqueOrThrow({ where: { id: cust.id } });
+    expect(after.visits).toBe(1);
+    expect(after.points).toBeGreaterThan(0);
+    expect(after.spentPiasters).toBe(r.sale.totalPiasters);
   });
 });
 

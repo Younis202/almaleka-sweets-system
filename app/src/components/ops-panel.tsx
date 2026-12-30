@@ -70,10 +70,10 @@ export function OpsPlan({ data, go, compact = false }: {
         <div className="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-4">
           {shown.map((f) => (
             <div key={f.productId} className="rounded-[22px] bg-panel2 px-6 sm:px-7 py-6 min-w-0">
-              <div className="flex items-start justify-between gap-4">
+              <div className="flex flex-col items-start gap-3 min-[560px]:flex-row min-[560px]:justify-between min-[560px]:gap-4">
                 <div data-no-i18n className="text-[23px] font-bold leading-snug min-w-0">{f.productName}</div>
                 {f.suggestedBatches !== null && (f.suggestedBatches > 0 ? (
-                  <div className="shrink-0 text-end">
+                  <div className="shrink-0 text-start min-[560px]:text-end">
                     <div className="text-[40px] font-bold leading-none text-accent">{ar(f.suggestedBatches)}</div>
                     <div className="mt-2 text-[16px] font-semibold text-grey">تشغيلة مقترحة</div>
                   </div>

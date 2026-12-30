@@ -82,7 +82,8 @@ describe("مرتب: الشاشة والصرف رقم واحد", () => {
     const date = `${periodKey}-${String(day).padStart(2, "0")}`;
     const restWeekday = new Date(`${date}T12:00:00Z`).getUTCDay();
     const emp = await svc.createEmployee(db, owner,
-      { name: "موظف راحة", role: "كاشير", branchId, monthlyPiasters: 260000, restWeekday });
+      { name: "موظف راحة", role: "كاشير", branchId, monthlyPiasters: 260000, restWeekday,
+        hiredAt: new Date(Date.now() - 40 * 86400_000) });
     await db.attendanceRecord.create({ data: { employeeId: emp.id, branchId,
       date, status: "PRESENT", markedById: owner.id } });
     const snap = await queries.loadSnapshot(

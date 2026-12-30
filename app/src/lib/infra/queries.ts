@@ -1,7 +1,34 @@
 import { db, dbReady } from "./db";
 import type { SessionUser } from "./auth";
 import type { GrowthDTO, Snapshot } from "@/lib/types";
-import { cairoPeriodKey, payrollFromRecords, DELIVERY_OPEN } from "@/lib/domain/growth";
+import { advanceCarry, cairoPeriodKey, payrollFromRecords, DELIVERY_OPEN } from "@/lib/domain/growth";
+
+/** نطاق الرسايل: القناة هي الحكم مش مجرد فرع الرسالة — MANAGEMENT
+ *  بفرع ما توصلش لكاشير الفرع، والمسندة توصل لصاحبها أيًا كانت قناتها. */
+const messageWhere = (user: SessionUser) => {
+  const privileged = user.role === "OWNER" || user.role === "ADMIN";
+  if (privileged && !user.branchId) return {};
+  return { OR: [
+    { channel: "ALL" },
+    ...(user.role === "FACTORY" ? [{ channel: "FACTORY" }] : []),
+    ...(user.branchId ? [{ channel: "BRANCH", branchId: user.branchId }] : []),
+    ...(privileged ? [{ channel: "MANAGEMENT",
+      OR: [{ branchId: null }, ...(user.branchId ? [{ branchId: user.branchId }] : [])] }] : []),
+    { assigneeId: user.id }, { createdById: user.id },
+  ] };
+};
+const messageVisible = (user: SessionUser,
+  m: { channel: string; branchId: string | null; assigneeId: string | null; createdById: string }) => {
+  const privileged = user.role === "OWNER" || user.role === "ADMIN";
+  if (privileged && !user.branchId) return true;
+  if (m.assigneeId === user.id || m.createdById === user.id) return true;
+  if (m.channel === "ALL") return true;
+  if (m.channel === "FACTORY") return user.role === "FACTORY";
+  if (m.channel === "BRANCH") return !!m.branchId && m.branchId === user.branchId;
+  if (m.channel === "MANAGEMENT")
+    return privileged && (!m.branchId || m.branchId === user.branchId);
+  return false;
+};
 
 const wastePctOf = (rows: { wasteQtyMilli: number; expectedQtyMilli: number; totalCostPiasters: number }[]) => {
   const cost = rows.reduce((a, b) => a + b.totalCostPiasters, 0);
@@ -43,6 +70,7 @@ const startOfDay = (offset = 0, base = new Date()) => {
   const guess = Date.UTC(+p.year, +p.month - 1, +p.day);
   return new Date(guess - cairoOffsetMs(new Date(guess)));
 };
+export const startOfCairoDay = startOfDay;
 const cairoWeekday = (d: Date) =>
   ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(cairoParts(d).weekday);
 
@@ -69,8 +97,40 @@ const openFirst = <T extends { id: string }>(open: T[], recent: T[], cap: number
  *  للـsnapshot وقسم الموظفين بصفحات/بحث، وحالة يوم حضور مطلوب
  *  (فاتت أو النهاردة) بتيجي من الخادم مش من ذاكرة الجلسة. */
 type PayrollEmpRow = { id: string; name: string; role: string; branchId: string | null;
-  branchName: string | null; monthlyPiasters: number; restWeekday: number; active: boolean };
-async function payrollRows(employees: PayrollEmpRow[], periodKey: string,
+  branchName: string | null; monthlyPiasters: number; restWeekday: number; active: boolean;
+  phone?: string | null };
+/** فائض سلف مترحل لكل موظف من فتراته اللي فاتت — نفس حساب الخدمة. */
+async function carriedByEmployee(employees: { id: string; monthlyPiasters: number; restWeekday: number }[],
+  periodKey: string) {
+  const out = new Map<string, { carriedPiasters: number; unsettledPiasters: number }>();
+  if (!employees.length) return out;
+  const ids = employees.map((e) => e.id);
+  const [priorAdv, priorPay, priorRecords] = await Promise.all([
+    db.payrollAdvance.groupBy({ by: ["employeeId", "periodKey"],
+      where: { employeeId: { in: ids }, periodKey: { lt: periodKey } },
+      _sum: { amountPiasters: true } }),
+    db.payrollPayment.groupBy({ by: ["employeeId", "periodKey"],
+      where: { employeeId: { in: ids }, periodKey: { lt: periodKey } },
+      _sum: { advanceClearPiasters: true } }),
+    db.attendanceRecord.findMany({ where: { employeeId: { in: ids },
+      date: { lt: `${periodKey}-99` } },
+      select: { employeeId: true, date: true, status: true, lateMinutes: true, overtimeMinutes: true } }),
+  ]);
+  for (const e of employees) {
+    const periods = priorAdv.filter((a) => a.employeeId === e.id).map((a) => ({
+      periodKey: a.periodKey, advancesPiasters: a._sum.amountPiasters ?? 0,
+      clearedPiasters: priorPay.find((x) => x.employeeId === e.id && x.periodKey === a.periodKey)
+        ?._sum.advanceClearPiasters ?? 0,
+      grossPiasters: payrollFromRecords({ monthlyPiasters: e.monthlyPiasters,
+        restWeekday: e.restWeekday, periodKey: a.periodKey,
+        records: priorRecords.filter((r) => r.employeeId === e.id
+          && r.date.startsWith(a.periodKey)), advancesPiasters: 0 }).grossPiasters,
+    }));
+    out.set(e.id, advanceCarry(periods, periodKey));
+  }
+  return out;
+}
+export async function payrollRows(employees: PayrollEmpRow[], periodKey: string,
   todayKey: string, attDate?: string | null) {
   if (!employees.length) return [];
   const ids = employees.map((e) => e.id);
@@ -86,10 +146,12 @@ async function payrollRows(employees: PayrollEmpRow[], periodKey: string,
   ]);
   const advOf = new Map(advances.map((a) => [a.employeeId, a._sum.amountPiasters ?? 0]));
   const paidOf = new Map(payments.map((a) => [a.employeeId, a._sum.amountPiasters ?? 0]));
+  const carryOf = await carriedByEmployee(employees, periodKey);
   return employees.map((e) => {
     const mine = records.filter((r) => r.employeeId === e.id
       && r.date.startsWith(periodKey));
-    const advancesPiasters = advOf.get(e.id) ?? 0;
+    const carriedPiasters = carryOf.get(e.id)?.carriedPiasters ?? 0;
+    const advancesPiasters = (advOf.get(e.id) ?? 0) + carriedPiasters;
     const net = payrollFromRecords({ monthlyPiasters: e.monthlyPiasters,
       restWeekday: e.restWeekday, periodKey, records: mine, advancesPiasters });
     const day = attDate
@@ -100,6 +162,9 @@ async function payrollRows(employees: PayrollEmpRow[], periodKey: string,
       presentDays: net.presentDays + net.restWorkedDays, absentDays: net.absentDays,
       leaveDays: net.leaveDays, lateMinutes: net.lateMinutes,
       overtimeMinutes: net.overtimeMinutes, advancesPiasters,
+      carriedPiasters, grossPiasters: net.grossPiasters,
+      unsettledPiasters: carryOf.get(e.id)?.unsettledPiasters ?? 0,
+      phone: e.phone ?? null, restWeekday: e.restWeekday,
       netPiasters: net.netPiasters, paidPiasters: paidOf.get(e.id) ?? 0,
       todayStatus: mine.find((r) => r.date === todayKey)?.status ?? "",
       attendanceStatus: day?.status ?? "",
@@ -108,11 +173,11 @@ async function payrollRows(employees: PayrollEmpRow[], periodKey: string,
   });
 }
 const empRowOf = (e: { id: string; name: string; role: string; branchId: string | null;
-  monthlyPiasters: number; restWeekday: number; active: boolean;
+  monthlyPiasters: number; restWeekday: number; active: boolean; phone?: string | null;
   branch?: { name: string } | null }): PayrollEmpRow => ({
   id: e.id, name: e.name, role: e.role, branchId: e.branchId,
   branchName: e.branch?.name ?? null, monthlyPiasters: e.monthlyPiasters,
-  restWeekday: e.restWeekday, active: e.active });
+  restWeekday: e.restWeekday, active: e.active, phone: e.phone ?? null });
 
 /** قسم النمو في الـsnapshot — نطاق صادق حسب الدور:
  *  المرتبات وETA للإدارة بس (رواتب وبيانات ضريبية)، التوصيل للكاشير
@@ -146,11 +211,12 @@ async function loadGrowth(user: SessionUser, today: Date, tomorrow: Date): Promi
     ]);
     const advOf = new Map(advances.map((a) => [a.employeeId, a._sum.amountPiasters ?? 0]));
     const paidOf = new Map(payments.map((a) => [a.employeeId, a._sum.amountPiasters ?? 0]));
+    const carryOf = await carriedByEmployee(allEmployees, periodKey);
     const netOf = (e: { id: string; monthlyPiasters: number; restWeekday: number }) => {
       const mine = records.filter((r) => r.employeeId === e.id);
       const net = payrollFromRecords({ monthlyPiasters: e.monthlyPiasters,
         restWeekday: e.restWeekday, periodKey, records: mine,
-        advancesPiasters: advOf.get(e.id) ?? 0 });
+        advancesPiasters: (advOf.get(e.id) ?? 0) + (carryOf.get(e.id)?.carriedPiasters ?? 0) });
       return { net, mine };
     };
     const all = allEmployees.map((e) => ({ e, c: netOf(e) }));
@@ -198,6 +264,8 @@ async function loadGrowth(user: SessionUser, today: Date, tomorrow: Date): Promi
         branchId: o.branchId, customerId: o.customerId,
         branchName: o.branch.name, status: o.status, totalPiasters: o.totalPiasters,
         deliveryFeePiasters: o.deliveryFeePiasters, paymentMethod: o.paymentMethod,
+        prepaidPiasters: o.prepaidPiasters, paidPiasters: o.paidPiasters,
+        shortPiasters: o.shortPiasters,
         createdAt: o.createdAt.toISOString(), items: o.lines.length })),
       openCount, todayRevenuePiasters: todayAgg._sum.totalPiasters ?? 0,
       openValuePiasters: openAgg._sum.totalPiasters ?? 0 };
@@ -205,11 +273,10 @@ async function loadGrowth(user: SessionUser, today: Date, tomorrow: Date): Promi
 
   const loyalty = await (async (): Promise<GrowthDTO["loyalty"]> => {
     if (isFactory) return { customers: [], pointsIssued: 0, pointsRedeemed: 0, customerCount: 0, pointsOut: 0 };
-    // الكاشير يشوف عملاء فرعه بس — أرقام عملاء الفروع التانية مش بياناته.
-    const custScope = user.role === "CASHIER"
-      ? { branchId: user.branchId ?? "__unbound__" } : {};
-    const txnScope = user.role === "CASHIER"
-      ? { customer: { branchId: user.branchId ?? "__unbound__" } } : {};
+    // الكاشير والمدير المربوط بفرع يشوفوا عملاء فرعهم بس — أرقام
+    // عملاء الفروع التانية مش بياناتهم.
+    const custScope = branchScope ? { branchId: branchScope } : {};
+    const txnScope = branchScope ? { customer: { branchId: branchScope } } : {};
     const [customers, earned, redeemed, custAgg] = await Promise.all([
       db.customer.findMany({ where: { active: true, ...custScope },
         orderBy: [{ points: "desc" }, { lastVisitAt: "desc" }],
@@ -299,21 +366,23 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
     // المخزون الحقيقي تجميع من القاعدة، مش من قائمة مسقوفة — السقف ما يكسرش رقم.
     db.inventoryBatch.groupBy({ by: ["productId", "branchId"], where: { qtyMilli: { gt: 0 }, productId: { not: null },
       OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }, _sum: { qtyMilli: true } }),
+    // أقرب صلاحية = أقرب انتهاء مستقبلي لسه صالح، مش تشغيلة منتهية
     db.inventoryBatch.groupBy({ by: ["productId", "branchId"], where: { qtyMilli: { gt: 0 }, productId: { not: null },
-      expiresAt: { not: null } }, _min: { expiresAt: true } }),
-    db.inventoryBatch.groupBy({ by: ["ingredientId"], where: { qtyMilli: { gt: 0 }, ingredientId: { not: null },
+      expiresAt: { gt: new Date() } }, _min: { expiresAt: true } }),
+    db.inventoryBatch.groupBy({ by: ["ingredientId", "branchId"], where: { qtyMilli: { gt: 0 }, ingredientId: { not: null },
       OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }, _sum: { qtyMilli: true } }),
     db.user.findMany({ select: { id: true, name: true, role: true, branchId: true, active: true, mustChangePin: true,
       branch: { select: { name: true } } }, orderBy: { createdAt: "asc" } }),
     db.setting.findMany(),
     privileged || isFactory ? db.supplier.findMany({ where: privileged ? {} : { active: true } }) : Promise.resolve([]),
     privileged ? db.expense.findMany({ where: adminBranch ? { branchId: adminBranch } : {}, include: { branch: true }, orderBy: { createdAt: "desc" }, take: SNAPSHOT_CAPS.expenses }) : Promise.resolve([]),
-    privileged ? db.auditEvent.findMany({ orderBy: { seq: "desc" }, take: SNAPSHOT_CAPS.audit }) : Promise.resolve([]),
-    privileged ? db.journalLine.groupBy({ by: ["account"], _sum: { debitPiasters: true, creditPiasters: true } }) : Promise.resolve([]),
-    privileged ? db.journalEntry.findMany({ include: { lines: true }, orderBy: { createdAt: "desc" }, take: SNAPSHOT_CAPS.journals }) : Promise.resolve([]),
-    privileged ? db.journalEntry.count() : Promise.resolve(0),
-    (async () => { const scope = privileged ? {} : { OR: [{ channel: "ALL" },
-        ...(user.branchId ? [{ branchId: user.branchId }] : []), { assigneeId: user.id }, { createdById: user.id }] };
+    // التدقيق والمحاسبة من غير عمود فرع: للمالك/المدير العام بس —
+    // المدير المربوط بفرع ما يشوفش دفتر كل الفروع ويسميه فرعه.
+    privileged && !adminBranch ? db.auditEvent.findMany({ orderBy: { seq: "desc" }, take: SNAPSHOT_CAPS.audit }) : Promise.resolve([]),
+    privileged && !adminBranch ? db.journalLine.groupBy({ by: ["account"], _sum: { debitPiasters: true, creditPiasters: true } }) : Promise.resolve([]),
+    privileged && !adminBranch ? db.journalEntry.findMany({ include: { lines: true }, orderBy: { createdAt: "desc" }, take: SNAPSHOT_CAPS.journals }) : Promise.resolve([]),
+    privileged && !adminBranch ? db.journalEntry.count() : Promise.resolve(0),
+    (async () => { const scope = messageWhere(user);
       const [open, recent] = await Promise.all([
         db.workMessage.findMany({ where: { ...scope, status: { in: ["OPEN", "ACKED"] } }, include: { branch: true }, orderBy: { createdAt: "asc" }, take: SNAPSHOT_CAPS.messages }),
         db.workMessage.findMany({ where: scope, include: { branch: true }, orderBy: { createdAt: "desc" }, take: SNAPSHOT_CAPS.messages })]);
@@ -374,7 +443,10 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
   const [monthAgg, monthExpenses, wasteAgg] = await Promise.all([
     db.sale.aggregate({ where: { createdAt: { gte: monthStart }, ...(adminBranch ? { branchId: adminBranch } : {}) }, _sum: { totalPiasters: true, costPiasters: true } }),
     db.expense.aggregate({ where: { createdAt: { gte: monthStart }, ...(adminBranch ? { branchId: adminBranch } : {}) }, _sum: { amountPiasters: true } }),
-    db.productionBatch.findMany({ where: { createdAt: { gte: monthStart } }, select: { wasteQtyMilli: true, expectedQtyMilli: true, totalCostPiasters: true } }),
+    // هالك مدير مربوط بفرع = إنتاج فرعه بس، مش هالك كل الفروع متسمي هالكه
+    db.productionBatch.findMany({ where: { createdAt: { gte: monthStart },
+      ...(adminBranch ? { branchId: adminBranch } : {}) },
+      select: { wasteQtyMilli: true, expectedQtyMilli: true, totalCostPiasters: true } }),
   ]);
   const ownerRows = await Promise.all(shops.map(async (b) => {
     const agg = await db.sale.aggregate({
@@ -396,9 +468,12 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
   const openCakeAgg = await db.cakeOrder.aggregate({
     where: { status: { in: ["NEW", "PREP", "READY"] }, ...(adminBranch ? { branchId: adminBranch } : {}) },
     _sum: { depositPiasters: true, totalPiasters: true, collectedPiasters: true } });
-  const depositLiability = openCakeAgg._sum.depositPiasters ?? 0;
-  const balanceDue = Math.max(0, (openCakeAgg._sum.totalPiasters ?? 0)
-    - depositLiability - (openCakeAgg._sum.collectedPiasters ?? 0));
+  // التزام التورت المفتوحة = كل فلوس العميل اللي في إيدينا لسه ما
+  // بقيتش إيراد: العربون + أي جزء باقي اتقبض مقدمًا. الباقي المستحق
+  // = الإجمالي ناقص الالتزام ده مرة واحدة، مش خصم مزدوج.
+  const depositLiability = (openCakeAgg._sum.depositPiasters ?? 0)
+    + (openCakeAgg._sum.collectedPiasters ?? 0);
+  const balanceDue = Math.max(0, (openCakeAgg._sum.totalPiasters ?? 0) - depositLiability);
 
   const shiftCash = await Promise.all(shifts.map(async (s) => {
     const [pay, cnt, refunds] = await Promise.all([
@@ -431,14 +506,62 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
       + (deliveryCash._sum.totalPiasters ?? 0);
     return s.openingCashPiasters + shiftCash[i].cash + cakeCash;
   }));
-  const drawerCash = shifts.reduce((a, s, i) => a + (s.status === "OPEN" ? (shiftExpectedNow[i] ?? 0) : 0), 0);
+  const openDrawerCash = shifts.reduce((a, s, i) => a + (s.status === "OPEN" ? (shiftExpectedNow[i] ?? 0) : 0), 0);
+  // حساب كاش الفرع: حركات كاش إدارية بره وردية (مورد/سلفة/مرتب/مصروف
+  // إدارة) متسجلة shiftId=null وبتتحسب هنا لوحدها — مش يتيمة ومش
+  // ملزوقة في درج كاشير. الإجمالي = أدراج مفتوحة + حساب الفرع.
+  const branchCashAgg = privileged ? await db.cashMovement.aggregate({
+    where: { shiftId: null, ...(adminBranch ? { branchId: adminBranch } : {}) },
+    _sum: { amountPiasters: true } }) : null;
+  const branchCash = branchCashAgg?._sum.amountPiasters ?? 0;
+  const drawerCash = openDrawerCash + branchCash;
+  // صافي حقيقي من قيود الأرباح والخسائر (حسابات ٤ إيراد و٥ مصروف)
+  // للفترة: مرتبات وهالك وتوصيل وتورت ومرتجعات وولاء وفرق درج كلها
+  // جوه القيود، والعربون التزام ما بيتحسبش إيراد. مدير مربوط بفرع:
+  // المحاسبة من غير عمود فرع فالصافي null بصدق مش رقم عام متسرب.
+  const netProfit = await (async () => {
+    if (!privileged || adminBranch) return null;
+    const rows = await db.journalLine.groupBy({ by: ["account"],
+      where: { entry: { createdAt: { gte: monthStart } } },
+      _sum: { debitPiasters: true, creditPiasters: true } });
+    let revenue = 0, expense = 0;
+    const part = { cogsPiasters: 0, wastePiasters: 0, payrollPiasters: 0,
+      expensesPiasters: 0, loyaltyPiasters: 0, variancePiasters: 0 };
+    for (const r of rows) {
+      const debit = r._sum.debitPiasters ?? 0, credit = r._sum.creditPiasters ?? 0;
+      if (r.account.startsWith("٤")) revenue += credit - debit;
+      else if (r.account.startsWith("٥")) {
+        const net = debit - credit; expense += net;
+        if (r.account.includes("تكلفة مبيعات")) part.cogsPiasters += net;
+        else if (r.account.includes("فرق درج")) part.variancePiasters += net;
+        else if (r.account.includes("هالك")) part.wastePiasters += net;
+        else if (r.account.includes("مرتبات")) part.payrollPiasters += net;
+        else if (r.account.includes("نقاط ولاء")) part.loyaltyPiasters += net;
+        else if (r.account.includes("مصروفات")) part.expensesPiasters += net;
+      }
+    }
+    return { netPiasters: revenue - expense,
+      breakdown: { revenuePiasters: revenue, ...part } };
+  })();
 
+  // كاشير/مدير مربوط: مخزون فرعه والمصنع بس يدخل الخرائط أصلًا —
+  // تجميع كل الفروع وبعدين إخفاء في العرض كان بيخلي أرقام OR تتسرب.
+  const stockAllowedBranchIds = (user.role === "CASHIER" || adminBranch) && branchScope
+    ? new Set([branchScope, ...branches.filter((b) => b.kind === "FACTORY").map((b) => b.id)])
+    : null;
   const stockByProductBranch = new Map<string, number>();
-  for (const g of stockAgg) if (g.productId) stockByProductBranch.set(`${g.productId}:${g.branchId}`, g._sum.qtyMilli ?? 0);
+  for (const g of stockAgg) if (g.productId
+      && (!stockAllowedBranchIds || stockAllowedBranchIds.has(g.branchId)))
+    stockByProductBranch.set(`${g.productId}:${g.branchId}`, g._sum.qtyMilli ?? 0);
   const expiryByProductBranch = new Map<string, string | null>();
-  for (const e of expiryRows) if (e.productId) expiryByProductBranch.set(`${e.productId}:${e.branchId}`, e._min.expiresAt?.toISOString() ?? null);
+  for (const e of expiryRows) if (e.productId
+      && (!stockAllowedBranchIds || stockAllowedBranchIds.has(e.branchId)))
+    expiryByProductBranch.set(`${e.productId}:${e.branchId}`, e._min.expiresAt?.toISOString() ?? null);
   const ingredientStock = new Map<string, number>();
-  for (const g of ingredientAgg) if (g.ingredientId) ingredientStock.set(g.ingredientId, g._sum.qtyMilli ?? 0);
+  for (const g of ingredientAgg) if (g.ingredientId
+      && (!stockAllowedBranchIds || stockAllowedBranchIds.has(g.branchId)))
+    ingredientStock.set(g.ingredientId,
+      (ingredientStock.get(g.ingredientId) ?? 0) + (g._sum.qtyMilli ?? 0));
 
   const setting = (k: string) => settings.find((s) => s.key === k)?.value;
   const cakesScoped = branchScope && user.role === "CASHIER" ? cakes.filter((c) => c.branchId === branchScope) : cakes; // المصنع يشوف كل التورت للتحضير
@@ -458,49 +581,110 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
     const weekdays = Array.from({ length: DAYS }, (_, i) => cairoWeekday(startOfDay(i - DAYS)));
     const tomorrowWd = cairoWeekday(startOfDay(1));
     const dayIdx = (d: Date) => Math.round((startOfDay(0, new Date(d)).getTime() - from.getTime()) / 86400_000);
-    // تجميع في قاعدة البيانات نفسها (يوم×صنف×فرع) بدل سحب كل سطر بيع
+    // الطلب الحقيقي من كل القنوات وبتاريخ حدوثه: بيع POS بتاريخه
+    // الفعلي (أوفلاين = وقت الجهاز مش المزامنة)، مرتجع بيخصم في يوم
+    // المرتجع مش بيعيد كتابة يوم البيع، توصيل في يوم التسليم ومرتجعه
+    // في يوم الرد، وتورتة مربوطة بصنف في يوم تسليمها. تجميع في
+    // القاعدة (يوم×صنف×فرع) بدل سحب كل سطر.
     const isPg = (process.env.DATABASE_URL ?? "").startsWith("postgres");
-    const cairoH = Math.round(cairoOffsetMs(new Date()) / 3600_000);
-    const dayExpr = isPg ? `date_trunc('day', s."createdAt" AT TIME ZONE 'Africa/Cairo')` : `date(s."createdAt", '${cairoH >= 0 ? "+" : ""}${cairoH} hours')`;
-    const ph = isPg ? ["$1", "$2"] : ["?", "?"];
     type AggRow = { productId: string; branchId: string; d: string | Date; qty: number | bigint; rev: number | bigint };
+    // SQLite ما يعرفش مناطق زمنية: بنقسم النافذة عند لحظة تغيّر توقيت
+    // القاهرة (صيفي/شتوي) وكل جزء بإزاحته التاريخية الصح — إزاحة
+    // النهاردة على الشهر اللي فات كانت بتحط بيع نص الليل في يوم غلط.
+    const segments: { from: Date; to: Date; offsetH: number }[] = (() => {
+      if (isPg) return [{ from, to: today, offsetH: 0 }];
+      const offAt = (d: Date) => Math.round(cairoOffsetMs(d) / 3600_000);
+      const o1 = offAt(from), o2 = offAt(new Date(today.getTime() - 1));
+      if (o1 === o2) return [{ from, to: today, offsetH: o1 }];
+      let lo = from.getTime(), hi = today.getTime();
+      while (hi - lo > 60_000) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (offAt(new Date(mid)) === o1) lo = mid; else hi = mid;
+      }
+      const cut = new Date(hi);
+      return [{ from, to: cut, offsetH: o1 }, { from: cut, to: today, offsetH: o2 }];
+    })();
+    const dayExpr = (col: string, offsetH: number) => isPg
+      ? `date_trunc('day', ${col} AT TIME ZONE 'Africa/Cairo')`
+      : `date(${col}, '${offsetH >= 0 ? "+" : ""}${offsetH} hours')`;
+    const aggQuery = async (select: string, fromJoin: string, dateCol: string,
+      extraWhere = ""): Promise<AggRow[]> => {
+      const out: AggRow[] = [];
+      for (const seg of segments) {
+        const ph = isPg ? ["$1", "$2"] : ["?", "?"];
+        out.push(...await db.$queryRawUnsafe<AggRow[]>(
+          `SELECT ${select}, ${dayExpr(dateCol, seg.offsetH)} AS d
+           FROM ${fromJoin}
+           WHERE ${dateCol} >= ${ph[0]} AND ${dateCol} < ${ph[1]} ${extraWhere}
+           GROUP BY 1, 2, ${dayExpr(dateCol, seg.offsetH)}`,
+          isPg ? seg.from : seg.from.toISOString(),
+          isPg ? seg.to : seg.to.toISOString()));
+      }
+      return out;
+    };
+    const demandRows = async (): Promise<AggRow[]> => {
+      const [sales, returns, delivery, deliveryReturns, cakes] = await Promise.all([
+        aggQuery(`l."productId" AS "productId", s."branchId" AS "branchId",
+           SUM(l."qtyMilli") AS qty,
+           SUM(l."lineTotalPiasters" * (1.0 - CASE WHEN s."subtotalPiasters" > 0
+             THEN 1.0 * s."discountPiasters" / s."subtotalPiasters" ELSE 0 END)) AS rev`,
+          `"SaleLine" l JOIN "Sale" s ON s.id = l."saleId"`,
+          `COALESCE(s."clientCreatedAt", s."createdAt")`),
+        aggQuery(`l."productId" AS "productId", r."branchId" AS "branchId",
+           SUM(-l."qtyMilli") AS qty, SUM(-l."amountPiasters") AS rev`,
+          `"SaleReturnLine" l JOIN "SaleReturn" r ON r.id = l."returnId"`,
+          `r."createdAt"`),
+        aggQuery(`l."productId" AS "productId", o."branchId" AS "branchId",
+           SUM(l."qtyMilli") AS qty, SUM(l."lineTotalPiasters") AS rev`,
+          `"DeliveryLine" l JOIN "DeliveryOrder" o ON o.id = l."orderId"`,
+          `o."deliveredAt"`, `AND o."status" IN ('DELIVERED', 'RETURNED')`),
+        aggQuery(`l."productId" AS "productId", o."branchId" AS "branchId",
+           SUM(-l."qtyMilli") AS qty, SUM(-l."lineTotalPiasters") AS rev`,
+          `"DeliveryLine" l JOIN "DeliveryOrder" o ON o.id = l."orderId"`,
+          `o."cancelledAt"`, `AND o."status" = 'RETURNED'`),
+        aggQuery(`c."productId" AS "productId", c."branchId" AS "branchId",
+           SUM(c."qtyMilli") AS qty, SUM(c."totalPiasters") AS rev`,
+          `"CakeOrder" c`, `c."deliveredAt"`,
+          `AND c."status" = 'DELIVERED' AND c."productId" IS NOT NULL AND c."qtyMilli" > 0`),
+      ]);
+      return [...sales, ...returns, ...delivery, ...deliveryReturns, ...cakes];
+    };
+    // نطاق OR من أول الاستعلام: كاشير/مدير مربوط ما توصلهوش تشغيلات
+    // ولا تحويلات ولا تشغيلات مخزون فروع تانية أصلًا.
+    const myBranch = user.role === "CASHIER" ? branchScope : adminBranch;
     const [aggRows, prodRuns, purchases, payments, allIngredients, openTransferLines, productBatches, onOrderLines] = await Promise.all([
-      db.$queryRawUnsafe<AggRow[]>(
-        `SELECT l."productId" AS "productId", s."branchId" AS "branchId", ${dayExpr} AS d,
-           SUM(l."qtyMilli" - l."returnedQtyMilli") AS qty,
-           SUM(CASE WHEN l."qtyMilli" > 0
-             THEN l."lineTotalPiasters" * (1.0 - CASE WHEN s."subtotalPiasters" > 0
-               THEN 1.0 * s."discountPiasters" / s."subtotalPiasters" ELSE 0 END)
-               * (1.0 * (l."qtyMilli" - l."returnedQtyMilli") / l."qtyMilli")
-             ELSE 0 END) AS rev
-         FROM "SaleLine" l JOIN "Sale" s ON s.id = l."saleId"
-         WHERE s."createdAt" >= ${ph[0]} AND s."createdAt" < ${ph[1]}
-         GROUP BY l."productId", s."branchId", ${dayExpr}`,
-        isPg ? from : from.toISOString(), isPg ? today : today.toISOString()),
-      
+      demandRows(),
+
       db.productionBatch.findMany({
-        where: { createdAt: { gte: from } },
+        where: { createdAt: { gte: from },
+          ...(myBranch ? { branchId: myBranch } : {}) },
         include: { recipe: { include: { lines: true } } },
       }),
-      db.purchase.groupBy({ by: ["supplierId"], where: { status: { not: "CANCELLED" } }, _sum: { totalPiasters: true, returnedPiasters: true } }),
+      // مستحق المورد من مشتريات مستلمة/مرتجعة بس — المطلوب لسه ما بقاش دين
+      db.purchase.groupBy({ by: ["supplierId"],
+        where: { status: { in: ["RECEIVED", "RETURNED"] } },
+        _sum: { totalPiasters: true, returnedPiasters: true } }),
       db.supplierPayment.groupBy({ by: ["supplierId"], _sum: { amountPiasters: true } }),
       db.ingredient.findMany({ where: { active: true } }),
       // تحويلات مفتوحة من القاعدة مش من قائمة مسقوفة — السقف ما يكسرش حساب
       db.transferLine.findMany({
-        where: { transfer: { status: { in: ["PENDING", "IN_TRANSIT"] } } },
+        where: { transfer: { status: { in: ["PENDING", "IN_TRANSIT"] },
+          ...(myBranch ? { OR: [{ fromBranchId: myBranch },
+            { toBranchId: myBranch }] } : {}) } },
         select: { productId: true, qtyMilli: true,
           transfer: { select: { status: true, fromBranchId: true, toBranchId: true } } },
       }),
       // تشغيلات مخزون الأصناف بتجميع (صنف×فرع×انتهاء) — الصلاحية من التشغيلة
       db.inventoryBatch.groupBy({ by: ["productId", "branchId", "expiresAt"],
-        where: { qtyMilli: { gt: 0 }, productId: { not: null } }, _sum: { qtyMilli: true } }),
+        where: { qtyMilli: { gt: 0 }, productId: { not: null },
+          ...(myBranch ? { branchId: myBranch } : {}) },
+        _sum: { qtyMilli: true } }),
       db.purchaseLine.groupBy({ by: ["ingredientId"],
         where: { purchase: { status: "ORDERED" } }, _sum: { qtyMilli: true } }),
     ]);
-    const myBranch = user.role === "CASHIER" ? branchScope : adminBranch;
     const scopedLines = (myBranch ? aggRows.filter((l) => l.branchId === myBranch) : aggRows)
       .map((l) => ({ productId: l.productId, branchId: l.branchId,
-        createdAt: new Date(l.d), netQty: Math.max(0, Number(l.qty)), netRev: Math.round(Number(l.rev)) }));
+        createdAt: new Date(l.d), netQty: Number(l.qty), netRev: Math.round(Number(l.rev)) }));
     // سلسلة فلوس يومية (للتوقّع والـbacktest) — المصنع مالوش فلوس مبيعات
     const moneySeries = Array(DAYS).fill(0) as number[];
     const qtyByProduct = new Map<string, number[]>();
@@ -559,6 +743,7 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
 
     const forecast: Snapshot["ops"]["forecast"] = [];
     const branchSigma = new Map<string, number | null>();
+    const branchForecast = new Map<string, number | null>();
     const expiryRowsCalc: Snapshot["ops"]["expiryRisk"] = [];
     for (const p of products) {
       const series = qtyByProduct.get(p.id);
@@ -569,14 +754,17 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
           const bs = qtyByProductBranch.get(`${p.id}:${b.id}`);
           const bf = bs ? forecastTomorrow(bs, weekdays, tomorrowWd) : null;
           branchSigma.set(`${p.id}:${b.id}`, bf?.sigmaQty ?? null);
+          branchForecast.set(`${p.id}:${b.id}`, bf ? bf.qty : null);
           const stock = stockByProductBranch.get(`${p.id}:${b.id}`) ?? 0;
           const fq = bf?.qty ?? 0;
           const incoming = incomingPlanned.get(`${p.id}:${b.id}`) ?? 0;
-          // الاحتياج صافي بعد اللي جاي فعلًا/معلّق، وبحد أدنى المخزون —
-          // صنف تحت الحد من غير توقّع لسه احتياج حقيقي مش صفر.
-          const target = Math.max(fq, p.minStockQtyMilli);
+          const outgoing = outgoingPending.get(`${p.id}:${b.id}`) ?? 0;
+          // الاحتياج صافي بعد اللي جاي معلّق/في الطريق وبعد اللي وعدنا
+          // بيه فرع تاني معلّق، وبحد أدنى المخزون — صنف تحت الحد من
+          // غير توقّع لسه احتياج حقيقي، والموقوف مالوش احتياج أصلًا.
+          const target = p.active ? Math.max(fq, p.minStockQtyMilli) : 0;
           return { branchId: b.id, branchName: b.name, forecastQtyMilli: fq, stockQtyMilli: stock,
-            needQtyMilli: Math.max(0, target - stock - incoming) };
+            needQtyMilli: Math.max(0, target - (stock - outgoing) - incoming) };
         });
       const stockTotal = myBranch
         ? (stockByProductBranch.get(`${p.id}:${myBranch}`) ?? 0)
@@ -588,19 +776,22 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
         const batches = (batchesByProductBranch.get(`${p.id}:${b.branchId}`) ?? [])
           .filter((x) => Number.isFinite(x.daysToExpiry));
         if (!batches.length) continue;
-        const risk = batchExpiryRisk({ batches, forecastDailyQtyMilli: b.forecastQtyMilli,
+        // مفيش توقّع للفرع = null مش صفر: المنتهي فعلًا بس المؤكد
+        const risk = batchExpiryRisk({ batches,
+          forecastDailyQtyMilli: branchForecast.get(`${p.id}:${b.branchId}`) ?? null,
           sigmaDailyQtyMilli: branchSigma.get(`${p.id}:${b.branchId}`) ?? undefined });
         expectedExpired += risk.expectedExpiredQtyMilli;
-        batchTotal += batches.reduce((a, x) => a + x.qtyMilli, 0);
+        const branchBatchTotal = batches.reduce((a, x) => a + x.qtyMilli, 0);
+        batchTotal += branchBatchTotal;
         if (risk.expectedExpiredQtyMilli > 0) expiryRowsCalc.push({
           productName: p.name, branchName: b.branchName, qtyMilli: risk.atRiskQtyMilli,
           sellBy: p.sellBy,
-          coverDays: b.forecastQtyMilli > 0
-            ? Math.min(999, Math.round((b.stockQtyMilli / b.forecastQtyMilli) * 10) / 10) : 999,
+          // تغطية حقيقية بسقف الصلاحية — ٩٩٩ يوم كانت كذبة عرض
+          coverDays: coverDays(b.stockQtyMilli, b.forecastQtyMilli, p.shelfLifeDays) ?? 0,
           shelfLifeDays: p.shelfLifeDays,
           expectedExpiredQtyMilli: risk.expectedExpiredQtyMilli,
-          expiryWastePct: batchTotal > 0
-            ? Math.round((risk.expectedExpiredQtyMilli / Math.max(1, batches.reduce((a, x) => a + x.qtyMilli, 0))) * 1000) / 10
+          expiryWastePct: branchBatchTotal > 0
+            ? Math.round((risk.expectedExpiredQtyMilli / branchBatchTotal) * 1000) / 10
             : null,
         });
       }
@@ -617,22 +808,32 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
         (recipe.lines.reduce((a, l) => a + (l.qtyMilli / 1000) * l.ingredient.costPiastersPerUnit, 0)
           + recipe.labourPiasters + recipe.packagingPiasters + recipe.overheadPiasters)
         / (recipe.yieldQtyMilli / 1000)) : undefined;
-      const plan = (myBranch || !recipe || !f) ? null : suggestedBatches({
+      // مركز فعلي بالمعلّق: فرع ناقص اللي وعد بيه وزايد اللي جايله،
+      // والمصنع ناقص معلّقه الصادر — المعلّق بيتحسب مرة واحدة بس.
+      const plan = (myBranch || !recipe || !f || !p.active) ? null : suggestedBatches({
         forecastQtyMilli: f.qty,
-        stockQtyMilli: branchNeed.reduce((a, b) => a + Math.min(b.stockQtyMilli, b.forecastQtyMilli), 0)
+        stockQtyMilli: branchNeed.reduce((a, b) => a + Math.min(
+            Math.max(0, b.stockQtyMilli
+              - (outgoingPending.get(`${p.id}:${b.branchId}`) ?? 0)
+              + (incomingPlanned.get(`${p.id}:${b.branchId}`) ?? 0)),
+            Math.max(b.forecastQtyMilli, p.minStockQtyMilli)), 0)
           + branches.filter((b) => b.kind === "FACTORY")
-              .reduce((a, b) => a + (stockByProductBranch.get(`${p.id}:${b.id}`) ?? 0), 0),
-        inTransitQtyMilli: inTransit.get(p.id) ?? 0, yieldQtyMilli: recipe.yieldQtyMilli, wasteBps,
+              .reduce((a, b) => a + Math.max(0,
+                (stockByProductBranch.get(`${p.id}:${b.id}`) ?? 0)
+                - (outgoingPending.get(`${p.id}:${b.id}`) ?? 0)), 0),
+        inTransitQtyMilli: 0, yieldQtyMilli: recipe.yieldQtyMilli, wasteBps,
         sigmaQtyMilli: f.sigmaQty ?? undefined,
         pricePiasters: p.pricePiasters, unitCostPiasters: recipeUnitCost,
         shelfLifeDays: p.shelfLifeDays });
       const soRisk = f && f.qty > 0
-        ? stockoutRisk({ stockQtyMilli: stockTotal, forecastQtyMilli: f.qty, sigmaQtyMilli: f.sigmaQty ?? 0 }) : null;
+        ? stockoutRisk({ stockQtyMilli: stockTotal + (inTransit.get(p.id) ?? 0),
+            forecastQtyMilli: f.qty, sigmaQtyMilli: f.sigmaQty ?? 0 }) : null;
       forecast.push({
         productId: p.id, productName: p.name, sellBy: p.sellBy, shelfLifeDays: p.shelfLifeDays,
         forecastQtyMilli: f?.qty ?? 0, dailyAvgQtyMilli: f?.dailyAvg ?? 0,
         trendPct: f ? Math.round(f.trendPct * 10) / 10 : 0,
-        stockQtyMilli: stockTotal, coverDays: f ? coverDays(stockTotal, f.qty) : null,
+        stockQtyMilli: stockTotal,
+        coverDays: f ? coverDays(stockTotal, f.qty, p.shelfLifeDays) : null,
         recipeId: recipe?.id ?? null,
         suggestedBatches: plan ? plan.batches : null,
         learnedWasteBps: myBranch ? null : learned,
@@ -666,10 +867,13 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
     opsTruncated.forecast = forecast.length > 12;
 
     const totalRev14 = [...rev14.values()].reduce((a, v) => a + v.rev, 0);
+    // صنف اتوقف بعد ما باع آخر ١٤ يوم مش في قائمة الكاشير/المصنع —
+    // بيخرج من الترتيب بهدوء بدل ما يوقع الـsnapshot كله.
     const bestSellersAll = [...rev14.entries()]
-      .map(([pid, v]) => { const p = products.find((x) => x.id === pid)!;
-        return { productId: pid, productName: p.name, qtyMilli: v.qty, sellBy: p.sellBy,
-          revenuePiasters: v.rev, sharePct: totalRev14 ? Math.round((v.rev / totalRev14) * 1000) / 10 : 0 }; })
+      .flatMap(([pid, v]) => { const p = products.find((x) => x.id === pid);
+        if (!p || v.qty <= 0) return [];
+        return [{ productId: pid, productName: p.name, qtyMilli: v.qty, sellBy: p.sellBy,
+          revenuePiasters: v.rev, sharePct: totalRev14 ? Math.round((v.rev / totalRev14) * 1000) / 10 : 0 }]; })
       .sort((a, b) => b.revenuePiasters - a.revenuePiasters);
     const bestSellers = bestSellersAll.slice(0, 9);
     opsTruncated.bestSellers = bestSellersAll.length > 9;
@@ -733,9 +937,9 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
           branchId: b.branchId, forecastQtyMilli: Math.max(b.forecastQtyMilli,
             products.find((p) => p.id === f.productId)?.minStockQtyMilli ?? 0),
           sigmaQtyMilli: branchSigma.get(`${f.productId}:${b.branchId}`) ?? undefined,
-          stockQtyMilli: Math.max(0, b.stockQtyMilli
-            - (outgoingPending.get(`${f.productId}:${b.branchId}`) ?? 0)
-            + (incomingPlanned.get(`${f.productId}:${b.branchId}`) ?? 0)),
+          stockQtyMilli: b.stockQtyMilli,
+          pendingOutQtyMilli: outgoingPending.get(`${f.productId}:${b.branchId}`) ?? 0,
+          pendingInQtyMilli: incomingPlanned.get(`${f.productId}:${b.branchId}`) ?? 0,
           shelfLifeDays: f.shelfLifeDays, serviceLevel: 0.85 })),
         minTransferQtyMilli: Math.max(2000, f.forecastQtyMilli * 0.15) });
       transferTotal += tp.allocations.length;
@@ -754,7 +958,9 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
       .sort((a, b) => (b.expectedExpiredQtyMilli ?? 0) - (a.expectedExpiredQtyMilli ?? 0));
     opsTruncated.expiryRisk = expiryRisk.length > 5;
 
-    const supplierBalances = privileged ? suppliers.map((s) => {
+    // رصيد مورد عام من غير عمود فرع للمدفوعات: مدير مربوط ما يشوفش
+    // مستحق كل الفروع متسمي مستحقه (زي الصافي والتدقيق بالضبط)
+    const supplierBalances = privileged && !adminBranch ? suppliers.map((s) => {
       const agg = purchases.find((x) => x.supplierId === s.id)?._sum;
       const purchased = (agg?.totalPiasters ?? 0) - (agg?.returnedPiasters ?? 0);
       const paid = payments.find((x) => x.supplierId === s.id)?._sum.amountPiasters ?? 0;
@@ -798,7 +1004,7 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
   const returnedQtyOf = (purchaseId: string, ingredientId: string) =>
     Math.abs(purchaseReturns.find((x) => x.refId === purchaseId && x.ingredientId === ingredientId)?._sum.qtyMilli ?? 0);
   // تكاليف إنتاج مستحقة (حساب ٢٠٢٠) — للإدارة بس.
-  const conversionAccrualPiasters = privileged ? await (async () => {
+  const conversionAccrualPiasters = privileged && !adminBranch ? await (async () => {
     const agg = await db.journalLine.aggregate({ where: { account: "٢٠٢٠ تكاليف إنتاج مستحقة (عمالة وتغليف)" },
       _sum: { debitPiasters: true, creditPiasters: true } });
     return (agg._sum.creditPiasters ?? 0) - (agg._sum.debitPiasters ?? 0);
@@ -874,6 +1080,7 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
       totalPiasters: isFactory ? 0 : c.totalPiasters,
       depositPiasters: isFactory ? 0 : c.depositPiasters,
       collectedPiasters: isFactory ? 0 : c.collectedPiasters, status: c.status,
+      depositMethod: isFactory ? "CASH" : (c.depositMethod || "CASH"),
       refundPiasters: isFactory ? 0 : c.refundPiasters, cancelReason: c.cancelReason,
     })),
     shifts: shifts.map((s, i) => ({ s, i })).filter(({ s }) => !branchScope || s.branchId === branchScope).map(({ s, i }) => ({
@@ -895,11 +1102,15 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
       unitCostPiasters: privileged || isFactory ? inv.unitCostPiasters : 0,
       expiresAt: inv.expiresAt?.toISOString() ?? null, producedAt: inv.producedAt.toISOString(),
     })),
-    // أسماء الفريق للإسناد في المراسلات؛ حالة الرقم المؤقت للإدارة بس.
-    users: users.map((u) => ({
+    // أسماء الفريق للإسناد في المراسلات بنطاق آمن: فرعك + الإدارة
+    // العامة/المالك، مش قائمة كل مستخدمي كل الفروع لأي حد.
+    users: users.filter((u) => !branchScope || u.id === user.id
+      || u.branchId === branchScope || u.role === "OWNER"
+      || (u.role === "ADMIN" && !u.branchId)).map((u) => ({
       id: u.id, name: u.name, role: u.role, branchId: u.branchId,
       branchName: u.branch?.name ?? null, active: u.active,
-      mustChangePin: privileged ? u.mustChangePin : false,
+      mustChangePin: privileged && (!adminBranch || u.branchId === adminBranch)
+        ? u.mustChangePin : false,
     })),
     // مبيعات وفواتير وأدراج الفروع مش بيانات مصنع — هالك الفرع بس اللي يخصه.
     branchDay: (branchScope && (user.role === "CASHIER" || adminBranch) ? branchDay.filter((b) => b.branchId === branchScope) : branchDay)
@@ -913,7 +1124,11 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
       daily: privileged ? daily : daily.map(() => 0),
       wastePct: privileged || isFactory ? wastePctOf(wasteAgg) : 0,
       depositLiabilityPiasters: privileged ? depositLiability : 0, balanceDuePiasters: privileged ? balanceDue : 0,
-      drawerCashPiasters: privileged ? drawerCash : 0, rows: privileged && !adminBranch ? ownerRows : ownerRows.filter((r) => r.branchId === branchScope),
+      drawerCashPiasters: privileged ? drawerCash : 0,
+      branchCashPiasters: privileged ? branchCash : 0,
+      netProfitPiasters: netProfit?.netPiasters ?? null,
+      netBreakdown: netProfit?.breakdown ?? null,
+      rows: privileged && !adminBranch ? ownerRows : ownerRows.filter((r) => r.branchId === branchScope),
     },
     ops,
     growth,
@@ -922,14 +1137,14 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
       where: privileged ? {} : { active: true },
       select: { id: true, name: true, baseUnit: true, active: true, costPiastersPerUnit: true, minStockQtyMilli: true },
       orderBy: { createdAt: "asc" } })) : [],
-    messages: workMessages.filter((m) => privileged || m.channel === "ALL" || (!!m.branchId && m.branchId === user.branchId) || m.branchId === user.branchId || m.assigneeId === user.id || m.createdById === user.id).map((m) => ({
+    messages: workMessages.filter((m) => messageVisible(user, m)).map((m) => ({
       id: m.id, channel: m.channel, kind: m.kind, priority: m.priority, status: m.status,
       title: m.title, body: m.body, branchId: m.branchId, branchName: m.branch?.name ?? null,
       createdById: m.createdById, createdByName: users.find((u) => u.id === m.createdById)?.name ?? "—",
       assigneeId: m.assigneeId, assigneeName: users.find((u) => u.id === m.assigneeId)?.name ?? null,
       ackedByName: users.find((u) => u.id === m.ackedById)?.name ?? null, createdAt: m.createdAt.toISOString(),
     })),
-    audit: privileged ? audit.map((a) => ({
+    audit: privileged && !adminBranch ? audit.map((a) => ({
       seq: a.seq, action: a.action, summary: a.summary,
       createdAt: a.createdAt.toISOString(), hash: a.hash.slice(0, 10),
     })) : [],
@@ -938,10 +1153,11 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
     settings: settings
       .filter((s) => privileged
         ? ["wasteLimitBps", "demoData", "eta.taxId", "eta.branchCode", "eta.activityCode", "eta.cert", "eta.itemCodes",
+          "eta.governate", "eta.regionCity",
           "ops.leadDays", "ops.leadSigmaDays", "ops.serviceLevel", "ops.orderCostPiasters",
           "ops.holdingRateBpsPerYear", "ops.ingredientShelfLifeDays", "ops.packQtyMilli"].includes(s.key)
-          || (s.key.startsWith("eta.branchCode.")
-            && (!adminBranch || s.key === `eta.branchCode.${adminBranch}`))
+          || (/^eta\.(branchCode|governate|regionCity)\./.test(s.key)
+            && (!adminBranch || s.key.endsWith(`.${adminBranch}`)))
         : s.key === "wasteLimitBps")
       .map((s) => ({ key: s.key, value: s.value })),
     // المصنع بيشتري الخامات فلازم الموردين يبانوا له (الاسم بس).
@@ -956,7 +1172,7 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
         qtyMilli: l.qtyMilli, returnedQtyMilli: returnedQtyOf(x.id, l.ingredientId),
         unitCostPiasters: l.unitCostPiasters })) })),
     conversionAccrualPiasters,
-    accounting: privileged ? {
+    accounting: privileged && !adminBranch ? {
       // ميزان مراجعة بأرصدة صافية، مش إجمالي حركات مدين/دائن طول التاريخ.
       trial: trialRows.map((r) => { const net = (r._sum.debitPiasters ?? 0) - (r._sum.creditPiasters ?? 0);
         return { account: r.account, debitPiasters: Math.max(net, 0), creditPiasters: Math.max(-net, 0) }; })
@@ -1013,22 +1229,23 @@ export async function loadSnapshotSection(user: SessionUser, section: SnapshotSe
       return { ...p, items: p.items.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })) };
     }
     case "messages": {
-      const rows = await db.workMessage.findMany({ where: privileged ? {} : { OR: [{ channel: "ALL" },
-        ...(user.branchId ? [{ branchId: user.branchId }] : []), { assigneeId: user.id }, { createdById: user.id }] },
+      const rows = await db.workMessage.findMany({ where: messageWhere(user),
         orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
         select: { id: true, channel: true, kind: true, priority: true, status: true, title: true, branchId: true, createdAt: true } });
       const p = page(rows);
       return { ...p, items: p.items.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })) };
     }
     case "audit": {
-      if (!privileged) throw new Error("التدقيق للإدارة بس");
+      if (!privileged || (user.role === "ADMIN" && user.branchId))
+        throw new Error("التدقيق العام للمالك/المدير العام بس");
       const rows = await db.auditEvent.findMany({ orderBy: [{ seq: "desc" }, { id: "desc" }], take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
         select: { id: true, seq: true, action: true, summary: true, createdAt: true } });
       const p = page(rows);
       return { ...p, items: p.items.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })) };
     }
     case "journals": {
-      if (!privileged) throw new Error("المحاسبة للإدارة بس");
+      if (!privileged || (user.role === "ADMIN" && user.branchId))
+        throw new Error("المحاسبة العامة للمالك/المدير العام بس");
       const rows = await db.journalEntry.findMany({ orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
         include: { lines: { select: { debitPiasters: true } } } });
       const p = page(rows);

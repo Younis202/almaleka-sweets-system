@@ -324,3 +324,44 @@ describe("إصلاحات مثبتة: تمن/مركّب/نفي/كمية كبير�
     if (waste.kind === "waste-record") expect(waste.branchQuery).toContain("المطافي");
   });
 });
+
+describe("إصلاحات أرقام الصوت: hundred/thousand وتكرار رقم+كلمة وفعلي بالكلمات", () => {
+  it("one hundred/thousand مش 101/1001", () => {
+    expect(parseMasriNumber("one hundred")).toBe(100);
+    expect(parseMasriNumber("one thousand")).toBe(1000);
+    expect(parseMasriNumber("one thousand five hundred")).toBe(1500);
+    expect(parseMasriNumber("five hundred thousand")).toBe(500000);
+    expect(parseMasriNumber("two hundred fifty")).toBe(250);
+    expect(parseMasriNumber("مية ألف")).toBe(100000);
+    expect(parseMasriNumber("خمس مية ألف")).toBe(500000);
+  });
+  it("رقم وكلمة نفس القيمة جنب بعض بيتحسبوا مرة", () => {
+    expect(parseMasriNumber("5 خمسة")).toBe(5);
+    expect(parseMasriNumber("خمسة 5")).toBe(5);
+    expect(parseMasriNumber("100 مية")).toBe(100);
+    expect(parseMasriNumber("مية 100")).toBe(100);
+    expect(parseMasriNumber("5 خمس مية")).toBe(500);
+  });
+  it("فعلي الإنتاج بالكلمات ما يزوّدش التشغيلات ولا يلوث اسم الصنف", () => {
+    const ar = parseVoice("انتج تشغيلتين بسبوسة فعلي تمانية وأربعين");
+    expect(ar.kind).toBe("production");
+    if (ar.kind === "production") {
+      expect(ar.batches).toBe(2);
+      expect(ar.actualQtyMilli).toBe(48000);
+      expect(ar.productQuery).toContain("بسبوس");
+      expect(ar.productQuery).not.toContain("تمانية");
+    }
+    const en = parseVoice("produce two batches of basbousa actual forty eight");
+    expect(en.kind).toBe("production");
+    if (en.kind === "production") {
+      expect(en.batches).toBe(2);
+      expect(en.actualQtyMilli).toBe(48000);
+    }
+    const hundred = parseVoice("انتج تشغيلة كنافة فعلي مية");
+    expect(hundred.kind).toBe("production");
+    if (hundred.kind === "production") {
+      expect(hundred.batches).toBe(1);
+      expect(hundred.actualQtyMilli).toBe(100000);
+    }
+  });
+});

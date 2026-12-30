@@ -48,7 +48,7 @@ describe("ETA: payload وحالة صادقة", () => {
     lines: [{ description: "بسبوسة", itemCode: "basbousa", unitType: "KGM",
       qtyMilli: 1500, unitPricePiasters: 22000, lineTotalPiasters: 33000 }] };
   const noCfg = { taxId: null, branchCode: null, activityCode: null, certificateReady: false };
-  const fullCfg = { taxId: "123456789", branchCode: "0", activityCode: "1071", certificateReady: true, itemCodesRegistered: true };
+  const fullCfg = { taxId: "123456789", branchCode: "0", activityCode: "1071", certificateReady: true, itemCodesRegistered: true, governate: "Fayoum", regionCity: "Ibsheway" };
 
   it("من غير بيانات تسجيل: QUEUED والسبب مكتوب، مش مبعوت", () => {
     const v = validateEtaDocument(noCfg, doc);

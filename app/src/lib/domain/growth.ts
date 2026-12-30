@@ -35,6 +35,10 @@ export interface PayrollResult {
   earnedPiasters: number;
   lateDeductionPiasters: number;
   overtimePiasters: number;
+  /** المستحق قبل السلف — أساس تسوية السلفة حتى لو الصافي صفر */
+  grossPiasters: number;
+  /** جزء السلفة اللي عدّى المستحق وبيترحل للفترة الجاية، مش بيتمسح */
+  advanceExcessPiasters: number;
   netPiasters: number;
 }
 /** الصافي المستحق لحد دلوقتي في الفترة:
@@ -54,9 +58,11 @@ export function payrollNet(i: PayrollInput): PayrollResult {
   const minuteRate = i.monthlyPiasters / (30 * 8 * 60);
   const lateDeductionPiasters = Math.round(Math.max(0, i.lateMinutes) * minuteRate);
   const overtimePiasters = Math.round(Math.max(0, i.overtimeMinutes) * minuteRate * 1.5);
-  const netPiasters = Math.max(
-    0, earnedPiasters - lateDeductionPiasters + overtimePiasters - Math.max(0, i.advancesPiasters));
-  return { earnedPiasters, lateDeductionPiasters, overtimePiasters, netPiasters };
+  const grossPiasters = Math.max(0, earnedPiasters - lateDeductionPiasters + overtimePiasters);
+  const advances = Math.max(0, i.advancesPiasters);
+  return { earnedPiasters, lateDeductionPiasters, overtimePiasters, grossPiasters,
+    advanceExcessPiasters: Math.max(0, advances - grossPiasters),
+    netPiasters: Math.max(0, grossPiasters - advances) };
 }
 
 export interface AttendanceDay {
@@ -94,8 +100,27 @@ export function payrollFromRecords(input: {
 
 /** جزء السلفة اللي بيتقفل مع دفعة مرتب: كله لو الدفعة بتكمل الصافي،
  *  ونسبة منها لو جزئية — عشان مصروف المرتبات يطابق الكاش الخارج كله. */
+/** ترحيل السلف: فائض كل فترة سابقة فوق مستحقها الإجمالي بيخصم من
+ *  الفترة الحالية — الغياب/التأخير اللي قلّل المستحق تحت السلفة ما
+ *  بيحوّلش الفرق لمنحة صامتة. الفترة اللي مستحقها غطى سلفتها ولسه
+ *  ما اتسوّتش بتتقال لوحدها (unsettled) مش بتتخصم مرتين. */
+export function advanceCarry(periods: { periodKey: string; advancesPiasters: number;
+  clearedPiasters: number; grossPiasters: number }[], currentPeriodKey: string) {
+  let carriedPiasters = 0, unsettledPiasters = 0;
+  for (const p of periods) {
+    if (p.periodKey >= currentPeriodKey || p.advancesPiasters <= 0) continue;
+    carriedPiasters += Math.max(0, p.advancesPiasters - p.grossPiasters);
+    unsettledPiasters += Math.max(0,
+      Math.min(p.advancesPiasters, p.grossPiasters) - p.clearedPiasters);
+  }
+  return { carriedPiasters, unsettledPiasters };
+}
+
 export function advanceClearFor(amountPiasters: number, remainingPiasters: number, advancesPiasters: number): number {
-  if (amountPiasters <= 0 || advancesPiasters <= 0) return 0;
+  if (advancesPiasters <= 0) return 0;
+  // تسوية صفر كاش: السلفة غطت المستحق كله، فالقفل بيحصل من غير دفع —
+  // قبل كده الصافي صفر كان بيقفل باب الدفع والسلفة تفضل معلقة للأبد.
+  if (amountPiasters <= 0) return remainingPiasters <= 0 ? advancesPiasters : 0;
   if (remainingPiasters <= 0 || amountPiasters >= remainingPiasters) return advancesPiasters;
   return Math.round((advancesPiasters * amountPiasters) / remainingPiasters);
 }
@@ -126,6 +151,9 @@ export interface EtaConfig {
   /** أكواد الأصناف معتمدة فعلًا على بوابة المصلحة (EGS مسجلة/GS1 حقيقية) —
    *  تركيب صيغة الكود هنا ما بيخليهوش معتمد. */
   itemCodesRegistered?: boolean;
+  /** عنوان المُصدر من إعدادات المحل/الفرع — عمره ما يبقى ثابت في الكود */
+  governate?: string | null;
+  regionCity?: string | null;
 }
 export interface EtaLineInput {
   description: string;
@@ -203,7 +231,8 @@ export function buildEtaPayload(cfg: EtaConfig, doc: EtaDocumentInput) {
       type: "B",
       id: cfg.taxId ?? "",
       name: "حلواني الملكة",
-      address: { branchID: cfg.branchCode ?? "", country: "EG", governate: "Fayoum", regionCity: "Ibsheway" },
+      address: { branchID: cfg.branchCode ?? "", country: "EG",
+        governate: cfg.governate ?? "", regionCity: cfg.regionCity ?? "" },
     },
     receiver: {
       type: doc.receiverTaxId ? "B" : "P",
@@ -272,6 +301,8 @@ export function validateEtaDocument(cfg: EtaConfig, doc: EtaDocumentInput): EtaV
   if (!cfg.activityCode) missing.push("كود النشاط");
   if (!cfg.certificateReady) missing.push("شهادة التوقيع");
   if (!cfg.itemCodesRegistered) missing.push("اعتماد أكواد الأصناف EGS/GS1 على بوابة المصلحة");
+  if (!cfg.governate) missing.push("محافظة المُصدر (إعداد ETA)");
+  if (!cfg.regionCity) missing.push("مدينة/منطقة المُصدر (إعداد ETA)");
   if (missing.length)
     return { status: "QUEUED", error: `مستني بيانات ETA: ${missing.join("، ")}` };
   return { status: "READY", error: null };

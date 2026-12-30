@@ -24,7 +24,13 @@ try { pass = requirePassphrase(); }
 catch (e) { console.error("restore FAILED:", e instanceof Error ? e.message : e); process.exit(1); }
 const work = mkdtempSync(path.join(tmpdir(), "almaleka-restore-"));
 const gz = path.join(work, "backup.gz"), plain = path.join(work, "backup.plain");
-const cleanup = () => rmSync(work, { recursive: true, force: true });
+let staged = null;
+const cleanup = () => {
+  rmSync(work, { recursive: true, force: true });
+  // ملف الـstaging ما يفضلش جنب الهدف لو الاسترجاع وقع في النص
+  if (staged) for (const suffix of ["", "-wal", "-shm", "-journal"])
+    rmSync(`${staged}${suffix}`, { force: true });
+};
 process.on("SIGINT", () => { cleanup(); process.exit(130); });
 process.on("SIGTERM", () => { cleanup(); process.exit(143); });
 
@@ -51,6 +57,31 @@ async function verifySqlite(p) {
   } finally { db.close(); }
 }
 
+/** الهدف مقفول/شغال؟ WAL/SHM موجودين = اتصال مفتوح، وBEGIN EXCLUSIVE
+ *  بيقع لو في كتابة شغالة. الاسترجاع فوق تطبيق شغال بيبدّل ملف من تحت
+ *  اتصاله — مرفوض حتى مع --force، وقّف التطبيق الأول. */
+async function assertSqliteTargetUnlocked(to) {
+  if (!existsSync(to)) return;
+  for (const suffix of ["-wal", "-shm"]) {
+    if (existsSync(`${to}${suffix}`))
+      throw new Error(`${to} شغالة دلوقتي (${suffix} موجود) — وقّف التطبيق الأول وبعدين استرجع`);
+  }
+  const Database = (await import("better-sqlite3")).default;
+  let db;
+  try {
+    db = new Database(to, { timeout: 0 });
+    db.exec("BEGIN EXCLUSIVE");
+    db.exec("ROLLBACK");
+  } catch (e) {
+    if (/busy|locked/i.test(String(e?.message ?? e)))
+      throw new Error(`${to} مقفولة بكتابة شغالة — وقّف التطبيق الأول وبعدين استرجع`);
+    throw e;
+  } finally { try { db?.close(); } catch {} }
+  // الفحص نفسه ممكن يسيب wal/shm لو القاعدة WAL — دول بتوعنا، نمسحهم
+  // بس لو فاضيين/صغيرين؟ لا: وجودهم بعد قفل نضيف معناه checkpoint خلص،
+  // فبنعيد الفحص: لو ظهروا من فحصنا بس ما نرفضش الاسترجاع بسببه.
+}
+
 try {
   await decryptFile(path.resolve(file), gz, pass); // GCM tag verified here
   await pipeline(createReadStream(gz), createGunzip(),
@@ -75,12 +106,16 @@ try {
     if (!existsSync(parent)) throw new Error(`مجلد الهدف مش موجود: ${parent}`);
     if (existsSync(to) && !force)
       throw new Error(`${to} موجود أصلًا — وقّف التطبيق وخد نسخة منه، وبعدين --force لو متأكد`);
+    await assertSqliteTargetUnlocked(to);
     console.log(`sqlite ok: ${await verifySqlite(plain)} tables`);
-    const staged = `${to}.restore-${process.pid}`;
+    staged = `${to}.restore-${process.pid}-${Date.now()}`;
     await pipeline(createReadStream(plain), createWriteStream(staged, { mode: 0o600, flags: "wx" }));
     await verifySqlite(staged);
+    // إعادة فحص القفل قبل التبديل بلحظة: تطبيق اشتغل أثناء التجهيز يوقفنا
+    await assertSqliteTargetUnlocked(to);
     renameSync(staged, to);
-    for (const suffix of ["-wal", "-shm", "-journal"]) rmSync(`${staged}${suffix}`, { force: true });
+    const doneStaged = staged; staged = null;
+    for (const suffix of ["-wal", "-shm", "-journal"]) rmSync(`${doneStaged}${suffix}`, { force: true });
     for (const suffix of ["-wal", "-shm", "-journal"]) rmSync(`${to}${suffix}`, { force: true });
     console.log(`sqlite restore ok -> ${to} (شغّل التطبيق واتأكد من الدخول قبل ما تعتمدها)`);
   }

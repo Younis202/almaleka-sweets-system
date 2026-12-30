@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { redirect } from "next/navigation";
 import { db, dbReady } from "./db";
 import { pinGateRequired, ROLES, type Role } from "@/lib/domain/core";
@@ -162,15 +163,64 @@ export async function peekStepUpGrant(userId: string, action: string,
   }
   return { grantId: g.id, approverId: g.approvedById };
 }
+/* نطاق تصاريح العملية الحالية: التوكن بيتصرف قبل الخدمة، فلو الخدمة
+ * رفضت لسبب عمل (مخزون/حد/حالة) التصريح بيرجع حي بدل ما يتحرق
+ * والمستخدم يعيد الرقم. وإعادة نفس العملية بنفس مفتاح عدم التكرار
+ * ونفس التوكن بعد نجاحها مكررة آمنة بترجع نتيجة الخدمة المكررة،
+ * مش خطأ توكن — التوكن مربوط بمفتاح العملية اللي صرفته. */
+interface GrantScope { grants: Set<string>; operationKey?: string }
+const grantScope = new AsyncLocalStorage<GrantScope>();
+export function withGrantScope<T>(fn: () => Promise<T>): Promise<T> {
+  return grantScope.run({ grants: new Set() }, fn);
+}
+export function setGrantOperationKey(key: string) {
+  const scope = grantScope.getStore();
+  if (scope) scope.operationKey = key;
+}
+/** إرجاع تصاريح العملية الحالية بعد فشلها — اللي لسه ما انتهاش بس. */
+export async function restoreTrackedGrants() {
+  const scope = grantScope.getStore();
+  if (!scope?.grants.size) return;
+  await db.stepUpGrant.updateMany({
+    where: { id: { in: [...scope.grants] }, expiresAt: { gt: new Date() } },
+    data: { usedAt: null, operationKey: null } }).catch(() => undefined);
+  scope.grants.clear();
+}
+
 /** استهلاك تصريح مع معرفة مين وافق: undefined = تصريح بايظ/منتهي/مش مربوط،
  *  null = تصريح سليم من غير موافق (رقم الشخص نفسه)، string = id المدير الموافق.
  *  الموافق بيتعاد فحصه وقت الصرف: نشط، مدير/مالك، مش هو الفاعل، رقمه مبدّل. */
 export async function consumeStepUpGrantApprover(userId: string, action: string,
   token?: string, binding?: StepUpBinding): Promise<string | null | undefined> {
   const peek = await peekStepUpGrant(userId, action, token, binding);
-  if (!peek) return undefined;
+  if (!peek) {
+    // إعادة نفس العملية (نفس مفتاح عدم التكرار) بنفس التوكن بعد ما
+    // نجحت: التصريح مستخدم بس مربوط بنفس العملية — بنعدي للخدمة
+    // وهي بترجع المكررة. توكن لعملية تانية أو من غير مفتاح: مرفوض.
+    const opKey = grantScope.getStore()?.operationKey;
+    if (!opKey || !token || typeof token !== "string" || token.length > 128)
+      return undefined;
+    const g = await db.stepUpGrant.findUnique({ where: { tokenHash: tokenHash(token) } });
+    if (!g || g.userId !== userId || g.action !== action || !g.usedAt
+        || g.operationKey !== opKey || g.expiresAt.getTime() < Date.now())
+      return undefined;
+    if (g.payloadHash && binding?.payloadHash !== g.payloadHash) return undefined;
+    if (g.amountPiasters !== null && binding?.amountPiasters !== g.amountPiasters) return undefined;
+    if (g.entityId && binding?.entityId !== g.entityId) return undefined;
+    if (g.sessionId && binding?.sessionId !== g.sessionId) return undefined;
+    if (g.approvedById) {
+      if (g.approvedById === userId) return undefined;
+      const approver = await db.user.findUnique({ where: { id: g.approvedById } });
+      if (!approver || !approver.active || approver.mustChangePin
+          || (approver.role !== "OWNER" && approver.role !== "ADMIN")) return undefined;
+    }
+    return g.approvedById;
+  }
   const r = await db.stepUpGrant.updateMany({
-    where: { id: peek.grantId, usedAt: null }, data: { usedAt: new Date() } });
+    where: { id: peek.grantId, usedAt: null },
+    data: { usedAt: new Date(),
+      operationKey: grantScope.getStore()?.operationKey ?? null } });
+  if (r.count === 1) grantScope.getStore()?.grants.add(peek.grantId);
   return r.count === 1 ? peek.approverId : undefined;
 }
 export async function consumeStepUpGrant(userId: string, action: string,

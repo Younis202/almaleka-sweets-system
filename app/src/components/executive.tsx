@@ -9,6 +9,8 @@ import { pinDigits } from "./money-input";
 import { parseVoice } from "@/lib/domain/voice";
 import { messageCreateAction, messageAckAction, messageDoneAction, verifyPinAction, transferApproveAction } from "@/app/actions";
 import { useAction } from "./use-action";
+import { askRag, looksLikeRagQuestion, RagCitations } from "./rag-client";
+import type { RagCitation } from "@/lib/domain/rag";
 
 const KIND: Record<string,string> = { ANNOUNCE:"إعلان", TASK:"مهمة", REQUEST:"طلب", ALERT:"تنبيه", NOTE:"ملحوظة" };
 const CH: Record<string,string> = { ALL:"الكل", BRANCH:"فرع", FACTORY:"المصنع", MANAGEMENT:"الإدارة" };
@@ -119,8 +121,11 @@ function answerOne(data: Snapshot, q: string): string {
       const r = rows.find(x=>x.branchId===branchHits[0].id);
       return r ? `صافي ${r.branchName} لوحده مش محسوب (المصروفات مش متقسمة فرع هنا) — هامشه الإجمالي ${pct(r.marginPct)} على مبيعات ${egp(r.salesPiasters)} ج آخر ٢٥ يوم.` : "لسه مفيش بيانات للفرع ده.";
     }
-    const net = data.owner.monthSalesPiasters - data.owner.monthCostPiasters - data.owner.monthExpensesPiasters;
-    return `صافي آخر ٢٥ يوم ${egp(net)} ج — مبيعات ${egp(data.owner.monthSalesPiasters)} ج ناقص تكلفة بضاعة ${egp(data.owner.monthCostPiasters)} ج ومصروفات ${egp(data.owner.monthExpensesPiasters)} ج.`;
+    const net = data.owner.netProfitPiasters;
+    if (net === null || net === undefined)
+      return "الصافي العام مش محسوب لحساب مربوط بفرع — المحاسبة العامة للمالك، وهامش فرعك باين في بطاقته.";
+    const b = data.owner.netBreakdown;
+    return `صافي حقيقي آخر ٢٥ يوم ${egp(net)} ج من القيود — إيراد ${egp(b?.revenuePiasters ?? 0)} ج ناقص تكلفة بضاعة ${egp(b?.cogsPiasters ?? 0)} ومرتبات ${egp(b?.payrollPiasters ?? 0)} وهالك ${egp(b?.wastePiasters ?? 0)} ومصروفات ${egp(b?.expensesPiasters ?? 0)} وولاء ${egp(b?.loyaltyPiasters ?? 0)} وفرق درج ${egp(b?.variancePiasters ?? 0)} ج. عربون التورت التزام مش إيراد لحد التسليم.`;
   }
   /* مورد بعينه / رصيد دائن / إجمالي المستحق */
   if (supplierHits.length && has(/مورد|علينا|رصيد|دائن|حساب|supplier|owe|credit|balance/)) {
@@ -231,6 +236,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
   const privileged = data.user.role==="OWNER" || data.user.role==="ADMIN";
   const canDone = (m:WorkMessageDTO)=> privileged || m.assigneeId===data.user.id || m.createdById===data.user.id;
   const [q,setQ]=useState(""); const [ans,setAns]=useState(""); const [listening,setListening]=useState(false);
+  const [citations,setCitations]=useState<RagCitation[]>([]);
   const [kind,setKind]=useState("TASK"); const [priority,setPriority]=useState("NORMAL");
   const [title,setTitle]=useState(""); const [body,setBody]=useState("");
   const [branchId,setBranchId]=useState(privileged ? "" : (data.user.branchId ?? "")); const [assigneeId,setAssigneeId]=useState("");
@@ -246,7 +252,25 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
   const shown = channel==="ALL" ? data.messages : data.messages.filter(m=>m.channel===channel);
   const decisions = useMemo(()=>decisionLines(data),[data]);
   const best = [...data.owner.rows].sort((a,b)=>b.salesPiasters-a.salesPiasters)[0];
-  const ask=(text=q)=>{ const a=answerQuestion(data,text); setAns(a); return a; };
+  /* المواضيع المعروفة بتتجاوب محليًا من الـsnapshot زي ما هي؛ سؤال
+     وصفة/خامة/عميل/مساعدة أو سؤال المحلي ما عرفوش بيروح للـRAG على
+     الخادم ويرجع بمصادره. الشكل المعتمد ما اتلمسش — مصادر تحت الإجابة بس. */
+  const ask=async(text=q):Promise<string>=>{
+    const local=answerQuestion(data,text);
+    const localMiss=local.startsWith("اسألني عن:");
+    // عميل/طلب توصيل شغل RAG (بيانات كيان بعينه) — المحلي ما بيجاوبهمش،
+    // فما يقعش في «اسألني عن» ولا يخترع. طلبات التورت محلية زي ما هي.
+    const ragQ=looksLikeRagQuestion(text)
+      || (/عميل|زبون|اوردر|أوردر|طلب توصيل|customer|delivery order/i.test(text)
+        && !/تورت|cake/i.test(text));
+    const shown=(a:string)=>en?translateText(a):a;
+    if(!ragQ && !localMiss){ const a=shown(local); setAns(a); setCitations([]); return a; }
+    const rag=await askRag(text,en?"en":"ar");
+    if(rag && rag.status!=="unknown"){ const a=shown(rag.answer);
+      setAns(a); setCitations(rag.citations); return a; }
+    if(rag && localMiss){ const a=shown(rag.answer); setAns(a); setCitations([]); return a; }
+    const a=shown(local); setAns(a); setCitations([]); return a;
+  };
   const speakAnswer=(text:string,again:()=>void)=>{ try{
       const u=new SpeechSynthesisUtterance(text); u.lang=en?"en-US":"ar-EG"; u.rate=1.02;
       const v=speechSynthesis.getVoices().find(x=>x.lang.toLowerCase().startsWith(en?"en":"ar"));
@@ -263,9 +287,8 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
     r.onresult=(e)=>{ const res=e.results[e.results.length-1]; const text=res[0].transcript; setQ(text);
       if(!res.isFinal) return;
       setListening(false);
-      const a=ask(text);
       // الإجابة تتقال بصوت، وبعدها يسمع سؤال متابعة واحد («والهالك؟») من غير لمس
-      if(a) speakAnswer(a,()=>{ if(!followUp) setTimeout(()=>speak(true),350); }); };
+      void ask(text).then(a=>{ if(a) speakAnswer(a,()=>{ if(!followUp) setTimeout(()=>speak(true),350); }); }); };
     r.onerror=()=>{setListening(false); if(!followUp) notify("ما سمعتكش كويس — جرّب تاني أو اكتب سؤالك",true);};
     r.onend=()=>setListening(false); setListening(true);
     try{ r.start(); }catch{ setListening(false); } };
@@ -292,7 +315,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
     </article>);
 
   if (mode==="simple") return (
-    <div className="min-h-screen xl:h-screen overflow-y-auto xl:overflow-hidden flex flex-col bg-porcelain text-ink px-4 sm:px-6 xl:px-10 pt-6 xl:pt-8 pb-6 xl:pb-8">
+    <div className="min-h-[100dvh] xl:h-[100dvh] overflow-y-auto xl:overflow-hidden flex flex-col bg-porcelain text-ink px-4 sm:px-6 xl:px-10 pt-6 xl:pt-8 pb-6 xl:pb-8">
       <header className="shrink-0 flex flex-wrap items-center gap-x-4 gap-y-3 xl:gap-8 relative pb-5 xl:pb-7">
         <div>
           <h1 className="text-[clamp(28px,2.6vw,44px)] font-bold leading-tight">{new Date().getHours()<12?"صباح الخير":"مساء الخير"}</h1>
@@ -317,9 +340,9 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
               {[[ "قرارات مستنية", ar(decisions.length) ],[ "رسايل مفتوحة", ar(open.length) ],
                 [ "الأدراج", `${egp(data.owner.drawerCashPiasters)} ج` ],
                 [ "ورديات مفتوحة", ar(data.shifts.filter(s=>s.status==="OPEN").length) ]].map(([l,v])=>(
-                <span key={l} className="block rounded-[20px] bg-white/13 px-6 py-5">
+                <span key={l} className="block min-w-0 rounded-[20px] bg-white/13 px-4 sm:px-6 py-5">
                   <span className="block text-[18px] text-white/80">{l}</span>
-                  <span className="block text-[clamp(22px,2vw,36px)] font-bold mt-4 leading-none whitespace-nowrap">{v}</span>
+                  <span className="block text-[clamp(22px,2vw,36px)] font-bold mt-4 leading-none break-words">{v}</span>
                 </span>))}
             </div>
           </div>
@@ -327,9 +350,9 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
             {[[ "مبيعات اليوم", `${egp(data.branchDay.reduce((a,b)=>a+b.salesPiasters,0))} ج` ],
               [ "فواتير اليوم", ar(data.branchDay.reduce((a,b)=>a+b.invoices,0)) ],
               [ "هامش الفترة", pct(data.owner.monthSalesPiasters?((data.owner.monthSalesPiasters-data.owner.monthCostPiasters)/data.owner.monthSalesPiasters)*100:0) ]].map(([l,v])=>(
-              <span key={l} className="block rounded-[20px] bg-black/20 px-6 py-5">
+              <span key={l} className="block min-w-0 rounded-[20px] bg-black/20 px-4 sm:px-6 py-5">
                 <span className="block text-[18px] text-white/80">{l}</span>
-                <span className="block text-[clamp(21px,1.8vw,32px)] font-bold mt-3 leading-none whitespace-nowrap">{v}</span>
+                <span className="block text-[clamp(21px,1.8vw,32px)] font-bold mt-3 leading-none break-words">{v}</span>
               </span>))}
           </div>
           {/* السؤال هو شغلانة البسيط — على الموبايل يفضل لازق تحت عينه مش تحت أرقام */}
@@ -339,9 +362,10 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
                 ? `${best.branchName} الأول: ${egp(best.salesPiasters)} ج، ${pct(best.targetPct)} من الهدف.`
                 : "")}
             </p>
+            <RagCitations citations={citations} dark locale={en?"en":"ar"}/>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-0 mt-4 text-[18px] text-white/80">
               <span>اسأل عن:</span>
-              {["كلمني عن النهاردة","إيه اللي مستني قراري؟","مين ما قفلش ورديته؟","التحويلات المستنية إيه؟","خطة بكرة؟","الهالك كام في كل فرع؟"].map((s,i)=>(
+              {["كلمني عن النهاردة","إيه اللي مستني قراري؟","مين ما قفلش ورديته؟","التحويلات المستنية إيه؟","خطة بكرة؟","الهالك كام في كل فرع؟","وصفة البسبوسة فيها إيه؟"].map((s,i)=>(
                 <span key={s} className="inline-flex items-center gap-3">
                   {i>0 && <span aria-hidden>·</span>}
                   <button onClick={()=>{setQ(s);ask(s);}} className="min-h-[48px] px-5 rounded-full bg-white/12 font-bold text-white hover:bg-white/22">{s}</button>
@@ -350,9 +374,9 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
             <div className="flex flex-wrap gap-3 mt-4">
               <input value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>e.key==="Enter"&&ask()}
                 placeholder="اسأل عن أي حاجة…" aria-label="سؤالك للسيستم"
-                className="flex-1 min-w-[200px] h-[68px] rounded-[20px] bg-white text-ink px-7 text-[20px] outline-none placeholder:text-faint"/>
+                className="flex-1 min-w-[min(200px,100%)] h-[68px] rounded-[20px] bg-white text-ink px-5 sm:px-7 text-[20px] outline-none placeholder:text-faint"/>
               <button onClick={()=>speak()} aria-label="اسأل بصوتك" aria-pressed={listening} className={`w-[68px] h-[68px] rounded-[20px] grid place-items-center shrink-0 ${listening?"bg-brand text-white animate-pulse":"bg-white text-brand"}`}><Mic size={33}/></button>
-              <button onClick={()=>ask()} className="min-h-[68px] px-8 rounded-[20px] bg-white text-brand font-bold text-[20px] shrink-0">جاوبني</button>
+              <button onClick={()=>ask()} className="min-h-[68px] px-6 sm:px-8 rounded-[20px] bg-white text-brand font-bold text-[20px] shrink-0">جاوبني</button>
             </div>
           </div>
         </section>
@@ -369,17 +393,18 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
                   <button onClick={()=>{ if(d.transferId){ setApproveId(approveId===d.transferId?null:d.transferId); setApprovePin(""); }
                       else { onSwitch("full"); go(d.screen); } }}
                     aria-expanded={d.transferId ? approveId===d.transferId : undefined}
+                    aria-controls={d.transferId ? `exec-approve-${d.transferId}` : undefined}
                     className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[18px] shrink-0 ${i===0
                       ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
                       : "bg-panel hover:text-accent"}`}>{d.action}</button>
                 </div>
                 {d.transferId && approveId===d.transferId && (
-                  <div className="flex flex-wrap items-center gap-3 mt-5">
+                  <div id={`exec-approve-${d.transferId}`} className="flex flex-wrap items-center gap-3 mt-5">
                     <input value={approvePin} autoFocus inputMode="numeric" type="password" maxLength={8}
                       onChange={e=>setApprovePin(pinDigits(e.target.value))}
                       onKeyDown={e=>e.key==="Enter"&&approvePin.length>=4&&approveTransfer(d.transferId!)}
                       placeholder="الرقم السري" aria-label="الرقم السري لاعتماد التحويل"
-                      className="h-[58px] w-[220px] rounded-[16px] bg-panel px-5 text-[20px] font-bold text-center tracking-[.3em] outline-none focus:ring-[3px] focus:ring-accentlight/50 placeholder:tracking-normal placeholder:text-faint"/>
+                      className="h-[58px] w-full max-w-[220px] rounded-[16px] bg-panel px-5 text-[20px] font-bold text-center tracking-[.3em] outline-none focus:ring-[3px] focus:ring-accentlight/50 placeholder:tracking-normal placeholder:text-faint"/>
                     <button disabled={busy||approvePin.length<4} onClick={()=>approveTransfer(d.transferId!)}
                       className="min-h-[58px] px-7 rounded-[16px] bg-accent text-onaccent font-bold text-[18px] ds-press disabled:opacity-40">أكّد الاعتماد</button>
                   </div>)}
@@ -426,7 +451,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
     const acked = m.status==="ACKED";
     const done = m.status==="DONE";
     return (
-    <article key={m.id}
+    <article key={m.id} id={`exec-msg-${m.id}`}
       className={`max-w-full sm:max-w-[86%] rounded-[26px] px-6 sm:px-8 py-6 sm:py-7 shrink-0 ${acked
         ? "bg-pinksoft self-end"
         : done ? "bg-panel2 self-start opacity-80"
@@ -464,7 +489,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
           {channels.map(([c,label,sub])=>{
             const active = channel===c; const n = openIn(c);
             return (
-            <button key={c} onClick={()=>setChannel(c)} aria-pressed={active}
+            <button key={c} onClick={()=>setChannel(c)} aria-pressed={active} aria-controls="exec-messages"
               className={`text-start px-5 lg:px-7 py-5 lg:py-6 rounded-[22px] shrink-0 min-w-0 ${active
                 ? "bg-brand text-white ds-press"
                 : "bg-panel2 hover:text-accent"}`}>
@@ -490,7 +515,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
           <h2 className="text-[32px] font-bold">{channelName}</h2>
           <span className="text-[17px] text-grey">آخر {ar(shown.length)} رسالة · {ar(openIn(channel))} مفتوحة</span>
         </div>
-        <div className="flex-1 min-h-0 overflow-y-auto scroll-thin flex flex-col gap-5 mt-7 pe-1">
+        <div id="exec-messages" className="flex-1 min-h-0 overflow-y-auto scroll-thin flex flex-col gap-5 mt-7 pe-1">
           {shown.length?shown.map(bubble):<p className="text-[19px] text-grey py-8">لسه مفيش رسايل هنا.</p>}
         </div>
         <button onClick={()=>document.getElementById("msg-title")?.focus()}

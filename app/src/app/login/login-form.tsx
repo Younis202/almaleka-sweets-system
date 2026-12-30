@@ -4,14 +4,14 @@ import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Crown, Sun, Moon } from "lucide-react";
 import { loginAction } from "@/app/actions";
-import { ar } from "@/lib/format";
+import { ar, arFor } from "@/lib/format";
 import { pinDigits } from "@/components/money-input";
 import { LanguageToggle, useI18n } from "@/lib/i18n";
 
 export default function LoginForm({ demoRoles = [], needsBootstrap }:
   { demoRoles?: { label: string; code: string; pin: string }[]; needsBootstrap?: boolean }) {
   const demo = demoRoles.length > 0;
-  useI18n();
+  const { locale } = useI18n();
   const router = useRouter();
   const [code, setCode] = useState("");
   const [pin, setPin] = useState("");
@@ -95,11 +95,11 @@ export default function LoginForm({ demoRoles = [], needsBootstrap }:
         </div>
         <div className="grid grid-cols-3 gap-4 mt-4">
           {["1","2","3","4","5","6","7","8","9"].map((d) => (
-            <button key={d} onClick={() => press(d)} disabled={pending} className={keyCls}>{ar(d)}</button>
+            <button key={d} onClick={() => press(d)} disabled={pending} className={keyCls}>{arFor(locale, d)}</button>
           ))}
           <button onClick={() => setPin((p) => p.slice(0, -1))} disabled={pending}
             className="h-[clamp(54px,7.5vh,72px)] bg-panel rounded-[18px] text-[clamp(20px,5vw,26px)] font-bold ds-elev-card hover:bg-pinksoft disabled:opacity-40">مسح</button>
-          <button onClick={() => press("0")} disabled={pending} className={keyCls}>{ar(0)}</button>
+          <button onClick={() => press("0")} disabled={pending} className={keyCls}>{arFor(locale, 0)}</button>
           <button onClick={submit} disabled={pending || !code.trim() || pin.length < 4}
             className="h-[clamp(54px,7.5vh,72px)] bg-accent text-onaccent rounded-[18px] ds-press text-[clamp(21px,5.5vw,28px)] font-bold hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-40">دخول</button>
         </div>

@@ -9,7 +9,7 @@ import { Panel, PinGate, daysLabel, useIdempotencyKey } from "./shared";
 import { milliOf, qtyOk } from "./money-input";
 import { productionAction } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
-import { marginPct, recipeBatchCost } from "@/lib/domain/core";
+import { managerApprovalHash, marginPct, recipeBatchCost } from "@/lib/domain/core";
 import { OpsPlan } from "./ops-panel";
 
 export default function Production({ data, notify }: { data: Snapshot; notify: Notify }) {
@@ -89,7 +89,10 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
     {/* مسؤول المصنع بيفتح على شغلانته (تسجيل التشغيلة) مش على تقرير — الخطة بعده.
         المالك/المدير بيفتحوا على الخطة لأن قرارهم هو الإنتاج نفسه. */}
     <div className={isFactory ? "order-2 mt-5" : "order-1"}><OpsPlan data={data} /></div>
-    {managerOpen && <PinGate manager title="موافقة مدير على هالك/ناتج التشغيلة" action="manager-approve" binding={{ entityId: r.id }}
+    {managerOpen && <PinGate manager title="موافقة مدير على هالك/ناتج التشغيلة" action="manager-approve"
+      binding={{ entityId: r.id, payloadHash: managerApprovalHash("production.create", {
+        recipeId: r.id, branchId: factory.id, batchCount: batches,
+        actualQtyMilli, wasteReason: wasteReason || null }) }}
       onClose={() => setManagerOpen(false)}
       onToken={(t) => { setManagerToken(t); setManagerOpen(false); setPinOpen(true); }} />}
     {pinOpen && <PinGate title={`تسجيل ${ar(batches)} تشغيلة ${r.productName}`} action="production" binding={{ entityId: r.id }}
@@ -126,7 +129,7 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
             const need = l.qtyMilli * batches;
             const short = l.stockQtyMilli < need;
             return (
-              <div key={l.ingredientId} className="flex items-center justify-between gap-4 bg-panel2 rounded-[22px] px-5 sm:px-7 py-5">
+              <div key={l.ingredientId} className="flex flex-col items-stretch gap-3 min-[560px]:flex-row min-[560px]:items-center min-[560px]:justify-between min-[560px]:gap-4 bg-panel2 rounded-[22px] px-5 sm:px-7 py-5">
                 <div className="min-w-0">
                   <div className="text-[23px] font-bold leading-snug">{l.name}</div>
                   <div className="facts mt-3">
@@ -138,7 +141,7 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
               </div>
             );
           })}
-          <div className="flex items-center justify-between gap-4 bg-panel2 rounded-[22px] px-5 sm:px-7 py-5">
+          <div className="flex flex-col items-stretch gap-3 min-[560px]:flex-row min-[560px]:items-center min-[560px]:justify-between min-[560px]:gap-4 bg-panel2 rounded-[22px] px-5 sm:px-7 py-5">
             <div className="min-w-0">
               <div className="text-[23px] font-bold leading-snug">عمالة وتغليف ومصروفات</div>
               <div className="facts mt-3">
@@ -156,7 +159,7 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
         </div>
 
         {/* بلاطات: تكلفة التشغيلة / الوحدة بعد الهالك / الهامش */}
-        <div className="shrink-0 grid grid-cols-3 gap-2.5 sm:gap-4 px-5 sm:px-8 pt-5">
+        <div className="shrink-0 grid grid-cols-2 min-[560px]:grid-cols-3 gap-2.5 sm:gap-4 px-5 sm:px-8 pt-5">
           <div className="bg-panel2 rounded-[22px] px-4 sm:px-7 py-4 sm:py-6 min-w-0">
             <div className="text-[17px] text-grey font-semibold">تكلفة التشغيلة</div>
             <div className="mt-2 sm:mt-3 text-[clamp(20px,5vw,40px)] font-bold leading-none break-words">{egp(cost)} <span className="text-[19px] text-grey">ج</span></div>
@@ -166,12 +169,12 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
             <div className="mt-2 sm:mt-3 text-[clamp(20px,5vw,40px)] font-bold leading-none break-words">{egp(unitAfterWaste)} <span className="text-[19px] text-grey">ج</span></div>
           </div>
           {isFactory ? (
-          <div className="bg-accent text-onaccent rounded-[22px] px-4 sm:px-7 py-4 sm:py-6 min-w-0">
+          <div className="bg-accent text-onaccent rounded-[22px] px-4 sm:px-7 py-4 sm:py-6 min-w-0 col-span-2 min-[560px]:col-span-1">
             <div className="text-[17px] font-semibold text-white/75">تكلفة {unitLabel(r.sellBy)} بالفعلي اللي كتبته</div>
             <div className="mt-2 sm:mt-3 text-[clamp(20px,5vw,40px)] font-bold leading-none break-words">{egp(actualQtyMilli > 0 ? Math.round((cost * 1000) / actualQtyMilli) : 0)} <span className="text-[19px] text-white/75">ج</span></div>
           </div>
           ) : (
-          <div className="bg-accent text-onaccent rounded-[22px] px-4 sm:px-7 py-4 sm:py-6 min-w-0">
+          <div className="bg-accent text-onaccent rounded-[22px] px-4 sm:px-7 py-4 sm:py-6 min-w-0 col-span-2 min-[560px]:col-span-1">
             <div className="text-[17px] font-semibold text-white/75">هامش {unitLabel(r.sellBy)} · {pct(margin)}</div>
             <div className="mt-2 sm:mt-3 text-[clamp(20px,5vw,40px)] font-bold leading-none break-words">{egp(marginPerUnit)} <span className="text-[19px] text-white/75">ج</span></div>
           </div>
@@ -233,7 +236,7 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
         </Panel>
 
         <Panel className="shrink-0">
-          <div className="flex items-center justify-between gap-4 px-5 sm:px-8 pt-6 pb-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-5 sm:px-8 pt-6 pb-2">
             <h2 className="text-[24px] font-bold">الهالك حسب الصنف</h2>
             <span className="text-[16px] text-grey font-semibold">الحد {pct(data.wasteLimitBps / 100)}</span>
           </div>
@@ -266,7 +269,7 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
             {data.production.slice(0, 18).map((p) => {
               const wp = p.expectedQtyMilli ? (p.wasteQtyMilli / p.expectedQtyMilli) * 100 : 0;
               return (
-                <div key={p.id} className="flex items-center justify-between gap-4 bg-panel2 rounded-[22px] px-5 sm:px-7 py-5">
+                <div key={p.id} className="flex flex-col items-stretch gap-3 min-[560px]:flex-row min-[560px]:items-center min-[560px]:justify-between min-[560px]:gap-4 bg-panel2 rounded-[22px] px-5 sm:px-7 py-5">
                   <div className="min-w-0">
                     <div className="text-[20px] font-bold leading-snug">{p.productName}</div>
                     <div className="facts mt-3">

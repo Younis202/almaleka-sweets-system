@@ -1,0 +1,4 @@
+ALTER TABLE "SaleReturnAllocation" ADD COLUMN "costPiasters" INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE "DeliveryOrder" ADD COLUMN "prepaidPiasters" INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE "DeliveryOrder" ADD COLUMN "shortPiasters" INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE "StepUpGrant" ADD COLUMN "operationKey" TEXT;

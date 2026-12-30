@@ -18,6 +18,8 @@ export interface PosVoiceAction {
   items?: { productId: string; qtyMilli: number }[];
 }
 import { useI18n, translateText } from "@/lib/i18n";
+import { askRag, RagCitations } from "./rag-client";
+import type { RagCitation } from "@/lib/domain/rag";
 import { useIdempotencyKey } from "./shared";
 import { milliOf, pinDigits, qtyOk } from "./money-input";
 
@@ -72,6 +74,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
   const [choices, setChoices] = useState<Choice[]>([]);
   const voiceKey = useIdempotencyKey();
   const [answer, setAnswer] = useState(""); const [pin, setPin] = useState("");
+  const [citations, setCitations] = useState<RagCitation[]>([]);
   const [customer, setCustomer] = useState(isCashier); // الكاشير بس اللي زبون واقف جنبه افتراضيًا
   const [supported, setSupported] = useState(false);
   const [micError, setMicError] = useState("");
@@ -89,6 +92,9 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
   const lastAddedRef = useRef<{ name: string; items: { productId: string; qtyMilli: number }[] } | null>(null);
   const voiceDrivenRef = useRef(false); // الأمر جه بصوت؟ يبقى التأكيد والاختيار بصوت كمان
   const openRef = useRef(false);
+  const customerRef = useRef(customer);
+  // جيل الإجابة: أي تبديل (قفل/فتح/زبون واقف) يبطل نتيجة async قديمة
+  const genRef = useRef(0);
   const relistenTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -97,12 +103,19 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
   }, []);
   useEffect(() => { setRecLang(en ? "en" : "ar"); }, [en]);
 
+  const clearStale = () => {
+    genRef.current += 1;
+    if (relistenTimer.current) clearTimeout(relistenTimer.current);
+    recRef.current?.stop(); stopSpeak(); setPin(""); setListening(false);
+    // إجابة/أمر قديم ما يستقبلش اللي يفتح اللوح بعدين — دي كذبة صامتة
+    setAnswer(""); setCitations([]); setText(""); setIntent(null);
+    setResolved(null); setChoices([]); setMicError("");
+    setActualText(""); setWasteReason("");
+    lastAnswerRef.current = ""; lastAnswerSafeRef.current = false;
+  };
   const close = (focus = true) => {
     setOpen(false); openRef.current = false; voiceDrivenRef.current = false;
-    if (relistenTimer.current) clearTimeout(relistenTimer.current);
-    recRef.current?.stop(); stopSpeak(); setPin("");
-    // إجابة قديمة ما تستقبلش اللي يفتح اللوح بعدين — دي كذبة صامتة
-    setAnswer(""); setText(""); setIntent(null); setResolved(null); setChoices([]);
+    clearStale();
     if (focus) triggerRef.current?.focus();
   };
   /** بعد القراءة الراجعة يسمع تاني لوحده: «أيوه / إلغاء / الأول» من غير لمس.
@@ -363,8 +376,11 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
         return rows.length ? `أحسن فرع آخر ٢٥ يوم ${rows[0].branchName}: ${egp(rows[0].salesPiasters)} جنيه، ${pct(rows[0].targetPct)} من الهدف.` : "لسه مفيش بيانات فروع.";
       }
       case "net-profit": {
-        const net = data.owner.monthSalesPiasters - data.owner.monthCostPiasters - data.owner.monthExpensesPiasters;
-        return `صافي آخر ٢٥ يوم ${egp(net)} جنيه — مبيعات ${egp(data.owner.monthSalesPiasters)} جنيه ناقص تكلفة بضاعة ${egp(data.owner.monthCostPiasters)} جنيه ومصروفات ${egp(data.owner.monthExpensesPiasters)} جنيه.`;
+        const net = data.owner.netProfitPiasters;
+        if (net === null || net === undefined)
+          return "الصافي العام مش محسوب لحساب مربوط بفرع — المحاسبة العامة للمالك.";
+        const b = data.owner.netBreakdown;
+        return `صافي حقيقي آخر ٢٥ يوم ${egp(net)} جنيه من القيود — إيراد ${egp(b?.revenuePiasters ?? 0)} ناقص تكلفة بضاعة ${egp(b?.cogsPiasters ?? 0)} ومرتبات ${egp(b?.payrollPiasters ?? 0)} وهالك ${egp(b?.wastePiasters ?? 0)} ومصروفات ${egp(b?.expensesPiasters ?? 0)} وولاء ${egp(b?.loyaltyPiasters ?? 0)} وفرق درج ${egp(b?.variancePiasters ?? 0)} جنيه.`;
       }
       case "month-sales":
         return `مبيعات آخر ٢٥ يوم ${egp(data.owner.monthSalesPiasters)} جنيه، وبيع النهاردة لحد دلوقتي ${egp(sales)} جنيه.`;
@@ -908,10 +924,31 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
         : L("دي من بيانات الإدارة. اسألني عن بيع فرعك، باقي صنف، التورت، المعلقات، أو الرسايل.", "That is management data. Ask me about your branch sales, remaining stock, cakes, held invoices, or messages."))
       : "الأمر ده مش متاح لدورك.";
 
+  /* سؤال حر المحرك ما فهموش: RAG الخادم بيجاوب من بيانات المحل
+     بمصادر، بنفس صلاحية الدور ووضع الزبون. لو مفيش دليل أو الشبكة
+     واقعة، رسالة «مش فاهم» الأصلية هي اللي بتتقال — مفيش اختراع. */
+  const ragFallback = async (trimmed: string, fallbackMsg: string) => {
+    const gen = genRef.current;
+    setBusy(true);
+    try {
+      const rag = await askRag(trimmed, en ? "en" : "ar", customerRef.current);
+      // اتبدّل الوضع أثناء الانتظار: النتيجة القديمة ما تظهرش ولا تتقال
+      if (gen !== genRef.current) return;
+      if (rag && rag.status !== "unknown") {
+        const a = en ? translateText(rag.answer) : rag.answer;
+        setAnswer(a); setCitations(rag.citations);
+        lastAnswerRef.current = a; lastAnswerSafeRef.current = rag.customerSafe;
+        if (!(customerRef.current && !rag.customerSafe)) speak(a, en, relisten);
+        return;
+      }
+      setAnswer(fallbackMsg); lastAnswerRef.current = fallbackMsg;
+    } finally { setBusy(false); }
+  };
+
   const handle = (raw: string) => {
     if (busy) return; // أمر جديد أثناء التنفيذ ما يتداسش ولا يتداس عليه في الـfinally
     const trimmed = raw.trim(); if (!trimmed) return;
-    setText(trimmed);
+    setText(trimmed); setCitations([]);
     // اختيار بالصوت: «الأول / التاني / ٢» بدل لمس الاختيارات وإيديه وسخة
     if (choices.length) {
       const ord: Record<string, number> = { "الأول": 0, "الاول": 0, "أول": 0, "first": 0, "١": 0, "1": 0,
@@ -958,7 +995,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
         if (lastAddedRef.current) {
           const added = lastAddedRef.current; lastAddedRef.current = null;
           posAction({ type: "undo-add", items: added.items });
-          go("pos"); setOpen(false);
+          go("pos"); close(false);
           notify(L(`اتشالت ${added.name} من الفاتورة`, `Removed ${added.name} from the invoice`)); return;
         }
         setAnswer("مفيش حاجة أتراجع عنها."); return;
@@ -978,8 +1015,10 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
       }
       if (v.action === "customer-on" || v.action === "customer-off") {
         const on = v.action === "customer-on";
-        setCustomer(on); if (on) { setAnswer(""); lastAnswerRef.current = ""; setIntent(null); setResolved(null); setChoices([]); setPin(""); }
-        setAnswer(v.readback); speak(v.readback, en); return;
+        setCustomer(on); customerRef.current = on;
+        if (on) clearStale();
+        setAnswer(v.readback); lastAnswerRef.current = v.readback;
+        lastAnswerSafeRef.current = true; speak(v.readback, en); return;
       }
       if (v.action === "confirm") {
         if (choices.length) { setAnswer("اختار الأول من الاختيارات اللي تحت."); return; }
@@ -995,9 +1034,17 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
       setIntent(null); setResolved(null); setChoices([]);
       const msg = roleRefusal(v); setAnswer(msg); lastAnswerRef.current = msg; return;
     }
+    if (v.kind === "ask") {
+      setIntent(null); setResolved(null); setChoices([]);
+      void ragFallback(v.query, L("دي مش موجودة في بيانات السيستم، فمش هخمن.",
+        "That is not in the system data, so I won't guess."));
+      return;
+    }
     if (v.kind === "query") {
       setIntent(null); setResolved(null); setChoices([]);
       const a = answerQuery(v.topic, v.productQuery);
+      // صنف مكتوب بغلطة إملائية: الـRAG بيصحح ويلاقيه بدل «مش لاقي»
+      if (a.startsWith("مش لاقي صنف")) { void ragFallback(trimmed, a); return; }
       setAnswer(a); lastAnswerRef.current = a; lastAnswerSafeRef.current = customerSafe(v.topic) || v.topic === "cakes" || v.topic === "messages";
       if (!(customer && !customerSafe(v.topic) && v.topic !== "cakes" && v.topic !== "messages")) speak(a, en);
       return;
@@ -1032,6 +1079,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
           ? L("مش فاهم الأمر. جرّب: ضيف نص كيلو كنافة، أو باقي البسبوسة كام، أو المعلقات إيه، أو التورت اللي تسليمها النهاردة إيه.",
               "I did not understand. Try: add half a kilo kunafa, how much basbousa is left, what held invoices do I have, or which cakes are due today.")
           : "مش فاهم الأمر. جرّب: كلمني عن النهاردة، أو إيه اللي مستني قراري، أو بيعنا كام والهامش كام، أو اعتمد التحويل اللي مستني.";
+      if (v.readback.startsWith("مش فاهم")) { void ragFallback(trimmed, msg); return; }
       setAnswer(msg); lastAnswerRef.current = msg; return;
     }
     present(v);
@@ -1099,7 +1147,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
         if (!ok.ok) { notify(ok.error, true); setPin(""); pinRef.current?.focus(); return; }
         stepUpToken = ok.token;
       }
-      if (intent.kind === "navigate") { go(intent.screen); notify(intent.readback); setOpen(false); }
+      if (intent.kind === "navigate") { go(intent.screen); notify(intent.readback); close(false); }
       else if (intent.kind === "pos-add") {
         if (!resolved?.posItems?.length) { notify("اختار الصنف الأول", true); return; }
         go("pos");
@@ -1107,7 +1155,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
         lastAddedRef.current = { name: resolved.posItems.map((x) => x.name).join(" و"),
           items: resolved.posItems.map((x) => ({ productId: x.productId, qtyMilli: x.qtyMilli })) };
         notify(L(`اتضافت ${lastAddedRef.current.name} للفاتورة — البيع بيتم من الشاشة`, `Added ${lastAddedRef.current.name} to the invoice — checkout stays on screen`));
-        setOpen(false);
+        close(false);
       } else if (intent.kind === "production") {
         if (!resolved?.recipeId) { notify("اختار الوصفة الأول", true); return; }
         const factory = data.branches.find((b) => b.kind === "FACTORY") ?? data.branches[0];
@@ -1165,15 +1213,15 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
         if (!res.ok) { notify(res.error, true); return; }
         notify(res.message ?? "اتسلّم واتقبض الباقي"); refresh();
       } else if (intent.kind === "pos-hold") {
-        posAction({ type: "hold" }); go("pos"); setOpen(false);
+        posAction({ type: "hold" }); go("pos"); close(false);
       } else if (intent.kind === "pos-recall") {
         if (!resolved?.heldId) { notify(L("اختار المعلقة الأول", "Pick the held invoice first"), true); return; }
-        posAction({ type: "recall", heldId: resolved.heldId }); go("pos"); setOpen(false);
+        posAction({ type: "recall", heldId: resolved.heldId }); go("pos"); close(false);
       } else if (intent.kind === "pos-remove") {
         if (!resolved?.productId) { notify(L("اختار الصنف الأول", "Pick the item first"), true); return; }
-        posAction({ type: "remove", productId: resolved.productId }); go("pos"); setOpen(false);
+        posAction({ type: "remove", productId: resolved.productId }); go("pos"); close(false);
       } else if (intent.kind === "pos-discount") {
-        posAction({ type: "discount", pct: intent.pct }); go("pos"); setOpen(false);
+        posAction({ type: "discount", pct: intent.pct }); go("pos"); close(false);
       } else if (intent.kind === "cake-advance") {
         if (!resolved?.cakeId) { notify("اختار الطلب الأول", true); return; }
         const res = await cakeAdvanceAction(resolved.cakeId, stepUpToken);
@@ -1187,11 +1235,13 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
   };
 
   const toggle = () => {
-    const next = !open; setOpen(next); openRef.current = next;
-    if (next) setTimeout(() => { if (supported && !micError) listen(); else inputRef.current?.focus(); }, 80);
-    else { voiceDrivenRef.current = false; recRef.current?.stop(); stopSpeak(); }
+    const next = !open;
+    clearStale();
+    setOpen(next); openRef.current = next;
+    if (next) setTimeout(() => { if (supported) listen(); else inputRef.current?.focus(); }, 80);
+    else voiceDrivenRef.current = false;
   };
-  const actionable = intent && intent.kind !== "query" && intent.kind !== "unknown" && intent.kind !== "clarify" && intent.kind !== "control";
+  const actionable = intent && intent.kind !== "query" && intent.kind !== "ask" && intent.kind !== "unknown" && intent.kind !== "clarify" && intent.kind !== "control";
   const needsPin = Boolean(actionable && intent && "needsPin" in intent && intent.needsPin);
   const status = listening ? L("الصوت بيسمعك… اتكلم", "Listening… speak now")
     : choices.length ? L("اختار واحد من اللي تحت", "Pick one below")
@@ -1202,13 +1252,14 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
   /* ١٦ الصوت: لوح كبير من فوق الشمال — اسمع / أكد برقم سري / بيعمل إيه */
   return <div className="relative">
     <button ref={triggerRef} onClick={toggle} aria-label={L("اتكلم", "Speak")} title={L("اتكلم", "Speak")}
-      aria-expanded={open} aria-haspopup="dialog"
-      className="flex items-center gap-3 h-[54px] ps-2 pe-6 rounded-full text-[19px] font-bold bg-white text-brand ds-elev-pop ring-1 ring-black/5 hover:bg-pinksoft focus-visible:outline-4 focus-visible:outline-offset-2">
-      <span className="w-[42px] h-[42px] rounded-full bg-accent text-onaccent grid place-items-center shrink-0"><Mic size={21} /></span> {L("اتكلم", "Speak")}
+      aria-expanded={open} aria-haspopup="dialog" aria-controls="voice-dialog"
+      className="flex items-center gap-3 h-[54px] ps-2 pe-2 min-[431px]:pe-6 rounded-full text-[19px] font-bold bg-white text-brand ds-elev-pop ring-1 ring-black/5 hover:bg-pinksoft focus-visible:outline-4 focus-visible:outline-offset-2">
+      <span className="w-[42px] h-[42px] rounded-full bg-accent text-onaccent grid place-items-center shrink-0"><Mic size={21} /></span>
+      <span className="max-[430px]:hidden">{L("اتكلم", "Speak")}</span>
     </button>
     {open && <div aria-hidden onClick={() => close()} className="fixed inset-0 z-30 bg-black/45" />}
-    {open && <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={L("الصوت", "Voice")}
-      className="fixed inset-x-3 top-[150px] sm:top-[96px] lg:inset-x-auto lg:left-1/2 lg:-translate-x-1/2 lg:top-[92px] z-40 w-auto lg:w-[1160px] max-w-none lg:max-w-[calc(100vw-48px)] max-h-[calc(100dvh-170px)] sm:max-h-[calc(100dvh-120px)] lg:max-h-[calc(100vh-120px)] overflow-y-auto scroll-thin bg-porcelain text-ink rounded-[32px] ds-elev-modal p-4 sm:p-6">
+    {open && <div ref={dialogRef} id="voice-dialog" role="dialog" aria-modal="true" aria-label={L("الصوت", "Voice")}
+      className="fixed inset-x-3 top-[150px] sm:top-[96px] lg:inset-x-auto lg:left-1/2 lg:-translate-x-1/2 lg:top-[92px] z-40 w-auto lg:w-[1160px] max-w-none lg:max-w-[calc(100vw-48px)] max-h-[calc(100dvh-170px)] sm:max-h-[calc(100dvh-120px)] lg:max-h-[calc(100dvh-120px)] overflow-y-auto scroll-thin bg-porcelain text-ink rounded-[32px] ds-elev-modal p-4 sm:p-6">
       <div className="flex flex-wrap items-center px-3 pb-5 gap-x-4 gap-y-3">
         <span className="text-[24px] font-bold whitespace-nowrap">{L("الصوت", "Voice")}</span>
         <div className="ms-auto flex items-center gap-2" role="group" aria-label={L("لغة الكلام", "Speech language")}>
@@ -1224,7 +1275,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] gap-5 items-start">
         {/* اسمع */}
-        <section className="bg-panel rounded-[28px] px-9 py-9 flex flex-col items-center text-center">
+        <section className="bg-panel rounded-[28px] px-5 sm:px-9 py-7 sm:py-9 flex flex-col items-center text-center">
           <p aria-live="polite" className="text-[19px] font-semibold text-grey min-h-[28px]">
             {supported ? status : L("المتصفح ده ما فيهوش تعرّف صوت — اكتب الأمر", "No speech recognition here — type the command")}</p>
           <button onClick={listening ? () => recRef.current?.stop() : listen} disabled={!supported || busy}
@@ -1234,11 +1285,14 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
             {/* وهو بيسمع الأيقونة ميكروفون مفتوح نابض — علامة الكتم بتقول للعامل «مقفول» وهو شغال */}
             <Mic size={56} /></button>
           {micError && <p role="alert" className="mt-6 text-[18px] font-semibold text-danger">{micError}</p>}
-          <div aria-live="polite" className="mt-7 w-full min-h-[118px] rounded-[22px] bg-panel2 px-7 py-6 text-start flex items-center">
+          <div aria-live="polite" className="mt-7 w-full min-h-[118px] rounded-[22px] bg-panel2 px-5 sm:px-7 py-6 text-start flex items-center">
             {answer
-              ? <p className="text-[29px] leading-[1.75] font-bold">{answer}</p>
+              ? <div className="w-full">
+                  <p className="text-[24px] sm:text-[29px] leading-[1.75] font-bold">{answer}</p>
+                  <RagCitations citations={citations} locale={en ? "en" : "ar"} />
+                </div>
               : text
-                ? <p className="text-[26px] leading-[1.7] font-semibold">«{text}»</p>
+                ? <p className="text-[22px] sm:text-[26px] leading-[1.7] font-semibold">«{text}»</p>
                 : <p className="text-[22px] leading-[1.7] text-grey font-semibold">{status}</p>}
           </div>
           <div className="mt-auto pt-9 w-full">
@@ -1246,15 +1300,15 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
               <input ref={inputRef} value={text} disabled={busy} onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && handle(text)}
                 placeholder={L("أو اكتب الأمر…", "Or type the command…")} aria-label={L("اكتب الأمر", "Type the command")}
-                className="flex-1 min-w-0 h-[64px] px-6 rounded-[18px] bg-panel2 outline-none text-[19px] font-medium placeholder:text-faint focus-visible:ring-4" />
-              <button onClick={() => handle(text)} disabled={busy} className="min-h-[64px] px-7 rounded-[18px] bg-accent text-onaccent text-[18px] font-bold shrink-0 ds-press disabled:opacity-45">{L("نفذ", "Go")}</button>
+                className="flex-1 min-w-0 h-[64px] px-4 sm:px-6 rounded-[18px] bg-panel2 outline-none text-[19px] font-medium placeholder:text-faint focus-visible:ring-4" />
+              <button onClick={() => handle(text)} disabled={busy} className="min-h-[64px] px-5 sm:px-7 rounded-[18px] bg-accent text-onaccent text-[18px] font-bold shrink-0 ds-press disabled:opacity-45">{L("نفذ", "Go")}</button>
             </div>
             
           </div>
         </section>
 
         {/* التأكيد الغامق يظهر وقت التنفيذ بس — غير كده أمثلة شغل */}
-        {(choices.length > 0 || actionable) ? <section className="bg-night text-nighttext rounded-[28px] px-8 py-8 flex flex-col">
+        {(choices.length > 0 || actionable) ? <section className="bg-night text-nighttext rounded-[28px] px-5 sm:px-8 py-7 sm:py-8 flex flex-col">
           <span className="self-start px-5 py-2 rounded-full bg-white/12 text-[17px] font-semibold">{L("تأكيد قبل التنفيذ", "Confirm before it runs")}</span>
           {choices.length ? <>
             <p className="mt-8 text-[30px] font-bold leading-snug">{answer || L("قصدك أنهي واحد؟", "Which one?")}</p>
@@ -1269,7 +1323,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
                 className="min-h-[64px] rounded-[18px] bg-white/12 text-white font-bold text-[19px]">{L("إلغاء", "Cancel")}</button>
             </div>
           </> : actionable && intent ? <>
-            <p aria-live="polite" className="mt-8 text-[36px] font-bold leading-snug">{resolved?.detail ?? intent.readback}</p>
+            <p aria-live="polite" className="mt-8 text-[28px] sm:text-[36px] font-bold leading-snug">{resolved?.detail ?? intent.readback}</p>
             <p className="text-[20px] text-nightgrey mt-3">
               {needsPin ? L("أكد برقمك السري؟ الرقم لمرة واحدة وللعملية دي بس.", "Confirm with your PIN — one time, this action only.")
                 : L("أكد على الشاشة قبل ما يتنفذ.", "Confirm on screen before it runs.")}</p>
@@ -1299,7 +1353,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
                 className="flex-1 min-h-[72px] rounded-[18px] bg-panel2 text-ink font-bold text-[21px] disabled:opacity-40">{L("إلغاء", "Cancel")}</button>
             </div>
           </> : null}
-        </section> : <section className="bg-panel rounded-[28px] px-8 py-7 flex flex-col">
+        </section> : <section className="bg-panel rounded-[28px] px-5 sm:px-8 py-7 flex flex-col">
           <h2 className="text-[25px] font-bold">{L("جرّب تقول", "Try saying")}</h2>
           <div className="flex flex-col gap-3 mt-5">
             {examples.map((e) => {
@@ -1312,14 +1366,15 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
             })}
           </div>
           {isCashier && <div className="pt-5">
-            <div className="rounded-[20px] bg-brand text-white px-6 py-6 flex items-center gap-5">
+            <div className="rounded-[20px] bg-brand text-white px-5 sm:px-6 py-6 flex flex-col min-[480px]:flex-row min-[480px]:items-center gap-4 min-[480px]:gap-5">
               <div className="flex-1 min-w-0">
                 <b className="text-[22px] block leading-snug">{L("وضع زبون واقف", "Customer present")}</b>
                 <span className="block mt-2 text-[17px] text-white/80">{L("الأرقام الداخلية ما تتقالش بصوت ولا تظهر.", "Internal numbers are neither spoken nor shown.")}</span>
               </div>
               <button role="switch" aria-checked={customer} aria-label={L("وضع زبون واقف", "Customer present")}
-                onClick={() => { const on = !customer; setCustomer(on); if (on) { setAnswer(""); lastAnswerRef.current = ""; setIntent(null); setResolved(null); setChoices([]); setPin(""); stopSpeak(); } }}
-                className="min-h-[60px] px-6 rounded-[14px] bg-white text-brand font-bold text-[18px] shrink-0 focus-visible:outline-4">
+                onClick={() => { const on = !customer; setCustomer(on); customerRef.current = on;
+                  if (on) clearStale(); }}
+                className="min-h-[60px] px-6 rounded-[14px] bg-white text-brand font-bold text-[18px] shrink-0 w-full min-[480px]:w-auto focus-visible:outline-4">
                 {customer ? L("شغّال", "On") : L("مقفول", "Off")}</button>
             </div>
           </div>}

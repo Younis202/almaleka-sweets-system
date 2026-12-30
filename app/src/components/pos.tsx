@@ -7,9 +7,9 @@ import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, qtyLabel, unitLabel, formatLocale } from "@/lib/format";
 import { Panel, PinGate, PRODUCT_STRIP, useIdempotencyKey } from "./shared";
 import { bpsOf, moneyOkOrEmpty, pctOk, piastersOf, pinDigits } from "./money-input";
-import { canonicalSaleText, dequeueSales, enqueueSale, roleCap, type QueuedSale } from "@/lib/domain/core";
+import { canonicalSaleText, dequeueSales, enqueueSale, managerApprovalHash, roleCap, sha256Hex, type QueuedSale } from "@/lib/domain/core";
 import type { Notify } from "./use-action";
-import { registerDeviceKeyAction, verifyManagerPinAction, saleReturnAction, holdInvoiceAction, recallInvoiceAction, cancelHeldAction } from "@/app/actions";
+import { registerDeviceKeyAction, verifyManagerPinAction, saleReturnAction, holdInvoiceAction, recallInvoiceAction, cancelHeldAction, loyaltyRedeemAction } from "@/app/actions";
 import { escposReceipt } from "@/lib/domain/devices";
 import type { PosVoiceAction } from "./voice";
 
@@ -31,23 +31,65 @@ const idbSet = async (k: string, v: unknown) => { const db = await idb();
     tx.onabort = () => rej(tx.error ?? new Error("IndexedDB abort"));
   }); };
 const b64 = (buf: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const idbDel = async (k: string) => { const db = await idb();
+  await new Promise<void>((res) => {
+    const tx = db.transaction("kv", "readwrite");
+    tx.objectStore("kv").delete(k);
+    tx.oncomplete = () => res(); tx.onerror = () => res();
+  }); };
+const validPair = (pair: unknown): pair is CryptoKeyPair =>
+  !!pair && typeof pair === "object"
+  && "privateKey" in pair && "publicKey" in pair
+  && !!(pair as CryptoKeyPair).privateKey && !!(pair as CryptoKeyPair).publicKey;
+async function freshDeviceKey(userId: string, rotate: boolean) {
+  const pair = await crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+  await idbSet(`keypair:${userId}`, pair);
+  const jwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
+  const r = await registerDeviceKeyAction(JSON.stringify(jwk), { rotate });
+  if (!r.ok || !r.token) throw new Error("تسجيل مفتاح الجهاز فشل");
+  await idbSet(`keyId:${userId}`, r.token);
+  await idbSet(`lastHash:${userId}`, "GENESIS");
+  return { id: r.token, priv: pair.privateKey };
+}
+/** استرداد مفتاح الأوفلاين: مفتاح جديد ويلغي القديم على الخادم.
+ *  الفواتير الموقعة بالمفتاح القديم بتفضل في الطابور لمراجعة المدير —
+ *  ما بتتوقعش من جديد صامتة ولا بتتمسح. */
+export async function recoverDeviceKey(userId: string) {
+  await idbDel(`keypair:${userId}`); await idbDel(`keyId:${userId}`);
+  await idbDel(`lastHash:${userId}`);
+  return freshDeviceKey(userId, true);
+}
 // مفتاح وسلسلة لكل مستخدم لوحده — جهاز واحد بيتناوب عليه كاشيرين ما يخلطش طوابيرهم.
 async function deviceKey(userId: string): Promise<{ id: string; priv: CryptoKey }> {
   let pair = await idbGet(`keypair:${userId}`) as CryptoKeyPair | undefined;
   let id = await idbGet(`keyId:${userId}`) as string | undefined;
-  if (!pair) {
-    pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
-    await idbSet(`keypair:${userId}`, pair);
+  // حالة جزئية: id من غير زوج أو زوج تالف = توقيع عمره ما هيتحقق —
+  // بنبدأ من جديد بدل ما نفضل نموت للأبد بنفس الحالة.
+  if (!validPair(pair)) {
+    if (id) { await idbDel(`keyId:${userId}`); await idbDel(`lastHash:${userId}`); id = undefined; }
+    pair = undefined;
   }
+  if (!pair) return freshDeviceKey(userId, !!id);
   if (!id) {
     const jwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
     const r = await registerDeviceKeyAction(JSON.stringify(jwk));
-    if (!r.ok || !r.token) throw new Error("تسجيل مفتاح الجهاز فشل");
+    if (!r.ok || !r.token) {
+      // المفتاح ده اتلغى/اتسجل قبل كده على الخادم: استرداد بمفتاح جديد
+      await idbDel(`keypair:${userId}`); await idbDel(`lastHash:${userId}`);
+      return freshDeviceKey(userId, true);
+    }
     id = r.token; await idbSet(`keyId:${userId}`, id);
   }
   return { id, priv: pair.privateKey };
 }
-export async function signQueuedSale(sale: QueuedSale, userId: string): Promise<QueuedSale> {
+let signChain: Promise<unknown> = Promise.resolve();
+export function signQueuedSale(sale: QueuedSale, userId: string): Promise<QueuedSale> {
+  const run = signChain.then(() => signQueuedSaleInner(sale, userId));
+  signChain = run.catch(() => undefined);
+  return run;
+}
+async function signQueuedSaleInner(sale: QueuedSale, userId: string): Promise<QueuedSale> {
   const { id, priv } = await deviceKey(userId);
   const prevHash = (await idbGet(`lastHash:${userId}`) as string | undefined) ?? "GENESIS";
   const withPrev = { ...sale, deviceKeyId: id, prevHash, queuedBy: sale.queuedBy ?? userId };
@@ -77,12 +119,41 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
   const activeProducts = data.products.filter((p) => p.active);
   const cats = ["الكل", ...Array.from(new Set(activeProducts.map((p) => p.category)))];
   const [cat, setCat] = useState("الكل");
+  const [highlightId, setHighlightId] = useState("");
+  useEffect(() => {
+    const apply = (kind?: string, id?: string) => {
+      let k = kind, i = id;
+      if (!i) { try { const h = JSON.parse(sessionStorage.getItem("almaleka-highlight") ?? "null");
+        if (h && Date.now() - h.at < 120_000) { k = h.kind; i = h.id; } } catch {} }
+      if (k !== "product" || !i) return;
+      const p = data.products.find((x) => x.id === i); if (!p) return;
+      setCat(p.category); setHighlightId(i);
+      setTimeout(() => document.getElementById(`pos-product-${i}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "center" }), 120);
+    };
+    apply();
+    const on = (e: Event) => { const d = (e as CustomEvent).detail ?? {}; apply(d.kind, d.id); };
+    window.addEventListener("almaleka-highlight", on);
+    return () => window.removeEventListener("almaleka-highlight", on);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const holdKey = useIdempotencyKey();
   const [cart, setCart] = useState<Record<string, number>>({});
-  const [pay, setPay] = useState<"CASH" | "CARD" | "WALLET">("CASH");
+  const [pay, setPay] = useState<"CASH" | "CARD" | "WALLET" | "CREDIT">("CASH");
+  const [customerId, setCustomerId] = useState("");
+  const [redeemPoints, setRedeemPoints] = useState("");
+  const [keyError, setKeyError] = useState(false);
+  const heldSnapshot = useRef<{ cart: Record<string, number>; discountBps: number } | null>(null);
   const [paid, setPaid] = useState("");
   const [done, setDone] = useState<{ total: number; offline: boolean; code?: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  // محاولة بيع نتيجتها مش معروفة (النت قطع بعد الإرسال): إعادة المحاولة
+  // بنفس مفتاح عدم التكرار ونفس وقت الإنشاء — خصوصًا خصم المدير اللي
+  // ما بيتحفظش أوفلاين، فالضغطة التانية ما تعملش فاتورة تانية
+  const pendingSaleRef = useRef<{ key: string; createdAt: string; fingerprint: string } | null>(null);
+  const [redeemBusy, setRedeemBusy] = useState(false);
+  const redeemKeyRef = useRef("");
   const returnKey = useRef("");
   const [queue, setQueue] = useState<QueuedSale[]>([]);
   const [mode, setMode] = useState<"sale" | "held" | "return">("sale");
@@ -93,8 +164,8 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
   const [managerPin, setManagerPin] = useState("");
   const [retGate, setRetGate] = useState(false);
   const [split, setSplit] = useState(false);
-  const [splitAmts, setSplitAmts] = useState({ CASH: "", CARD: "", WALLET: "" });
-  const [receipt, setReceipt] = useState<null | { code: string; lines: { name: string; qty: string; amount: number }[]; subtotal: number; discount: number; total: number; payments: { method: string; amount: number }[]; paid: number; change: number }>(null);
+  const [splitAmts, setSplitAmts] = useState({ CASH: "", CARD: "", WALLET: "", CREDIT: "" });
+  const [receipt, setReceipt] = useState<null | { code: string; lines: { name: string; qty: string; amount: number }[]; subtotal: number; discount: number; total: number; payments: { method: string; amount: number }[]; paid: number; change: number; customerName?: string; pointsEarned?: number }>(null);
   const [retSaleId, setRetSaleId] = useState("");
   const [retQty, setRetQty] = useState<Record<string, number>>({});
   const [retReason, setRetReason] = useState("الزبون غيّر رأيه");
@@ -104,9 +175,13 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
   const cartRef = useRef<Record<string, number>>({});
   useEffect(() => { cartRef.current = cart; }, [cart]);
 
+  const syncingRef = useRef(false);
+  const syncAgainRef = useRef(false);
   const syncQueue = useCallback(async (all: QueuedSale[]) => {
+    if (syncingRef.current) { syncAgainRef.current = true; return; }
     const q = all.filter((x) => !x.queuedBy || x.queuedBy === data.user.id);
     if (!q.length) return;
+    syncingRef.current = true;
     try {
       const res = await fetch("/api/sync", {
         method: "POST", headers: { "content-type": "application/json" },
@@ -118,11 +193,21 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
       // المسمومة ما تلفش في الجهاز ولا تقفل اللي بعدها.
       const doneKeys = body.results.filter((r: { ok: boolean; deadLetter?: boolean }) => r.ok || r.deadLetter).map((r: { idempotencyKey: string }) => r.idempotencyKey);
       const failed = body.results.filter((r: { ok: boolean }) => !r.ok);
-      const left = dequeueSales(all, doneKeys);
+      // الطابور الطازة مش نسخة بداية المزامنة: فاتورة اتحفظت أوفلاين
+      // أثناء المزامنة ما تتمسحش ولا اللي اتزامن يرجع من نسخة قديمة
+      const left = dequeueSales(loadQueue(), doneKeys);
       saveQueue(left); setQueue(left.filter((x) => !x.queuedBy || x.queuedBy === data.user.id));
       if (doneKeys.length) { notify(`اتزامنت ${ar(doneKeys.length)} فاتورة أوفلاين`); refresh(); }
-      if (failed.length) notify(`في ${ar(failed.length)} فاتورة راحت مراجعة المدير: ${failed[0].error}`, true);
+      if (failed.length) {
+        notify(`في ${ar(failed.length)} فاتورة راحت مراجعة المدير: ${failed[0].error}`, true);
+        if (/مفتاح|جهاز|توقيع/.test(String(failed[0].error ?? ""))) setKeyError(true);
+      }
     } catch { /* لسه أوفلاين — الطابور مستني */ }
+    finally {
+      syncingRef.current = false;
+      if (syncAgainRef.current) { syncAgainRef.current = false;
+        void syncQueue(loadQueue()); }
+    }
   }, [notify, refresh, data.user.id]);
 
   useEffect(() => {
@@ -155,7 +240,15 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
   const totalPiasters = subtotalPiasters - discountPiasters;
   const capPct = data.user.role === "OWNER" ? 50 : data.user.role === "ADMIN" ? 15 : 5;
   const needsManager = discountPct > capPct;
-  const splitPayments = (["CASH", "CARD", "WALLET"] as const)
+  const customers = data.growth.loyalty.customers
+    .filter((c) => !c.branchId || c.branchId === branchId);
+  const customer = customers.find((c) => c.id === customerId);
+  const creditBalance = customer?.creditPiasters ?? 0;
+  const creditUsed = split ? piastersOf(splitAmts.CREDIT)
+    : pay === "CREDIT" ? totalPiasters : 0;
+  const pointsToEarn = customer
+    ? Math.floor(Math.max(0, totalPiasters - creditUsed) / 1000) : 0;
+  const splitPayments = (["CASH", "CARD", "WALLET", "CREDIT"] as const)
     .map((m) => ({ method: m, amountPiasters: piastersOf(splitAmts[m]) }))
     .filter((x) => x.amountPiasters > 0);
   const splitSum = splitPayments.reduce((a, x) => a + x.amountPiasters, 0);
@@ -191,6 +284,20 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [data.products, notify]);
+  // تعديل سلة/خصم معلقة مسترجعة بيفك ربطها: البيع بيبقى فاتورة جديدة
+  // والمعلقة بتفضل مستنية، بدل ما تتقفل تحت بيع مختلف عنها.
+  useEffect(() => {
+    if (!heldId || !heldSnapshot.current) return;
+    const snap = heldSnapshot.current;
+    const same = Object.keys(snap.cart).length === Object.keys(cart).length
+      && Object.entries(snap.cart).every(([id, q]) => cart[id] === q)
+      && snap.discountBps === discountBps;
+    if (!same) {
+      setHeldId(null); heldSnapshot.current = null;
+      notify("السلة اتعدلت — المعلقة اتفك ربطها ولسه مستنية، والبيع ده فاتورة جديدة", true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cart, discountBps, heldId]);
   const stockOf = (id: string) => data.products.find((x) => x.id === id)?.stockByBranch[branchId] ?? 0;
   const add = (id: string, sellBy: string) => {
     setDone(null);
@@ -207,47 +314,62 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
   };
 
   const complete = async () => {
-    if (!lines.length || busy) return;
+    if (!lines.length || busyRef.current) return;
+    busyRef.current = true; setBusy(true);
+    const release = () => { busyRef.current = false; setBusy(false); };
+    if (creditUsed > 0 && !customer) { notify("رصيد العميل محتاج اختيار عميل الأول", true); release(); return; }
+    if (creditUsed > creditBalance) { notify("رصيد العميل أقل من مبلغ الدفع بالرصيد", true); release(); return; }
+    if (creditUsed > 0 && !navigator.onLine) {
+      notify("الدفع برصيد العميل محتاج نت عشان الرصيد يتحقق لحظيًا — النقاط بتتكسب أوفلاين عادي", true); release(); return;
+    }
     const payments = split ? splitPayments : [{ method: pay, amountPiasters: totalPiasters }];
     const cashApplied = payments.find((x) => x.method === "CASH")?.amountPiasters ?? 0;
+    const fingerprint = JSON.stringify([branchId, split ? "SPLIT" : pay,
+      cashApplied ? Math.max(paidPiasters, cashApplied) : 0, discountBps,
+      payments, customerId, heldId ?? "",
+      lines.map((l) => [l.p.id, l.qtyMilli, l.p.pricePiasters])]);
+    if (!pendingSaleRef.current || pendingSaleRef.current.fingerprint !== fingerprint)
+      pendingSaleRef.current = { key: crypto.randomUUID(),
+        createdAt: new Date().toISOString(), fingerprint };
     const sale: QueuedSale & { discountToken?: string } = {
-      idempotencyKey: crypto.randomUUID(), branchId,
+      idempotencyKey: pendingSaleRef.current.key, branchId,
       paymentMethod: split ? "SPLIT" : pay,
       paidPiasters: cashApplied ? Math.max(paidPiasters, cashApplied) : 0,
-      clientCreatedAt: new Date().toISOString(), discountBps, payments, queuedBy: data.user.id,
+      clientCreatedAt: pendingSaleRef.current.createdAt, discountBps, payments, queuedBy: data.user.id,
       heldInvoiceId: heldId ?? undefined,
+      customerId: customerId || undefined,
       lines: lines.map((l) => ({ productId: l.p.id, qtyMilli: l.qtyMilli, unitPricePiasters: l.p.pricePiasters })),
     };
     let discountToken: string | undefined;
     if (needsManager) {
-      if (!navigator.onLine) { notify("خصم المدير محتاج نت عشان يتوثق — قلّل الخصم لحدّك أو استنى النت", true); return; }
+      if (!navigator.onLine) { notify("خصم المدير محتاج نت عشان يتوثق — قلّل الخصم لحدّك أو استنى النت", true); release(); return; }
       try {
         // موافقة المدير مربوطة ببصمة الفاتورة دي بالذات (سطور وخصم
         // ودفعات) — التوكن ما بيتصرفش على فاتورة تانية أو خصم أكبر.
-        const digest = await crypto.subtle.digest("SHA-256",
-          new TextEncoder().encode(canonicalSaleText(sale)));
-        const payloadHash = [...new Uint8Array(digest)]
-          .map((b) => b.toString(16).padStart(2, "0")).join("");
+        // بصمة نقية من core — crypto.subtle مش متاح على http الشبكة المحلية
+        const payloadHash = sha256Hex(canonicalSaleText(sale));
         const v = await verifyManagerPinAction(managerPin, "sale-discount", { payloadHash });
-        if (!v.ok) { notify(v.error, true); return; }
+        if (!v.ok) { notify(v.error, true); release(); return; }
         discountToken = v.token;
         sale.discountToken = discountToken;
-      } catch { notify("خصم المدير محتاج نت عشان يتوثق — قلّل الخصم لحدّك أو استنى النت", true); return; }
+      } catch { notify("خصم المدير محتاج نت عشان يتوثق — قلّل الخصم لحدّك أو استنى النت", true); release(); return; }
     }
     const receiptData = { code: "", lines: lines.map((l) => ({ name: l.p.name, qty: qtyLabel(l.qtyMilli, l.p.sellBy), amount: Math.round((l.qtyMilli / 1000) * l.p.pricePiasters) })),
       subtotal: subtotalPiasters, discount: discountPiasters, total: totalPiasters,
       payments: payments.map((x) => ({ method: x.method, amount: x.amountPiasters })),
-      paid: sale.paidPiasters, change: Math.max(0, sale.paidPiasters - cashApplied) };
-    setBusy(true);
+      paid: sale.paidPiasters, change: Math.max(0, sale.paidPiasters - cashApplied),
+      customerName: customer?.name, pointsEarned: pointsToEarn };
     try {
       const res = await fetch("/api/sales", {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(sale),
       });
       const body = await res.json();
-      if (!body.ok) { notify(body.error ?? "البيع ما اتسجلش", true); return; }
+      if (!body.ok) { pendingSaleRef.current = null;
+        notify(body.error ?? "البيع ما اتسجلش", true); return; }
+      pendingSaleRef.current = null;
       setDone({ total: totalPiasters, offline: false, code: body.code });
       setReceipt({ ...receiptData, code: body.code });
-      setCart({}); setPaid(""); setDiscountPct(0); setDiscountText(""); setManagerPin(""); setSplit(false); setPay("CASH"); setSplitAmts({ CASH: "", CARD: "", WALLET: "" }); setHeldId(null); refresh();
+      setCart({}); setPaid(""); setDiscountPct(0); setDiscountText(""); setManagerPin(""); setSplit(false); setPay("CASH"); setSplitAmts({ CASH: "", CARD: "", WALLET: "", CREDIT: "" }); setHeldId(null); refresh();
     } catch {
       // الشبكة وقعت: خصم المدير ما بيتحفظش أوفلاين أبدًا — التوكن ما
       // بيتخزنش على الجهاز، والفاتورة بتفضل قدام الكاشير يعيدها أونلاين.
@@ -266,13 +388,14 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
       }
       const q = enqueueSale(loadQueue(), signed);
       saveQueue(q); setQueue(q.filter((x) => !x.queuedBy || x.queuedBy === data.user.id));
+      pendingSaleRef.current = null;
       setDone({ total: totalPiasters, offline: true });
       setReceipt({ ...receiptData, code: "أوفلاين" });
       setCart({}); setPaid(""); setDiscountPct(0); setDiscountText(""); setSplit(false); setPay("CASH"); setHeldId(null);
-    } finally { setBusy(false); }
+    } finally { release(); }
   };
 
-  const methodLabel = (m: string) => m === "CASH" ? "كاش" : m === "CARD" ? "فيزا" : "محفظة";
+  const methodLabel = (m: string) => m === "CASH" ? "كاش" : m === "CARD" ? "فيزا" : m === "CREDIT" ? "رصيد عميل" : "محفظة";
   const printReceipt = (r: NonNullable<typeof receipt>) => {
     const esc = (x: string) => x.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
     const rows = r.lines.map((l) => `<tr><td>${esc(l.name)}<br><small>${esc(l.qty)}</small></td><td>${egp(l.amount)} ج</td></tr>`).join("");
@@ -290,6 +413,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
       ${r.discount ? `<tr><td>خصم</td><td>−${egp(r.discount)} ج</td></tr>` : ""}
       <tr class="tot"><td>الإجمالي</td><td>${egp(r.total)} ج</td></tr>${pays}
       ${r.paid ? `<tr><td>المستلم كاش</td><td>${egp(r.paid)} ج</td></tr><tr><td>الباقي</td><td>${egp(r.change)} ج</td></tr>` : ""}
+      ${r.customerName ? `<tr><td>العميل</td><td>${esc(r.customerName)}</td></tr><tr><td>نقاط اتكسبت</td><td>${ar(r.pointsEarned ?? 0)}</td></tr>` : ""}
       </table><p class="c">نورتونا — الملكة</p>
       <script>window.onload=()=>window.print()<\/script></body></html>`);
     w.document.close();
@@ -305,6 +429,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
     const h = data.heldInvoices.find((x) => x.id === id); if (!h) return;
     const r = await recallInvoiceAction(id);
     if (!r.ok) { notify(r.error, true); return; }
+    heldSnapshot.current = { cart: { ...h.cart }, discountBps: h.discountBps };
     setCart(h.cart); setHeldId(h.id); setDiscountPct(h.discountBps / 100); setDiscountText([0,500,1000,1500].includes(h.discountBps) ? "" : String(h.discountBps / 100)); setSplit(false); setPay("CASH"); setPaid(""); setMode("sale"); notify(r.message ?? "رجعت"); refresh();
   };
   const retSale = data.recentSales.find((x) => x.id === retSaleId);
@@ -361,20 +486,21 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
     || (discountText !== "" && (!pctOk(discountText) || bpsOf(discountText) > 5000));
   const payDisabled = busy || lines.length === 0 || moneyBad || (split && splitSum !== totalPiasters)
     || (needsManager && managerPin.length < 4)
+    || creditUsed > creditBalance || (creditUsed > 0 && !customer)
     || (!split && pay === "CASH" && paid !== "" && paidPiasters < totalPiasters)
     || (split && paid !== "" && paidPiasters < (splitPayments.find((x) => x.method === "CASH")?.amountPiasters ?? 0));
   return (
     <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(360px,420px)] xl:grid-cols-[minmax(0,1fr)_460px] 2xl:grid-cols-[minmax(0,1fr)_520px] gap-5 pb-28 lg:pb-0">
       {/* ===== الأصناف: تبويبات + حالة الوردية، و«الأكثر مبيعًا» ٣ صفوف كاملة ===== */}
       <Panel className="bg-transparent shadow-none">
-        <div className="flex items-center justify-between gap-x-4 gap-y-3 px-1 pt-1 pb-4 shrink-0 flex-wrap">
-          <div className="flex gap-2 flex-wrap">
+        <div className="flex flex-col min-[900px]:flex-row min-[900px]:items-center justify-between gap-x-4 gap-y-3 px-1 pt-1 pb-4 shrink-0">
+          <div data-qa="tabs" className="flex gap-2 flex-nowrap overflow-x-auto scroll-thin max-w-full pb-1 -mb-1">
             {cats.map((c) => (
               <button key={c} onClick={() => setCat(c)} aria-pressed={cat === c}
-                className={`min-h-[52px] px-4 xl:px-5 rounded-full text-[17px] whitespace-nowrap ${cat === c ? "bg-accent text-onaccent font-bold ds-press" : "bg-panel2 font-semibold hover:text-accent"}`}>{c}</button>
+                className={`min-h-[52px] px-4 xl:px-5 rounded-full text-[17px] whitespace-nowrap shrink-0 ${cat === c ? "bg-accent text-onaccent font-bold ds-press" : "bg-panel2 font-semibold hover:text-accent"}`}>{c}</button>
             ))}
           </div>
-          <span className="flex items-center gap-3 flex-wrap">
+          <span className="flex items-center gap-3 flex-nowrap overflow-x-auto scroll-thin max-w-full pb-1 -mb-1">
             <span className="rounded-full px-4 min-h-[52px] py-2 inline-flex items-center whitespace-nowrap bg-successsoft text-successdeep font-semibold text-[18px]">{shift ? (data.user.role === "CASHIER" ? "الوردية مفتوحة" : `الوردية مفتوحة · الدرج ${egp((day?.cashPiasters ?? 0) + (shift?.openingCashPiasters ?? 0))} ج`) : "مفيش وردية مفتوحة"}</span>
             {data.user.role === "CASHIER" ? <>
               <button onClick={() => setMode("held")} className="rounded-full px-4 min-h-[52px] py-2 inline-flex items-center whitespace-nowrap bg-panel2 font-semibold text-[18px]">معلقة {ar(heldHere.length)}</button>
@@ -389,14 +515,14 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
         {visible.length === 0 ? (
           <p className="text-grey text-[18px] px-6 pt-8">مفيش أصناف في القسم ده.</p>
         ) : (
-          <div className={`flex-1 min-h-0 overflow-y-auto scroll-thin grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 auto-rows-[clamp(184px,25vh,216px)] content-start gap-4 xl:gap-5 px-2 pt-2 pb-2 ${mode !== "sale" ? "opacity-55" : ""}`}>
+          <div className={`flex-1 min-h-0 overflow-y-auto scroll-thin grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 auto-rows-[clamp(184px,25dvh,216px)] content-start gap-4 xl:gap-5 px-2 pt-2 pb-2 ${mode !== "sale" ? "opacity-55" : ""}`}>
             {visible.map((p, i) => {
               const stock = p.stockByBranch[branchId] ?? 0;
               const low = stock < p.minStockQtyMilli;
               const out = stock <= 0;
               return (
-                <button key={p.id} onClick={() => add(p.id, p.sellBy)} disabled={out || mode !== "sale"} aria-disabled={out || mode !== "sale"}
-                  className={`pos-tile relative text-start h-full min-h-0 flex flex-col rounded-[26px] bg-panel overflow-hidden ds-elev-card active:translate-y-px ${cart[p.id] ? "ring-[3px] ring-accent" : ""} disabled:opacity-45`}>
+                <button key={p.id} id={`pos-product-${p.id}`} onClick={() => add(p.id, p.sellBy)} disabled={out || mode !== "sale"} aria-disabled={out || mode !== "sale"}
+                  className={`pos-tile relative text-start h-full min-h-0 flex flex-col rounded-[26px] bg-panel overflow-hidden ds-elev-card active:translate-y-px ${highlightId === p.id ? "ring-4 ring-accent" : cart[p.id] ? "ring-[3px] ring-accent" : ""} disabled:opacity-45`}>
                   <span className="relative block shrink-0 h-[64px] xl:h-[68px] overflow-hidden" style={{ background: PRODUCT_STRIP[i % PRODUCT_STRIP.length] }}>
                     <span className="absolute top-1/2 -translate-y-1/2 start-5 rounded-[14px] bg-nightpanel text-white px-3 xl:px-4 py-2 text-[16px] xl:text-[18px] font-bold whitespace-nowrap">{egp(p.pricePiasters)} ج / {unitLabel(p.sellBy)}</span>
                   </span>
@@ -420,16 +546,27 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
       <Panel id="pos-invoice" className="invoice-dark bg-nightpanel text-white">
         <div className="flex gap-1.5 mx-4 sm:mx-6 2xl:mx-8 mt-5 p-1.5 rounded-[18px] bg-white/10 shrink-0">
           {([["sale", "فاتورة"], ["held", heldHere.length ? `معلقة (${ar(heldHere.length)})` : "معلقة"], ["return", "مرتجع"]] as const).map(([m, label]) => (
-            <button key={m} onClick={() => setMode(m)} aria-pressed={mode === m} className={`seg-btn flex-1 h-[52px] px-5 rounded-[14px] text-[18px] ${mode === m ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>{label}</button>
+            <button key={m} onClick={() => setMode(m)} aria-pressed={mode === m} aria-controls="pos-invoice" className={`seg-btn flex-1 min-w-0 h-[52px] px-2 sm:px-5 rounded-[14px] text-[17px] sm:text-[18px] whitespace-nowrap ${mode === m ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>{label}</button>
           ))}
         </div>
-        <div className="flex items-center justify-between gap-4 px-4 sm:px-6 2xl:px-8 pt-4 pb-1 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 sm:px-6 2xl:px-8 pt-4 pb-1 shrink-0">
           <h2 className="text-[28px] font-bold">{mode === "held" ? "فواتير معلقة" : mode === "return" ? "مرتجع" : "فاتورة جديدة"}</h2>
-          <span className="flex items-center gap-3">
+          <span className="flex flex-wrap items-center gap-2 sm:gap-3">
             {!online && <span className="inline-flex items-center gap-2 text-danger font-semibold text-[17px]"><WifiOff size={18} /> أوفلاين</span>}
             {queue.length > 0 && (
               <button onClick={() => void syncQueue(queue)} className="inline-flex items-center gap-2 h-[48px] px-5 rounded-[14px] bg-white/10 font-bold text-[17px] hover:bg-white/15">
                 <RefreshCw size={17} /> {ar(queue.length)} مستنية مزامنة
+              </button>
+            )}
+            {keyError && (
+              <button onClick={async () => {
+                try {
+                  await recoverDeviceKey(data.user.id);
+                  setKeyError(false);
+                  notify("اتعمل مفتاح أوفلاين جديد — الفواتير القديمة الموقعة بالمفتاح الملغي لسه لمراجعة المدير");
+                } catch { notify("إصلاح مفتاح الأوفلاين فشل — جرّب والنت شغال", true); }
+              }} className="inline-flex items-center gap-2 h-[48px] px-5 rounded-[14px] bg-warnsoft text-warndeep font-bold text-[17px]">
+                إصلاح مفتاح الأوفلاين
               </button>
             )}
             <span className="rounded-full bg-white/12 px-5 py-2.5 font-semibold text-[17px]">{branch.name}</span>
@@ -450,7 +587,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
               </div>
             )}
             {heldHere.map((h) => (
-              <div key={h.id} className="bg-white/10 rounded-[24px] px-7 py-6 flex items-center gap-4">
+              <div key={h.id} className="bg-white/10 rounded-[24px] px-5 sm:px-7 py-6 flex flex-wrap items-center gap-3 sm:gap-4">
                 <div className="flex-1 min-w-0">
                   <div data-no-i18n className="text-[22px] font-bold">{h.label}</div>
                   <p className="mt-2 text-grey text-[17px] leading-relaxed">
@@ -499,7 +636,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                   const left = l.qtyMilli - l.returnedQtyMilli;
                   const q = retQty[l.id] ?? 0;
                   return (
-                    <div key={l.id} className="flex items-center gap-4 bg-white/10 rounded-[22px] px-6 py-5">
+                    <div key={l.id} className="flex flex-wrap items-center gap-3 sm:gap-4 bg-white/10 rounded-[22px] px-4 sm:px-6 py-5">
                       <div className="flex-1 min-w-0">
                         <div className="text-[20px] font-bold">{l.productName}</div>
                         <p className="mt-2 text-grey text-[17px] leading-relaxed">اتشرى {qtyLabel(l.qtyMilli, l.sellBy)}{l.returnedQtyMilli ? ` · رجع قبل كده ${qtyLabel(l.returnedQtyMilli, l.sellBy)}` : ""}</p>
@@ -523,7 +660,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
               <div className="flex gap-1.5 p-1.5 rounded-[18px] bg-white/10 mt-6">
                 {([["CASH", "رد كاش"], ["CARD", "رد فيزا"], ["WALLET", "رد محفظة"]] as const).map(([m, label]) => (
                   <button key={m} onClick={() => setRetMethod(m)} aria-pressed={retMethod === m}
-                    className={`flex-1 h-[52px] rounded-[14px] text-[18px] ${retMethod === m ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>{label}</button>
+                    className={`flex-1 min-w-0 px-1 h-[52px] rounded-[14px] text-[17px] sm:text-[18px] whitespace-nowrap ${retMethod === m ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>{label}</button>
                 ))}
               </div>
               <p className="pt-5 text-[18px] text-white/90">هيترد للزبون <b className="text-[22px]">{egp(retTotal)} ج</b> · الرد والمخزون والقيد لوحدهم</p>
@@ -561,12 +698,13 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                     </div>
                   ))}
                 </div>
-                <div className="flex items-end justify-between gap-4 pt-5">
+                <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2 pt-5">
                   <div>
                     <div className="text-[20px] font-bold">الإجمالي</div>
                     <p className="mt-2 text-grey text-[17px] leading-relaxed">
                       المجموع {egp(receipt.subtotal)} ج{receipt.discount ? ` · خصم −${egp(receipt.discount)} ج` : ""}
                       {" · "}{receipt.payments.map((x) => `${methodLabel(x.method)} ${egp(x.amount)}`).join(" · ")}
+                      {receipt.customerName ? ` · ${receipt.customerName} كسب ${ar(receipt.pointsEarned ?? 0)} نقطة` : ""}
                       {receipt.paid ? ` · المستلم ${egp(receipt.paid)} ج · الباقي ${egp(receipt.change)} ج` : ""}
                     </p>
                   </div>
@@ -666,13 +804,53 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
 
             {lines.length > 0 && (
             <div className="shrink-0 px-4 sm:px-6 2xl:px-8 pb-6 pt-2 space-y-2.5">
+              {/* العميل: نقاطه ورصيده باينين قبل الدفع، والاستبدال من هنا */}
+              <div className="flex flex-wrap items-center gap-3 bg-white/10 rounded-[18px] px-4 py-3">
+                <select value={customerId} onChange={(e) => setCustomerId(e.target.value)}
+                  aria-label="عميل الولاء"
+                  className="flex-1 min-w-0 basis-full min-[520px]:basis-auto h-12 rounded-[14px] bg-white/10 px-3 text-[17px] font-bold outline-none [&>option]:text-ink">
+                  <option value="">عميل عابر — من غير نقاط</option>
+                  {customers.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name} · {ar(c.phone)}</option>
+                  ))}
+                </select>
+                {customer && (
+                  <span className="text-[16px] font-semibold text-white/90">
+                    نقاطه {ar(customer.points)} · رصيده {egp(creditBalance)} ج
+                    {pointsToEarn > 0 ? ` · هيكسب ${ar(pointsToEarn)}` : ""}
+                  </span>
+                )}
+                {customer && customer.points > 0 && (
+                  <span className="flex flex-wrap items-center gap-2">
+                    <input value={redeemPoints} onChange={(e) => setRedeemPoints(e.target.value)}
+                      inputMode="numeric" placeholder="نقاط" aria-label="نقاط للاستبدال"
+                      className="w-[76px] h-12 rounded-[14px] bg-white/10 outline-none text-center text-[17px] font-bold placeholder:text-white/40" />
+                    <button disabled={redeemBusy} onClick={async () => {
+                      if (redeemBusy) return;
+                      const pts = Math.floor(Number(redeemPoints.replace(/[٠-٩]/g,
+                        (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))));
+                      if (!pts || pts <= 0) { notify("اكتب عدد نقاط للاستبدال", true); return; }
+                      if (!redeemKeyRef.current) redeemKeyRef.current = crypto.randomUUID();
+                      setRedeemBusy(true);
+                      try {
+                        const r = await loyaltyRedeemAction(customer.id, pts, redeemKeyRef.current);
+                        if (!r.ok) { notify(r.error, true); return; }
+                        redeemKeyRef.current = "";
+                        notify(r.message ?? "اتستبدلت النقاط برصيد"); setRedeemPoints(""); refresh();
+                      } finally { setRedeemBusy(false); }
+                    }} className="h-12 px-4 rounded-[14px] bg-white text-accent font-bold text-[16px] disabled:opacity-45">
+                      استبدل برصيد
+                    </button>
+                  </span>
+                )}
+              </div>
               {/* الخصم شريط واحد + علّق على الطرف */}
               <div className="flex flex-wrap gap-3 items-stretch">
-                <div className="flex-1 min-w-0 basis-[240px] flex items-center gap-1 p-1.5 rounded-[18px] bg-white/10" aria-label="خصم">
+                <div className="flex-1 min-w-0 basis-full min-[480px]:basis-[240px] flex items-center gap-1 p-1.5 rounded-[18px] bg-white/10" aria-label="خصم">
                   <span className="px-2 text-[19px] font-bold shrink-0">٪</span>
                   {[0, 5, 10, 15].map((v) => (
                     <button key={v} onClick={() => { setDiscountPct(v); setDiscountText(""); }} aria-pressed={discountPct === v && !discountText}
-                      className={`seg-btn flex-1 min-w-[44px] h-12 px-0.5 whitespace-nowrap rounded-[14px] text-[16px] sm:text-[17px] ${discountPct === v && !discountText ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>
+                      className={`seg-btn flex-1 min-w-0 h-12 px-0.5 whitespace-nowrap rounded-[14px] text-[16px] sm:text-[17px] ${discountPct === v && !discountText ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>
                       {`${ar(v)}٪`}
                     </button>
                   ))}
@@ -684,30 +862,30 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                     className={`w-[56px] shrink-0 h-12 rounded-[14px] bg-white/10 outline-none text-center text-[17px] font-bold placeholder:text-white/40 ${discountText !== "" && (!pctOk(discountText) || bpsOf(discountText) > 5000) ? "ring-[3px] ring-danger" : ""}`} />
                 </div>
                 <button onClick={() => void hold()} disabled={!lines.length}
-                  className="px-6 rounded-[18px] bg-white/10 font-bold text-[17px] inline-flex items-center gap-2 disabled:opacity-45 hover:bg-white/15">
+                  className="flex-1 min-[480px]:flex-none min-h-[52px] justify-center px-6 rounded-[18px] bg-white/10 font-bold text-[17px] inline-flex items-center gap-2 disabled:opacity-45 hover:bg-white/15">
                   <PauseCircle size={20} /> علّق
                 </button>
               </div>
               {needsManager && (
-                <label className="flex items-center gap-4 bg-white/10 rounded-[18px] px-6 h-[60px]">
+                <label className="flex flex-wrap items-center gap-x-4 gap-y-1 bg-white/10 rounded-[18px] px-4 sm:px-6 min-h-[60px] py-2">
                   <span className="text-[17px] font-bold shrink-0">رقم المدير للخصم</span>
                   <input value={managerPin} onChange={(e) => setManagerPin(pinDigits(e.target.value))} type="password" inputMode="numeric" placeholder="••••••"
-                    className="bg-transparent outline-none text-[20px] font-bold w-full" />
+                    className="bg-transparent outline-none text-[20px] font-bold flex-1 min-w-[110px]" />
                   <span className="text-grey text-[16px] shrink-0">حدّك {ar(capPct)}٪</span>
                 </label>
               )}
 
               {split ? (
                 <div className="space-y-3">
-                  {([["CASH", "كاش", "اللي دخل الدرج"], ["CARD", "فيزا", "على الماكينة"], ["WALLET", "محفظة", "تحويل"]] as const).map(([m, label, sub]) => (
-                    <label key={m} className="flex items-center justify-between gap-4 bg-white/10 rounded-[20px] px-6 py-4">
+                  {([["CASH", "كاش", "اللي دخل الدرج"], ["CARD", "فيزا", "على الماكينة"], ["WALLET", "محفظة", "تحويل"], ["CREDIT", "رصيد عميل", customer ? `رصيده ${egp(creditBalance)} ج` : "اختار عميل الأول"]] as const).map(([m, label, sub]) => (
+                    <label key={m} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 bg-white/10 rounded-[20px] px-4 sm:px-6 py-4">
                       <span>
                         <span className="block text-[20px] font-bold">{label}</span>
                         <span className="block mt-1.5 text-grey text-[17px] leading-relaxed">{sub}</span>
                       </span>
                       <span className="flex items-baseline gap-2 shrink-0">
                         <input value={splitAmts[m]} onChange={(e) => setSplitAmts((v) => ({ ...v, [m]: e.target.value }))} inputMode="numeric" placeholder="٠"
-                          className="bg-transparent outline-none text-[28px] font-bold w-[110px] text-end placeholder:text-white/35" />
+                          className="bg-transparent outline-none text-[28px] font-bold w-[96px] sm:w-[110px] text-end placeholder:text-white/35" />
                         <span className="text-grey text-[17px]">ج</span>
                       </span>
                     </label>
@@ -747,6 +925,12 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                     </div>
                   </div>
                 </>
+              ) : pay === "CREDIT" ? (
+                <p className={`text-[17px] font-semibold leading-relaxed ${customer && creditBalance >= totalPiasters ? "text-white/90" : "text-danger"}`}>
+                  {customer
+                    ? `رصيد ${customer.name} ${egp(creditBalance)} ج — هيتخصم ${egp(totalPiasters)} ج ويبقى ${egp(Math.max(0, creditBalance - totalPiasters))} ج`
+                    : "اختار العميل الأول عشان تدفع من رصيده"}
+                </p>
               ) : null}
 
               {/* سطر هادي + إجمالي أبيض ضخم */}
@@ -762,12 +946,12 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
 
               {/* الدفع شريط واحد ملزق */}
               <div className="flex gap-1.5 p-1.5 rounded-[18px] bg-white/10">
-                {([["CASH", "كاش"], ["CARD", "فيزا"], ["WALLET", "محفظة"]] as const).map(([m, label]) => (
+                {([["CASH", "كاش"], ["CARD", "فيزا"], ["WALLET", "محفظة"], ["CREDIT", "رصيد"]] as const).map(([m, label]) => (
                   <button key={m} onClick={() => { setPay(m); setSplit(false); }} aria-pressed={!split && pay === m}
-                    className={`seg-btn flex-1 h-12 rounded-[14px] text-[18px] ${!split && pay === m ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>{label}</button>
+                    className={`seg-btn flex-1 min-w-0 px-0.5 h-12 rounded-[14px] text-[16px] sm:text-[18px] whitespace-nowrap ${!split && pay === m ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>{label}</button>
                 ))}
                 <button onClick={() => setSplit(true)} aria-pressed={split}
-                  className={`seg-btn flex-1 h-12 rounded-[14px] text-[18px] ${split ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>مقسم</button>
+                  className={`seg-btn flex-1 min-w-0 px-0.5 h-12 rounded-[14px] text-[16px] sm:text-[18px] whitespace-nowrap ${split ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>مقسم</button>
               </div>
               <button onClick={() => void complete()}
                 disabled={payDisabled}
@@ -791,7 +975,12 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
           className="min-h-[52px] px-3.5 rounded-[16px] bg-white text-accent font-bold text-[16px] sm:text-[17px] leading-tight text-center max-w-[150px] disabled:opacity-45">
           {busy ? "بيسجّل…" : "إتمام البيع"}</button>
       </div>
-  {retGate && <PinGate manager title="موافقة مدير على المرتجع" action="manager-approve" binding={{ entityId: retSaleId }}
+  {retGate && <PinGate manager title="موافقة مدير على المرتجع" action="manager-approve"
+      binding={{ entityId: retSaleId, payloadHash: managerApprovalHash("sale.return", {
+        saleId: retSaleId, reason: retReason, refundMethod: retMethod,
+        lines: Object.entries(retQty).filter(([, q]) => q > 0)
+          .map(([saleLineId, qtyMilli]) => ({ saleLineId, qtyMilli }))
+          .sort((x, y) => x.saleLineId.localeCompare(y.saleLineId) || x.qtyMilli - y.qtyMilli) }) }}
       onClose={() => setRetGate(false)}
       onToken={(tok) => { setRetGate(false); void submitReturn(tok); }} />}
     </div>

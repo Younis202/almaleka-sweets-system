@@ -81,12 +81,17 @@ export function Panel({ children, className = "", id }: { children: React.ReactN
 /** بوابة رقم سري لعملية حساسة — نفس تأكيد الصوت، للمس كمان.
  *  العملية ما بتتنفذش من غير توكن step-up من الخادم.
  *  التركيز يفضل جوه البوابة ويرجع لمكانه لما تقفل. */
+/** ربط التصريح بعملية بعينها — ما يتصرفش على غيرها. موافقة المدير
+ *  لازم payloadHash = managerApprovalHash من core على مدخلات العملية
+ *  نفسها (الخادم بيحسبها تاني وقت الصرف وأي اختلاف بيرفض التوكن). */
+export interface PinBinding {
+  entityId?: string; amountPiasters?: number; payloadHash?: string;
+}
 export function PinGate({ title, action, onToken, onClose, manager, binding }: {
   title: string; action: string; onToken: (token: string) => void; onClose: () => void;
   /** موافقة مدير فوق حدك: الرقم رقم مدير غيرك، مش رقمك. */
   manager?: boolean;
-  /** ربط التصريح بعملية بعينها (كيان/مبلغ) — ما يتصرفش على غيرها. */
-  binding?: { entityId?: string; amountPiasters?: number };
+  binding?: PinBinding;
 }) {
   const [pin, setPin] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLInputElement>(null);

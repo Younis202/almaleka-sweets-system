@@ -48,13 +48,15 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
   const [taxId, setTaxId] = useState(setting("eta.taxId"));
   const [branchCode, setBranchCode] = useState(setting("eta.branchCode"));
   const [activityCode, setActivityCode] = useState(setting("eta.activityCode"));
+  const [governate, setGovernate] = useState(setting("eta.governate"));
+  const [regionCity, setRegionCity] = useState(setting("eta.regionCity"));
   const [cert, setCert] = useState(setting("eta.cert") === "1");
   const [itemCodes, setItemCodes] = useState(setting("eta.itemCodes") === "1");
   const [scaleQty, setScaleQty] = useState<number | null>(null);
   const { pending, run } = useAction(notify);
   const settleKey = useIdempotencyKey();
   const [gate, setGate] = useState<null | { title: string; action: string;
-    binding?: { entityId?: string; amountPiasters?: number };
+    binding?: { entityId?: string; amountPiasters?: number; payloadHash?: string };
     exec: (token: string) => void }>(null);
   const [settle, setSettle] = useState({ amount: "", method: "CASH", branchId: "" });
   const eta = etaStatus({ taxId: taxId || null, branchCode: branchCode || null, activityCode: activityCode || null, certificateReady: cert, itemCodesRegistered: itemCodes });
@@ -84,7 +86,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
               <div className={`text-[23px] font-bold leading-snug ${balanced ? "" : "text-danger"}`}>
                 {balanced ? "متوازن ✓" : "في فرق"}
               </div>
-              <div className="facts compact in-row mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))"}}>
+              <div className="facts compact in-row mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(130px,46%),1fr))"}}>
                 <div className="fact"><span>مدين</span><b>{egp(debit)} ج</b></div>
                 <div className="fact"><span>دائن</span><b>{egp(credit)} ج</b></div>
                 <div className="fact"><span>قيود مسجلة</span><b>{ar(data.accounting.journalCount)}</b></div>
@@ -95,7 +97,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
           {trial.map((r) => {
             const side = r.debitPiasters >= r.creditPiasters ? "مدين" : "دائن";
             return (
-              <div key={r.account} className="flex items-center gap-5 rounded-[22px] bg-panel2 px-7 py-6 shrink-0">
+              <div key={r.account} className="flex flex-col items-stretch gap-4 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-5 rounded-[22px] bg-panel2 px-5 min-[560px]:px-7 py-6 shrink-0">
                 <div className="flex-1 min-w-0">
                   <div className="text-[23px] font-bold leading-snug">{r.account}</div>
                   <div className="text-[17px] text-grey mt-2 leading-relaxed">
@@ -113,7 +115,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
           <h3 className="text-[22px] font-bold leading-snug">آخر القيود</h3>
           <div className="mt-4 max-h-[228px] overflow-y-auto scroll-thin flex flex-col gap-3">
             {data.accounting.journals.map((j) => (
-              <div key={j.id} className="flex items-center gap-5 rounded-[18px] bg-panel2 px-6 py-5 shrink-0">
+              <div key={j.id} className="flex flex-col items-stretch gap-4 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-5 rounded-[18px] bg-panel2 px-5 min-[560px]:px-6 py-5 shrink-0">
                 <div className="flex-1 min-w-0">
                   <div data-no-i18n className="text-[19px] font-semibold leading-snug">{j.summary}</div>
                   <div className="text-[17px] text-grey mt-2">{new Date(j.createdAt).toLocaleDateString(formatLocale() === "en" ? "en-GB" : "ar-EG")}</div>
@@ -146,8 +148,16 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
           <BigField label="كود النشاط">
             <input value={activityCode} onChange={(e) => setActivityCode(e.target.value)} className={bigInput} placeholder="—" />
           </BigField>
+          <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-4 shrink-0">
+            <BigField label="محافظة المُصدر">
+              <input value={governate} onChange={(e) => setGovernate(e.target.value)} className={bigInput} placeholder="من تسجيل المصلحة" />
+            </BigField>
+            <BigField label="مدينة / منطقة المُصدر">
+              <input value={regionCity} onChange={(e) => setRegionCity(e.target.value)} className={bigInput} placeholder="من تسجيل المصلحة" />
+            </BigField>
+          </div>
           <button role="switch" aria-checked={cert} onClick={() => setCert((v) => !v)}
-            className="flex items-center gap-5 rounded-[22px] bg-panel2 px-7 py-6 text-start shrink-0 hover:bg-pinksoft">
+            className="flex flex-col items-stretch gap-4 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-5 rounded-[22px] bg-panel2 px-5 min-[560px]:px-7 py-6 text-start shrink-0 hover:bg-pinksoft">
             <span className="flex-1 min-w-0">
               <span className="block text-[21px] font-bold leading-snug">الشهادة الرقمية</span>
               <span className="block text-[17px] text-grey mt-2">{cert ? "جاهزة ومتوصلة" : "لسه ما اتوصلتش"}</span>
@@ -155,7 +165,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
             <span className={`text-[19px] font-bold whitespace-nowrap shrink-0 ${cert ? "text-accent" : "text-grey"}`}>{cert ? "جاهزة ✓" : "لسه"}</span>
           </button>
           <button role="switch" aria-checked={itemCodes} onClick={() => setItemCodes((v) => !v)}
-            className="flex items-center gap-5 rounded-[22px] bg-panel2 px-7 py-6 text-start shrink-0 hover:bg-pinksoft">
+            className="flex flex-col items-stretch gap-4 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-5 rounded-[22px] bg-panel2 px-5 min-[560px]:px-7 py-6 text-start shrink-0 hover:bg-pinksoft">
             <span className="flex-1 min-w-0">
               <span className="block text-[21px] font-bold leading-snug">أكواد الأصناف EGS/GS1</span>
               <span className="block text-[17px] text-grey mt-2">{itemCodes ? "معتمدة على بوابة المصلحة" : "لسه ما اعتمدتش — الكود الداخلي مش GS1"}</span>
@@ -167,7 +177,8 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
               if (!taxId && !branchCode && !activityCode && !cert && !itemCodes) { notify("اكتب رقم التسجيل الضريبي الأول — مفيش حاجة تتحفظ", true); return; }
               if (taxId && !/^\d{9}$/.test(taxId)) { notify("رقم التسجيل الضريبي ٩ أرقام", true); return; }
               const entries = [["eta.taxId", taxId], ["eta.branchCode", branchCode],
-                ["eta.activityCode", activityCode], ["eta.cert", cert ? "1" : "0"],
+                ["eta.activityCode", activityCode], ["eta.governate", governate],
+                ["eta.regionCity", regionCity], ["eta.cert", cert ? "1" : "0"],
                 ["eta.itemCodes", itemCodes ? "1" : "0"]]
                 .map(([key, value]) => ({ key, value }));
               setGate({ title: "حفظ بيانات الفاتورة الإلكترونية", action: "settings",
@@ -228,7 +239,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
             <div key={d.kind} className="rounded-[22px] bg-panel2 px-7 py-6 shrink-0">
               <div className="flex-1 min-w-0">
                 <div className="text-[23px] font-bold leading-snug">{d.label}</div>
-                <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))"}}>
+                <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(140px,46%),1fr))"}}>
                   <div className="fact"><span>بيشتغل إزاي</span><b>{DEVICE_SUB[d.kind] ?? "يدوي"}</b></div>
                   {d.paperMm ? <div className="fact"><span>الورق</span><b>{ar(d.paperMm)} مم</b></div> : null}
                   <div className="fact"><span>الحالة</span><b>{d.enabled ? "شغال" : "على التوصيل"}</b></div>

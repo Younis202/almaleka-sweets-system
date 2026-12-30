@@ -81,7 +81,14 @@ export default function Shell({ data }: { data: Snapshot }) {
   const [screen, setScreenState] = useState<Screen>(
     role==="CASHIER" ? "pos" : role==="FACTORY" ? "production" : "today");
   const setEntry=(v:"gate"|"simple"|"full")=>{ setEntryState(v); try{sessionStorage.setItem("almaleka-entry",v);}catch{} };
-  const setScreen=(v:Screen)=>{ setScreenState(v); try{sessionStorage.setItem("almaleka-screen",v); history.replaceState(null,"",`#${v}`);}catch{} };
+  const setScreen=(v:Screen, sub?:string)=>{ setScreenState(v); try{sessionStorage.setItem("almaleka-screen",v); history.replaceState(null,"",`#${v}${sub?`/${sub}`:""}`);}catch{} };
+  // بحث الكيان: الشاشة + فلتر/تمييز الكيان نفسه (مش مجرد فتح الشاشة)
+  const goEntity=(screen:Screen, kind:string, id:string, label:string, sub?:string)=>{
+    try { sessionStorage.setItem("almaleka-highlight", JSON.stringify({ kind, id, label, at: Date.now() })); } catch {}
+    setScreen(screen, sub ?? `${kind}/${id}`); setSearchQ("");
+    try { window.dispatchEvent(new CustomEvent("almaleka-highlight", { detail: { kind, id, label } })); } catch {}
+    notify(label);
+  };
   useEffect(()=>{ try{
     const e=sessionStorage.getItem("almaleka-entry");
     if((role==="OWNER"||role==="ADMIN")&&(e==="simple"||e==="full")) setEntryState(e);
@@ -103,7 +110,15 @@ export default function Shell({ data }: { data: Snapshot }) {
   const [theme, setTheme] = useState<"light"|"dark">("light");
   useEffect(()=>{ const s=localStorage.getItem("almaleka-theme"); if(s==="dark"||s==="light") setTheme(s); },[]);
   const toggleTheme=()=>setTheme(v=>{const n=v==="light"?"dark":"light"; localStorage.setItem("almaleka-theme",n); return n;});
-  const [touch] = useState(false);
+  const [touch, setTouch] = useState(false);
+  useEffect(() => {
+    const read = () => { try { setTouch(localStorage.getItem("almaleka-density") === "touch"); } catch {} };
+    read();
+    window.addEventListener("almaleka-density", read);
+    window.addEventListener("storage", read);
+    return () => { window.removeEventListener("almaleka-density", read);
+      window.removeEventListener("storage", read); };
+  }, []);
   const [searchQ, setSearchQ] = useState("");
   const [voiceAdd, setVoiceAdd] = useState<{productId:string;qtyMilli:number;nonce:number}|null>(null);
   const [voiceAction, setVoiceAction] = useState<{action:PosVoiceAction;nonce:number}|null>(null);
@@ -129,40 +144,56 @@ export default function Shell({ data }: { data: Snapshot }) {
       .replace(/[إأآا]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/ؤ/g, "و").replace(/ئ/g, "ي")
       .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).trim();
     const q = norm(searchQ); if (!q) return;
-    const ql = q;
+    const digits = q.replace(/\D/g, "");
     const has = (t: string) => norm(t).includes(q) || norm(translateText(t)).includes(q);
+    const can = (id: Screen) => nav.some((n) => n.id === id);
     const product = data.products.find((x) => has(x.name) || has(x.category) || x.code === q);
     const cake = data.cakes.find((x) => has(x.customerName) || has(x.description) || x.code.toLowerCase() === q);
-    const customer = data.growth.loyalty.customers.find((x) => has(x.name) || x.phone.replace(/\D/g, "").includes(q.replace(/\D/g, "")) && q.replace(/\D/g, "").length >= 4);
+    const customer = data.growth.loyalty.customers.find((x) => has(x.name)
+      || (digits.length >= 4 && x.phone.replace(/\D/g, "").includes(digits)));
     const employee = data.growth.payroll.employees.find((x) => has(x.name));
+    const order = data.growth.delivery.orders.find((x) => has(x.customerName)
+      || x.code.toLowerCase() === q
+      || (digits.length >= 4 && x.phone.replace(/\D/g, "").includes(digits)));
+    const user = data.users.find((x) => has(x.name));
+    const supplier = data.ops.supplierBalances.find((x) => has(x.name));
     const branchHit = data.branches.find((x) => has(x.name));
-    const hit = nav.find((n) => has(n.label)) ??
-      nav.find((n) =>
-        (product && n.id === (role === "FACTORY" ? "production" : "pos")) ||
-        ((cake || q.includes("تورت") || /cake/i.test(q)) && n.id === "cakes") ||
-        ((q.includes("فرع") || q.includes("تحويل")) && n.id === "branches") ||
-        ((q.includes("وصف") || q.includes("إنتاج") || q.includes("خطة بكرة") || q.includes("توقع") || /forecast|plan/i.test(q)) && n.id === (role === "CASHIER" ? "today" : "production")) ||
-        ((q.includes("هالك") || /waste/i.test(q)) && n.id === (role === "CASHIER" ? "inventory" : "production")) ||
-        ((q.includes("بيع") || q.includes("فاتورة")) && n.id === "pos") ||
-        ((q.includes("مخزون") || q.includes("صلاحيه")) && n.id === "inventory") ||
-        ((q.includes("رساله") || q.includes("مراسلات") || /message/i.test(q)) && n.id === "executive") ||
-        ((/cake/i.test(q)) && n.id === "cakes") ||
-        ((/branch|transfer/i.test(q)) && n.id === "branches") ||
-        ((/production|recipe|waste/i.test(q)) && n.id === "production") ||
-        ((/stock|expiry|inventory/i.test(q)) && n.id === "inventory") ||
-        ((/owner|report/i.test(q)) && n.id === "owner") ||
-        ((/accounting|device/i.test(q)) && n.id === "accounting") ||
-        ((/setting|user/i.test(q)) && n.id === "settings") ||
-        ((q.includes("مصروف") || /expense/i.test(q)) && role === "FACTORY" && n.id === "inventory") ||
-        (((customer || employee) && (q.includes("مرتب") || q.includes("حضور") || /payroll|attendance/i.test(q) || employee)) && n.id === "growth") ||
-        ((customer || q.includes("ولاء") || q.includes("نقط") || /loyalty|points/i.test(q)) && n.id === "growth") ||
-        ((q.includes("توصيل") || /delivery/i.test(q)) && n.id === "growth") ||
-        ((q.includes("فاتورة الكترونيه") || q.includes("مصلحة") || /eta|e-invoice/i.test(q)) && n.id === "growth") ||
-        ((branchHit && !product) && n.id === "branches") ||
-        ((q.includes("ورديه") || q.includes("قفل") || q.includes("مصروف") || /shift|expense/i.test(q)) && n.id === "shifts"));
-    if (!hit) { notify("مش لاقي حاجة بالاسم ده — جرّب اسم صنف أو صفحة", true); return; }
-    setScreen(hit.id); setSearchQ("");
-    if (product) notify(product.name); else if (cake) notify(cake.customerName); else if (customer) notify(customer.name); else if (employee) notify(employee.name);
+    // كيان بعينه الأول: يفتح شاشته ويفلتر/يميّز الكيان نفسه
+    if (product && can(role === "FACTORY" ? "production" : "pos"))
+      return goEntity(role === "FACTORY" ? "production" : "pos", "product", product.id, product.name);
+    if (cake && can("cakes")) return goEntity("cakes", "cake", cake.id, cake.customerName);
+    if (order && can("growth"))
+      return goEntity("growth", "order", order.id, order.customerName, `delivery/${order.id}`);
+    if (customer && can("growth"))
+      return goEntity("growth", "customer", customer.id, customer.name, `loyalty/${customer.id}`);
+    if (employee && can("growth"))
+      return goEntity("growth", "employee", employee.id, employee.name, `people/${employee.id}`);
+    if (user && can("settings")) return goEntity("settings", "user", user.id, user.name);
+    if (supplier && can("accounting")) return goEntity("accounting", "supplier", supplier.supplierId, supplier.name);
+    if (branchHit && can("branches")) { setBranchId(branchHit.id);
+      return goEntity("branches", "branch", branchHit.id, branchHit.name); }
+    // بحث بالنوع/الموضوع: كلمة النوع لوحدها توصل لتبويبها
+    const typeHit: [RegExp, Screen, string?][] = [
+      [/عميل|زبون|ولاء|نقط|loyalty|points|customer/, "growth", "loyalty"],
+      [/موظف|مرتب|حضور|سلفه|payroll|attendance|employee/, "growth", "people"],
+      [/توصيل|اوردر|delivery|order/, "growth", "delivery"],
+      [/فاتوره الكترونيه|مصلحه|eta|e-invoice/, "growth", "eta"],
+      [/مستخدم|صلاحيه|setting|user/, "settings"],
+      [/مورد|محاسبه|قيود|accounting|supplier|device/, "accounting"],
+      [/تورت|cake/, "cakes"],
+      [/فرع|تحويل|branch|transfer/, "branches"],
+      [/وصف|انتاج|خطه بكره|توقع|هالك|production|recipe|waste|forecast|plan/, role === "CASHIER" ? "today" : "production"],
+      [/مخزون|صلاحيه|stock|expiry|inventory/, "inventory"],
+      [/رساله|مراسلات|message/, "executive"],
+      [/ورديه|قفل|مصروف|shift|expense/, "shifts"],
+      [/بيع|فاتوره|كاشير|pos|sale/, "pos"],
+      [/تقارير|مالك|owner|report/, "owner"],
+    ];
+    const byType = typeHit.find(([re, id]) => re.test(q) && can(id));
+    const hit = nav.find((n) => has(n.label))
+      ?? (byType ? nav.find((n) => n.id === byType[1]) : undefined);
+    if (!hit) { notify("مش لاقي حاجة بالاسم ده — جرّب اسم صنف أو عميل أو صفحة", true); return; }
+    setScreen(hit.id, byType && hit.id === byType[1] ? byType[2] : undefined); setSearchQ("");
   };
   // الخروج ما يضيّعش فواتير أوفلاين لسه ما اتزامنتش: تحذير صريح،
   // والطابور ومفتاح الجهاز بيفضلوا على الجهاز لحد ما صاحبهم يرجع
@@ -223,9 +254,9 @@ export default function Shell({ data }: { data: Snapshot }) {
       ? Math.min(100, Math.max(0, (data.owner.monthSalesPiasters / targetSum) * 100))
       : Math.min(100, Math.max(0, best?.targetPct ?? 0));
     return (
-    <div data-theme={theme} className="relative h-[100dvh] overflow-hidden grid grid-cols-1 grid-rows-[0.85fr_1.15fr] lg:grid-rows-1 lg:grid-cols-2 bg-porcelain text-ink">
+    <div data-theme={theme} className="relative h-[100dvh] overflow-hidden grid grid-cols-1 grid-rows-[minmax(0,0.85fr)_auto_minmax(0,1.15fr)] lg:grid-rows-1 lg:grid-cols-2 bg-porcelain text-ink">
       <h1 className="sr-only">الملكة — اختار تدخل إزاي</h1>
-      <div className="gate-controls absolute top-[46%] lg:top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 flex items-center gap-2 sm:gap-3 max-w-[calc(100vw-16px)]">
+      <div className="gate-controls relative row-start-2 lg:row-start-auto lg:absolute lg:top-1/2 lg:left-1/2 lg:-translate-x-1/2 lg:-translate-y-1/2 z-20 flex flex-wrap justify-center items-center gap-2 sm:gap-3 px-2 py-2 lg:p-0 bg-porcelain lg:bg-transparent max-w-[calc(100vw-8px)] lg:max-w-[calc(100vw-16px)]">
         <VoiceControl data={data} dark={theme==="dark"} go={(x)=>{ if (nav.some((n)=>n.id===x)) { setScreen(x as Screen); setEntry("full"); } else notify("الشاشة دي مش من صلاحياتك", true); }} posAdd={(productId,qtyMilli)=>{ setVoiceAdd({productId,qtyMilli,nonce:Date.now()}); setScreen("pos"); setEntry("full"); }} posAction={(a)=>{ posAction(a); setScreen("pos"); setEntry("full"); }} notify={notify} refresh={()=>router.refresh()} />
         <LanguageToggle />
         <button title={theme==="dark"?"الوضع الفاتح":"الوضع الغامق"} aria-label="تبديل الثيم" onClick={toggleTheme}
@@ -234,7 +265,7 @@ export default function Shell({ data }: { data: Snapshot }) {
           className="h-[54px] w-[54px] rounded-full grid place-items-center bg-panel text-grey ds-elev-card hover:text-danger"><LogOut size={24}/></button>
       </div>
       <button onClick={()=>setEntry("simple")} aria-label="ادخل بالبسيط"
-        className="bg-brand text-white text-start px-6 sm:px-10 2xl:px-16 py-5 sm:py-8 2xl:py-12 flex flex-col hover:brightness-110 focus-visible:outline-4 focus-visible:-outline-offset-4">
+        className="row-start-1 lg:row-start-auto min-h-0 overflow-hidden bg-brand text-white text-start px-5 sm:px-10 2xl:px-16 py-4 sm:py-8 2xl:py-12 flex flex-col hover:brightness-110 focus-visible:outline-4 focus-visible:-outline-offset-4">
         <span className="flex items-center justify-between">
           <span className="inline-flex items-center gap-3 text-[20px] font-semibold"><Crown size={27}/> الملكة</span>
           <span data-no-i18n className="text-[20px] text-white/85">{data.user.name}</span>
@@ -253,8 +284,8 @@ export default function Shell({ data }: { data: Snapshot }) {
         </span>
       </button>
       <button onClick={()=>setEntry("full")} aria-label="ادخل بكل حاجة"
-        className="bg-porcelain text-ink text-start px-6 sm:px-10 2xl:px-16 py-5 sm:py-8 2xl:py-12 flex flex-col hover:bg-panel focus-visible:outline-4 focus-visible:-outline-offset-4">
-        <span className="flex items-center justify-between text-[18px] sm:text-[20px] font-semibold mt-8 lg:mt-0">
+        className="row-start-3 lg:row-start-auto min-h-0 overflow-hidden bg-porcelain text-ink text-start px-5 sm:px-10 2xl:px-16 py-4 sm:py-8 2xl:py-12 flex flex-col hover:bg-panel focus-visible:outline-4 focus-visible:-outline-offset-4">
+        <span className="flex items-center justify-between gap-3 text-[18px] sm:text-[20px] font-semibold">
           <span>{data.todayLabel}</span><span className="text-grey">كل الفروع</span>
         </span>
         <span className="mt-4 sm:mt-14 block">
@@ -299,7 +330,7 @@ export default function Shell({ data }: { data: Snapshot }) {
     </div>);
 
   return (
-    <div data-theme={dark?"dark":"light"} data-density={touch?"touch":"ops"} className="h-screen overflow-hidden flex bg-porcelain text-ink">
+    <div data-theme={dark?"dark":"light"} data-density={touch?"touch":"ops"} className="h-[100dvh] overflow-hidden flex bg-porcelain text-ink">
       {/* ريل: أيقونات كبيرة في مربعات فاتحة، النشط مارون، شمس واحدة + خروج */}
       <nav aria-label="الشاشات" className="rail shrink-0 min-h-0 w-[72px] sm:w-[82px] xl:w-[90px] bg-rail flex flex-col items-center py-[18px] px-[16px] gap-[10px] overflow-y-auto scroll-thin">
         <div className="flex flex-col items-center gap-[10px]">
@@ -326,7 +357,7 @@ export default function Shell({ data }: { data: Snapshot }) {
       </nav>
       <div className="flex-1 min-w-0 min-h-0 flex flex-col px-4 sm:px-6 xl:px-10 pt-5 xl:pt-7 pb-5 xl:pb-7">
       <header className="shrink-0 flex items-center gap-4 xl:gap-8 relative pb-4 xl:pb-6 flex-wrap">
-        <h1 className="text-[clamp(28px,2.1vw,36px)] font-bold leading-tight">{title}</h1>
+        <h1 className="text-[24px] min-[431px]:text-[clamp(28px,2.1vw,36px)] font-bold leading-tight">{title}</h1>
         {data.demoData && <span className="hidden sm:inline text-[17px] font-semibold text-grey whitespace-nowrap">بيانات تجريبية للعرض</span>}
         {Object.entries(data.meta?.truncated ?? {}).filter(([, v]) => v).length > 0 && (
           <span className="hidden min-[1500px]:inline text-[16px] font-semibold text-warn whitespace-nowrap"
@@ -441,15 +472,15 @@ function FactoryToday({ data, go }: { data: Snapshot; go: (s: Screen) => void })
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-6 items-stretch">
         <section className="bg-brand text-white rounded-[32px] px-5 sm:px-11 py-8 sm:py-10 flex flex-col">
           <div className="text-[21px] text-white/85">تشغيلات النهاردة · المصنع</div>
-          <div className="flex items-baseline gap-5 mt-4"><span className="text-[104px] font-bold leading-none">{ar(runsToday.length)}</span><span className="text-[36px] font-semibold">تشغيلة</span></div>
+          <div className="flex items-baseline gap-5 mt-4"><span className="text-[clamp(56px,14vw,104px)] font-bold leading-none">{ar(runsToday.length)}</span><span className="text-[28px] sm:text-[36px] font-semibold">تشغيلة</span></div>
           <div className="grid grid-cols-2 2xl:grid-cols-4 gap-4 mt-9">
             {[[ "هالك النهاردة", pct(wasteTodayPct, 1) ],
               [ "هالك الفترة", pct(data.owner.wastePct, 1) ],
               [ "تورت للتحضير", ar(toPrep.length) ],
               [ "تكلفة إنتاج اليوم", `${egp(costToday)} ج` ]].map(([l, v]) => (
-              <span key={l} className="block rounded-[20px] bg-white/13 px-6 py-5">
+              <span key={l} className="block min-w-0 rounded-[20px] bg-white/13 px-4 sm:px-6 py-5">
                 <span className="block text-[18px] text-white/80">{l}</span>
-                <span className="block text-[36px] font-bold mt-4 leading-none">{v}</span>
+                <span className="block text-[28px] sm:text-[36px] font-bold mt-4 leading-none break-words">{v}</span>
               </span>))}
           </div>
           <h2 className="text-[30px] font-bold mt-11 mb-6">آخر تشغيلات</h2>
@@ -479,20 +510,20 @@ function FactoryToday({ data, go }: { data: Snapshot; go: (s: Screen) => void })
           </div>
           <div className="mt-6 flex flex-col gap-4 overflow-y-auto scroll-thin pe-1">
             {alerts.map((a) => (
-              <div key={a.text} className="flex items-center gap-5 px-7 py-6 rounded-[22px] bg-panel2 shrink-0">
+              <div key={a.text} className="flex flex-col items-stretch min-[560px]:flex-row min-[560px]:items-center gap-4 min-[560px]:gap-5 px-5 sm:px-7 py-5 sm:py-6 rounded-[22px] bg-panel2 shrink-0">
                 <div className="flex-1 min-w-0">
                   <b className="text-[23px] block leading-snug">{a.text}</b>
                   <span className="block mt-2.5 text-[17px] text-grey">{a.level} · {a.meta}</span>
                 </div>
                 <button onClick={() => go(a.screen)}
-                  className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[18px] shrink-0 ${a.primary
+                  className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[18px] shrink-0 w-full min-[560px]:w-auto ${a.primary
                     ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
                     : "bg-panel text-ink hover:text-accent"}`}>{a.action}</button>
               </div>
             ))}
           </div>
           <div className="mt-auto pt-6 shrink-0">
-            <div className="flex items-center justify-between gap-5 rounded-[22px] bg-panel2 px-7 py-6">
+            <div className="flex flex-col items-stretch min-[560px]:flex-row min-[560px]:items-center justify-between gap-4 min-[560px]:gap-5 rounded-[22px] bg-panel2 px-5 sm:px-7 py-5 sm:py-6">
               <div className="min-w-0">
                 <b className="text-[21px] block leading-snug">تحويلات ورسايل</b>
                 <span className="block mt-2 text-[17px] text-grey">
@@ -500,7 +531,7 @@ function FactoryToday({ data, go }: { data: Snapshot; go: (s: Screen) => void })
                 </span>
               </div>
               <button onClick={() => go("branches")}
-                className="min-h-[54px] px-7 rounded-[16px] bg-panel font-bold text-[18px] shrink-0 hover:text-accent">التحويلات</button>
+                className="min-h-[54px] px-7 rounded-[16px] bg-panel font-bold text-[18px] shrink-0 w-full min-[560px]:w-auto hover:text-accent">التحويلات</button>
             </div>
           </div>
         </section>
@@ -651,15 +682,15 @@ function CashierToday({ data, day, setDay, go }: {
               [ "تورت مفتوحة", ar(openCakes.length) ],
               [ "عربون معانا", `${egp(deposits)} ج` ],
               [ "باقي عند التسليم", `${egp(balance)} ج` ]].map(([l, v]) => (
-              <span key={l} className="block rounded-[20px] bg-white/13 px-6 py-5">
+              <span key={l} className="block min-w-0 rounded-[20px] bg-white/13 px-4 sm:px-6 py-5">
                 <span className="block text-[18px] text-white/80">{l}</span>
-                <span className="block text-[36px] font-bold mt-4 leading-none">{v}</span>
+                <span className="block text-[28px] sm:text-[36px] font-bold mt-4 leading-none break-words">{v}</span>
               </span>))}
           </div>
           <h2 className="text-[30px] font-bold mt-11 mb-6">فرعك من هدف اليوم</h2>
-          <div className="flex items-baseline justify-between text-[20px]">
-            <span className="font-semibold">{branch?.name}</span>
-            <span className="text-white/85">{pct(targetPct)}</span>
+          <div className="flex items-baseline justify-between gap-4 text-[20px]">
+            <span className="font-semibold min-w-0">{branch?.name}</span>
+            <span className="text-white/85 shrink-0 whitespace-nowrap">{pct(targetPct)}</span>
           </div>
           <div className="h-[14px] rounded-full bg-white/25 mt-3 overflow-hidden" role="progressbar" aria-label={`${branch?.name} من الهدف`} aria-valuenow={Math.round(targetPct)} aria-valuemin={0} aria-valuemax={100}>
             <div className="h-full rounded-full bg-white" style={{ width: `${Math.min(100, Math.max(0, targetPct))}%` }} />
@@ -677,13 +708,13 @@ function CashierToday({ data, day, setDay, go }: {
           </div>
           <div className="mt-6 flex flex-col gap-4 overflow-y-auto scroll-thin pe-1">
             {alerts.map((a) => (
-              <div key={a.text} className="flex items-center gap-5 px-7 py-6 rounded-[22px] bg-panel2 shrink-0 flex-wrap">
-                <div className="flex-1 min-w-[200px]">
+              <div key={a.text} className="flex flex-col items-stretch min-[560px]:flex-row min-[560px]:items-center gap-4 min-[560px]:gap-5 px-5 sm:px-7 py-5 sm:py-6 rounded-[22px] bg-panel2 shrink-0">
+                <div className="flex-1 min-w-0">
                   <b className="text-[23px] block leading-snug">{a.text}</b>
                   <span className="block mt-2.5 text-[17px] text-grey">{a.level} · {a.meta}</span>
                 </div>
                 <button onClick={() => go(a.screen)}
-                  className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[18px] shrink-0 ${a.primary
+                  className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[18px] shrink-0 w-full min-[560px]:w-auto ${a.primary
                     ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
                     : "bg-panel text-ink hover:text-accent"}`}>{a.action}</button>
               </div>
@@ -835,18 +866,18 @@ function Today({ data, branchId, setBranchId, day, setDay, go }: {
           <div className="grid grid-cols-2 2xl:grid-cols-4 gap-4 mt-9">
             {[[ "فواتير اليوم", ar(invoices) ],[ "هامش الفترة", pct(margin) ],
               [ "الهالك", pct(wastePct, 1) ],[ "الأدراج دلوقتي", `${egp(data.shifts.filter(x=>x.status==="OPEN"&&(branchId==="all"||x.branchId===branchId)).reduce((a,x)=>a+(x.expectedNowPiasters??0),0))} ج` ]].map(([l,v])=>(
-              <span key={l} className="block rounded-[20px] bg-white/13 px-6 py-5">
+              <span key={l} className="block min-w-0 rounded-[20px] bg-white/13 px-4 sm:px-6 py-5">
                 <span className="block text-[18px] text-white/80">{l}</span>
-                <span className="block text-[36px] font-bold mt-4 leading-none">{v}</span>
+                <span className="block text-[28px] sm:text-[36px] font-bold mt-4 leading-none break-words">{v}</span>
               </span>))}
           </div>
           <h2 className="text-[30px] font-bold mt-11 mb-6">الفروع من الهدف</h2>
           <div className="flex flex-col gap-7">
             {branchRows.map(r=>(
               <div key={r.branchId}>
-                <div className="flex items-baseline justify-between text-[20px]">
-                  <span className="font-semibold">{r.branchName}</span>
-                  <span className="text-white/85">{pct(r.targetPct)}</span>
+                <div className="flex items-baseline justify-between gap-4 text-[20px]">
+                  <span className="font-semibold min-w-0">{r.branchName}</span>
+                  <span className="text-white/85 shrink-0 whitespace-nowrap">{pct(r.targetPct)}</span>
                 </div>
                 <div className="h-[14px] rounded-full bg-white/25 mt-3 overflow-hidden" role="progressbar" aria-label={`${r.branchName} من الهدف`} aria-valuenow={Math.round(r.targetPct)} aria-valuemin={0} aria-valuemax={100}>
                   <div className="h-full rounded-full bg-white" style={{width:`${Math.min(100,Math.max(0,r.targetPct))}%`}}/>
@@ -866,13 +897,13 @@ function Today({ data, branchId, setBranchId, day, setDay, go }: {
           </div>
           <div className="mt-6 flex flex-col gap-4 overflow-y-auto scroll-thin pe-1">
             {alerts.map((a) => (
-              <div key={a.text} className="flex items-center gap-5 px-7 py-6 rounded-[22px] bg-panel2 shrink-0">
+              <div key={a.text} className="flex flex-col items-stretch min-[560px]:flex-row min-[560px]:items-center gap-4 min-[560px]:gap-5 px-5 sm:px-7 py-5 sm:py-6 rounded-[22px] bg-panel2 shrink-0">
                 <div className="flex-1 min-w-0">
                   <b className="text-[23px] block leading-snug">{a.text}</b>
                   <span className="block mt-2.5 text-[17px] text-grey">{a.level} · {a.meta}</span>
                 </div>
                 <button onClick={() => go(a.screen)}
-                  className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[18px] shrink-0 ${a.primary
+                  className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[18px] shrink-0 w-full min-[560px]:w-auto ${a.primary
                     ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
                     : "bg-panel text-ink hover:text-accent"}`}>{a.action}</button>
               </div>
@@ -886,7 +917,7 @@ function Today({ data, branchId, setBranchId, day, setDay, go }: {
       <div className="mt-5"><OpsPlan data={data} go={(s) => go(s as Screen)} compact /></div>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-5 pb-2">
         <section className="bg-panel rounded-[32px] px-5 sm:px-8 py-7 sm:py-8">
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-[26px] font-bold">طلبات التورت حسب الحالة</h2>
             <button onClick={() => go("cakes")} className="min-h-[48px] px-5 rounded-[14px] bg-panel2 text-[17px] font-bold hover:text-accent shrink-0">افتح الطلبات</button>
           </div>
@@ -985,8 +1016,10 @@ function Owner({ data, go }: { data: Snapshot; go: (s: Screen) => void }) {
     const text = en ? translateText(lines.join("\n")) : lines.join("\n");
     const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
     const a = document.createElement("a"); a.href = url;
-    a.download = en ? "almaleka-owner-report.txt" : "تقرير-المالك.txt"; a.click();
-    URL.revokeObjectURL(url);
+    a.download = en ? "almaleka-owner-report.txt" : "تقرير-المالك.txt";
+    document.body.appendChild(a); a.click(); a.remove();
+    // التأجيل مقصود: الإلغاء الفوري بيبوّظ التنزيل في متصفحات بتلتقط الرابط بعد الضغطة
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
   };
 
   const attention = [
@@ -1006,13 +1039,13 @@ function Owner({ data, go }: { data: Snapshot; go: (s: Screen) => void }) {
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-6 items-stretch">
         {/* بطل المبيعات الغامق */}
         <section className="bg-panel rounded-[32px] px-5 sm:px-11 py-8 sm:py-10 flex flex-col">
-          <div className="flex items-start justify-between gap-5">
+          <div className="flex flex-col min-[560px]:flex-row items-stretch min-[560px]:items-start justify-between gap-4 min-[560px]:gap-5">
             <div>
               <div className="text-[21px] text-grey">مبيعات آخر ٢٥ يوم</div>
               <div className="text-[clamp(42px,11vw,96px)] lg:text-[clamp(52px,5.2vw,96px)] font-bold leading-tight mt-4 break-words">{egp(o.monthSalesPiasters)} <span className="text-[34px] font-semibold">ج</span></div>
             </div>
             <button onClick={exportReport}
-              className="inline-flex items-center gap-2.5 bg-ink text-porcelain text-[18px] font-bold rounded-[16px] px-7 min-h-[56px] shrink-0 hover:opacity-90">
+              className="inline-flex items-center justify-center gap-2.5 bg-ink text-porcelain text-[18px] font-bold rounded-[16px] px-7 min-h-[56px] shrink-0 hover:opacity-90">
               <Share size={20} /> تصدير التقرير
             </button>
           </div>
@@ -1031,20 +1064,20 @@ function Owner({ data, go }: { data: Snapshot; go: (s: Screen) => void }) {
             {[[ "الهامش", pct(margin) ],[ "الهالك", pct(o.wastePct, 1) ],
               [ "الأدراج", `${egp(o.drawerCashPiasters)} ج` ],
               [ "متوسط فاتورة اليوم", `${egp(avgInvoice)} ج` ]].map(([l,v])=>(
-              <span key={l} className="block rounded-[20px] bg-panel2 px-6 py-5">
+              <span key={l} className="block min-w-0 rounded-[20px] bg-panel2 px-4 sm:px-6 py-5">
                 <span className="block text-[18px] text-grey">{l}</span>
-                <span className="block text-[34px] font-bold mt-4 leading-none">{v}</span>
+                <span className="block text-[28px] sm:text-[34px] font-bold mt-4 leading-none break-words">{v}</span>
               </span>))}
           </div>
         </section>
 
         {/* أداء الفروع + انتباه */}
         <section className="bg-panel rounded-[32px] px-5 sm:px-9 py-7 sm:py-9 flex flex-col min-h-0">
-          <div className="flex items-center justify-between gap-4 shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
             <h2 className="text-[32px] font-bold">أداء الفروع</h2>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="اسم فرع…"
               aria-label="فلتر الفروع"
-              className="bg-panel2 rounded-full h-[52px] px-6 outline-none text-[17px] placeholder:text-faint w-[180px]" />
+              className="bg-panel2 rounded-full h-[52px] px-6 outline-none text-[17px] placeholder:text-faint w-[150px] sm:w-[180px] min-w-0" />
           </div>
           <div className="mt-7 flex flex-col gap-7 overflow-y-auto scroll-thin pe-1">
             {rows.map((r) => {
@@ -1076,13 +1109,13 @@ function Owner({ data, go }: { data: Snapshot; go: (s: Screen) => void }) {
           <h2 className="text-[32px] font-bold mt-10 mb-6 shrink-0">انتباه</h2>
           <div className="flex flex-col gap-4">
             {attention.map((a) => (
-              <div key={a.text} className="flex items-center gap-5 px-7 py-6 rounded-[22px] bg-panel2">
+              <div key={a.text} className="flex flex-col items-stretch min-[560px]:flex-row min-[560px]:items-center gap-4 min-[560px]:gap-5 px-5 sm:px-7 py-5 sm:py-6 rounded-[22px] bg-panel2">
                 <div className="flex-1 min-w-0">
                   <b className="text-[23px] block leading-snug">{a.text}</b>
                   <span className="block mt-2.5 text-[17px] text-grey">{a.meta}</span>
                 </div>
                 <button onClick={() => go(a.screen)}
-                  className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[18px] shrink-0 ${a.primary
+                  className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[18px] shrink-0 w-full min-[560px]:w-auto ${a.primary
                     ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
                     : "bg-ink text-porcelain hover:opacity-90"}`}>{a.action}</button>
               </div>

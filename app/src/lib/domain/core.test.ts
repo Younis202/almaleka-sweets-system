@@ -1,8 +1,9 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   allocateFefo, auditHash, cakeMoney, can, dequeueSales, enqueueSale,
   canManageUser, marginPct, pinGateRequired, productionResult, recipeBatchCost,
-  saleTotals, shiftVariance, verifyAuditChain, type QueuedSale,
+  managerApprovalHash, saleTotals, sha256Hex, shiftVariance, verifyAuditChain, type QueuedSale,
 } from "./core";
 
 describe("تكلفة الوصفة والهالك", () => {
@@ -133,5 +134,24 @@ describe("طابور الأوفلاين", () => {
     q = enqueueSale(q, sale("k1", "2026-12-25T09:00:00Z"));
     expect(q.map((s) => s.idempotencyKey)).toEqual(["k1", "k2"]);
     expect(dequeueSales(q, ["k1"]).map((s) => s.idempotencyKey)).toEqual(["k2"]);
+  });
+});
+
+describe("بصمة SHA-256 النقية وبصمة موافقة المدير", () => {
+  it("مطابقة لـnode:crypto على الفاضي والعربي والطويل — core صالح للمتصفح", () => {
+    for (const t of ["", "abc", "هالك بايت — سبب الإلغاء", "x".repeat(500)])
+      expect(sha256Hex(t)).toBe(createHash("sha256").update(t).digest("hex"));
+  });
+  it("نفس العملية نفس البصمة مهما ترتيب المفاتيح، وأي حقل مؤثر بيغيّرها", () => {
+    const a = managerApprovalHash("inventory.waste",
+      { branchId: "b1", productId: "p1", ingredientId: null, qtyMilli: 1000, reason: "بايت" });
+    expect(managerApprovalHash("inventory.waste",
+      { reason: "بايت", qtyMilli: 1000, ingredientId: null, productId: "p1", branchId: "b1" })).toBe(a);
+    expect(managerApprovalHash("inventory.waste",
+      { branchId: "b1", productId: "p1", ingredientId: null, qtyMilli: 10000, reason: "بايت" })).not.toBe(a);
+    expect(managerApprovalHash("drawer.cashOut",
+      { branchId: "b1", kind: "DEPOSIT", amountPiasters: 1000, note: null }))
+      .not.toBe(managerApprovalHash("drawer.cashOut",
+        { branchId: "b1", kind: "DRAWING", amountPiasters: 1000, note: null }));
   });
 });

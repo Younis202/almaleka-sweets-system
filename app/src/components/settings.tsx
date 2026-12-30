@@ -1,7 +1,7 @@
 "use client";
 /** الإعدادات والمستخدمون — مخطط ١٥: ٣ ألواح: مستخدمون وصلاحيات صفوف
  *  كبيرة (المالك مارون)، أسعار وأهداف بحفظ واحد، وخصوصية وتدقيق. */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, pct, unitLabel } from "@/lib/format";
@@ -16,7 +16,7 @@ import { useAction, type Notify } from "./use-action";
 import Catalog from "./catalog";
 import { ROLE_LABEL, ROLES, canManageUser, type Role } from "@/lib/domain/core";
 
-const edgeInput = "w-[118px] sm:w-[150px] h-[60px] bg-panel rounded-[16px] px-4 text-center text-[22px] font-bold outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint shrink-0";
+const edgeInput = "w-[104px] sm:w-[150px] h-[60px] bg-panel rounded-[16px] px-4 text-center text-[22px] font-bold outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint shrink-0";
 function BigField({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block min-w-0">
@@ -47,7 +47,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
   const [editId, setEditId] = useState<string | null>(null);
   const [resetPin, setResetPin] = useState("");
   const [gate, setGate] = useState<null | { title: string; action: string;
-    binding?: { entityId?: string; amountPiasters?: number };
+    binding?: { entityId?: string; amountPiasters?: number; payloadHash?: string };
     exec: (token: string) => void }>(null);
   const settingOf = (k: string) => data.settings.find((x) => x.key === k)?.value ?? "";
   const [ops, setOps] = useState({
@@ -63,6 +63,29 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
       ? String(Number(settingOf("ops.packQtyMilli")) / 1000) : "",
   });
   const { pending, run } = useAction(notify);
+  const [touch, setTouch] = useState(false);
+  const [highlightId, setHighlightId] = useState("");
+  useEffect(() => {
+    try { setTouch(localStorage.getItem("almaleka-density") === "touch"); } catch {}
+    const apply = (kind?: string, id?: string) => {
+      let k = kind, i = id;
+      if (!i) { try { const h = JSON.parse(sessionStorage.getItem("almaleka-highlight") ?? "null");
+        if (h && Date.now() - h.at < 120_000) { k = h.kind; i = h.id; } } catch {} }
+      if (k !== "user" || !i) return;
+      setHighlightId(i);
+      setTimeout(() => document.getElementById(`settings-user-${i}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "center" }), 120);
+    };
+    apply();
+    const on = (e: Event) => { const d = (e as CustomEvent).detail ?? {}; apply(d.kind, d.id); };
+    window.addEventListener("almaleka-highlight", on);
+    return () => window.removeEventListener("almaleka-highlight", on);
+  }, []);
+  const toggleTouch = () => {
+    const next = !touch; setTouch(next);
+    try { localStorage.setItem("almaleka-density", next ? "touch" : "ops");
+      window.dispatchEvent(new Event("almaleka-density")); } catch {}
+  };
 
   const isOwner = data.user.role === "OWNER";
   const users = [...data.users].sort((a, b) =>
@@ -125,7 +148,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto scroll-thin pe-1">
-    <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 xl:min-h-[calc(100vh-220px)]">
+    <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 xl:min-h-[calc(100dvh-220px)]">
       <Panel className="min-h-0">
         <PanelTitle title="المستخدمون والصلاحيات" />
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 flex flex-col gap-4">
@@ -133,12 +156,12 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
             const hero = u.id === ownerId;
             const editing = editId === u.id;
             return (
-              <div key={u.id}
-                className={`rounded-[22px] px-7 py-6 shrink-0 ${hero ? "bg-pinksoft ring-2 ring-accent/35" : "bg-panel2"}`}>
-                <div className="flex items-center gap-5">
+              <div key={u.id} id={`settings-user-${u.id}`}
+                className={`rounded-[22px] px-5 sm:px-7 py-6 shrink-0 ${highlightId === u.id ? "ring-4 ring-accent bg-pinksoft" : hero ? "bg-pinksoft ring-2 ring-accent/35" : "bg-panel2"}`}>
+                <div className="flex flex-col min-[560px]:flex-row min-[560px]:items-center gap-4 min-[560px]:gap-5">
                   <div className="flex-1 min-w-0">
                     <div data-no-i18n className="text-[23px] font-bold leading-snug">{u.name}</div>
-                    <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(120px,1fr))"}}>
+                    <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(120px,46%),1fr))"}}>
                       <div className="fact"><span>الدور</span><b>{ROLE_LABEL[u.role as Role] ?? u.role}</b></div>
                       <div className="fact"><span>المكان</span><b data-no-i18n>{hero ? "كل حاجة" : u.branchName ?? "كل الفروع"}</b></div>
                       <div className="fact"><span>الحالة</span><b className={!u.active && !hero ? "text-danger" : ""}>{u.active ? "نشط" : "موقوف"}</b></div>
@@ -146,17 +169,18 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
                     </div>
                   </div>
                   {canManageUser(data.user.role, u.role) ? (
-                  <button disabled={pending} onClick={() => { setEditId(editing ? null : u.id); setResetPin(""); }}
-                    className={`h-[56px] px-7 rounded-[16px] text-[18px] font-bold whitespace-nowrap shrink-0 disabled:opacity-45 ${hero ? "bg-panel text-accent ds-elev-accent" : "bg-panel text-accent hover:bg-pinksoft"}`}>
+                  <button disabled={pending} aria-expanded={editing} aria-controls={`settings-edit-${u.id}`}
+                    onClick={() => { setEditId(editing ? null : u.id); setResetPin(""); }}
+                    className={`h-[56px] px-7 rounded-[16px] text-[18px] font-bold whitespace-nowrap shrink-0 w-full min-[560px]:w-auto disabled:opacity-45 ${hero ? "bg-panel text-accent ds-elev-accent" : "bg-panel text-accent hover:bg-pinksoft"}`}>
                     {editing ? "اقفل" : "عدّل"}
                   </button>
                   ) : (
-                  <span className="h-[56px] px-6 rounded-[16px] bg-panel/60 text-grey text-[17px] font-bold inline-flex items-center shrink-0">من المالك</span>
+                  <span className="h-[56px] px-6 rounded-[16px] bg-panel/60 text-grey text-[17px] font-bold inline-flex items-center justify-center shrink-0 w-full min-[560px]:w-auto">من المالك</span>
                   )}
                 </div>
                 {editing && (
-                  <div className="mt-5 flex flex-col gap-4">
-                    <div className="flex items-end gap-3">
+                  <div id={`settings-edit-${u.id}`} className="mt-5 flex flex-col gap-4">
+                    <div className="flex flex-col min-[480px]:flex-row min-[480px]:items-end gap-3">
                       <div className="flex-1">
                         <BigField label="رقم مؤقت جديد">
                           <input value={resetPin} onChange={(e) => setResetPin(pinDigits(e.target.value))} inputMode="numeric"
@@ -200,7 +224,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
         </div>
         <div className="shrink-0 px-5 sm:px-8 py-6">
           {userForm ? (
-            <div className="flex flex-col gap-4">
+            <div id="settings-user-form" className="flex flex-col gap-4">
               <BigField label="الاسم">
                 <input value={name} onChange={(e) => setName(e.target.value)} className={bigInput} placeholder="اسم الموظف" />
               </BigField>
@@ -236,7 +260,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
               </div>
             </div>
           ) : (
-            <button onClick={() => setUserForm(true)}
+            <button onClick={() => setUserForm(true)} aria-expanded={userForm} aria-controls="settings-user-form"
               className="w-full h-[64px] rounded-[18px] bg-panel2 text-ink text-[20px] font-bold hover:bg-pinksoft">
               + مستخدم جديد
             </button>
@@ -248,7 +272,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
         <PanelTitle title="أسعار الأصناف وأهداف الفروع" />
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 flex flex-col gap-4">
           {data.products.filter((p) => p.active).map((p) => (
-            <div key={p.id} className="flex items-center gap-5 rounded-[22px] bg-panel2 px-7 py-6 shrink-0">
+            <div key={p.id} className="flex items-center gap-3 sm:gap-5 rounded-[22px] bg-panel2 px-4 sm:px-7 py-5 sm:py-6 shrink-0">
               <div className="flex-1 min-w-0">
                 <div className="text-[23px] font-bold leading-snug">{p.name}</div>
                 <div className="text-[17px] text-grey mt-2">لكل {unitLabel(p.sellBy)} · الحالي {egp(p.pricePiasters)} ج</div>
@@ -260,7 +284,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
           ))}
           <h3 className="text-[22px] font-bold leading-snug pt-3">أهداف الفروع وحد الهالك</h3>
           {shops.map((b) => (
-            <div key={b.id} className="flex items-center gap-5 rounded-[22px] bg-panel2 px-7 py-6 shrink-0">
+            <div key={b.id} className="flex items-center gap-3 sm:gap-5 rounded-[22px] bg-panel2 px-4 sm:px-7 py-5 sm:py-6 shrink-0">
               <div className="flex-1 min-w-0">
                 <div className="text-[23px] font-bold leading-snug">هدف {b.name}</div>
                 <div className="text-[17px] text-grey mt-2">في اليوم · الحالي {egp(b.targetPiasters)} ج</div>
@@ -270,7 +294,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
                 inputMode="decimal" aria-label={`هدف ${b.name} الجديد (ج)`} className={edgeInput} />
             </div>
           ))}
-          <div className="flex items-center gap-5 rounded-[22px] bg-panel2 px-7 py-6 shrink-0">
+          <div className="flex items-center gap-3 sm:gap-5 rounded-[22px] bg-panel2 px-4 sm:px-7 py-5 sm:py-6 shrink-0">
             <div className="flex-1 min-w-0">
               <div className="text-[23px] font-bold leading-snug">حد الهالك</div>
               <div className="text-[17px] text-grey mt-2">الحالي {pct(data.wasteLimitBps / 100)} — فوقه بيتنبّه المالك</div>
@@ -288,7 +312,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
             ["shelfLife", "صلاحية الخامات (يوم)", "مثال: ٣٠"],
             ["packQty", "حجم عبوة الشراء (وحدة)", "مثال: ٢٥"],
           ] as const).map(([k, label, ph]) => (
-            <div key={k} className="flex items-center gap-5 rounded-[22px] bg-panel2 px-7 py-6 shrink-0">
+            <div key={k} className="flex items-center gap-3 sm:gap-5 rounded-[22px] bg-panel2 px-4 sm:px-7 py-5 sm:py-6 shrink-0">
               <div className="flex-1 min-w-0">
                 <div className="text-[23px] font-bold leading-snug">{label}</div>
                 <div className="text-[17px] font-semibold text-accent mt-2.5">
@@ -325,10 +349,10 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
       <Panel className="min-h-0">
         <PanelTitle title="الخصوصية والتدقيق" />
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 pb-7 flex flex-col gap-4">
-          <div className="flex items-center gap-5 rounded-[22px] bg-panel2 px-7 py-6 shrink-0">
+          <div className="flex flex-col min-[560px]:flex-row min-[560px]:items-center gap-4 min-[560px]:gap-5 rounded-[22px] bg-panel2 px-5 sm:px-7 py-6 shrink-0">
             <div className="flex-1 min-w-0">
               <div className="text-[23px] font-bold leading-snug">أرقام عملاء التورت</div>
-              <div className="facts compact in-row mt-3">
+              <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(120px,46%),1fr))"}}>
                 <div className="fact"><span>المسح بعد التسليم</span><b>{ar(180)} يوم</b></div>
                 <div className="fact"><span>الطلب نفسه</span><b>بيبقى للحسابات</b></div>
                 <div className="fact"><span>اللي بيتمسح</span><b>الرقم بس + تدقيق</b></div>
@@ -337,18 +361,31 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
             <button disabled={pending} onClick={() => setGate({ title: "مسح أرقام العملاء القديمة",
               action: "settings",
               exec: (token) => run(() => anonymizeOldPhonesAction(180, token)) })}
-              className="h-[56px] px-6 rounded-[16px] bg-panel text-accent text-[18px] font-bold whitespace-nowrap shrink-0 hover:bg-pinksoft disabled:opacity-45">
+              className="h-[56px] px-6 rounded-[16px] bg-panel text-accent text-[18px] font-bold whitespace-nowrap shrink-0 w-full min-[560px]:w-auto hover:bg-pinksoft disabled:opacity-45">
               نفّذ المسح
             </button>
           </div>
-          <div className="flex items-center gap-5 rounded-[22px] bg-panel2 px-7 py-6 shrink-0">
+          <div className="flex flex-col min-[560px]:flex-row min-[560px]:items-center gap-4 min-[560px]:gap-5 rounded-[22px] bg-panel2 px-5 sm:px-7 py-6 shrink-0">
+            <div className="flex-1 min-w-0">
+              <div className="text-[23px] font-bold leading-snug">كثافة اللمس</div>
+              <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(120px,46%),1fr))"}}>
+                <div className="fact"><span>الوضع</span><b>{touch ? "لمس — أزرار أكبر" : "تشغيل — كثافة عادية"}</b></div>
+                <div className="fact"><span>بيتحفظ</span><b>على الجهاز ده</b></div>
+              </div>
+            </div>
+            <button role="switch" aria-checked={touch} onClick={toggleTouch}
+              className="h-[56px] px-6 rounded-[16px] bg-panel text-accent text-[18px] font-bold whitespace-nowrap shrink-0 w-full min-[560px]:w-auto hover:bg-pinksoft">
+              {touch ? "شغّالة" : "شغّلها"}
+            </button>
+          </div>
+          <div className="flex items-center gap-3 sm:gap-5 rounded-[22px] bg-panel2 px-4 sm:px-7 py-5 sm:py-6 shrink-0">
             <div className="flex-1 min-w-0">
               <div className="text-[23px] font-bold leading-snug">سجل التدقيق</div>
               <div className="text-[17px] text-grey mt-2">{ar(data.audit[0]?.seq ?? 0)} حدث · مربوط بسلسلة</div>
             </div>
             <div className="text-[28px] font-bold text-accent whitespace-nowrap shrink-0">{pct(data.wasteLimitBps / 100)}</div>
           </div>
-          <div className="rounded-[22px] bg-panel2 px-7 py-6 shrink-0">
+          <div className="rounded-[22px] bg-panel2 px-5 sm:px-7 py-6 shrink-0">
             <div className="text-[23px] font-bold leading-snug">
               {data.demoData ? "بيانات تجريبية للعرض" : "تشغيل حقيقي"}
             </div>
@@ -365,7 +402,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
               <div className="text-[17px] text-grey mt-2 leading-relaxed">
                 <span data-no-i18n>{d.userName}{d.branchName ? ` · ${d.branchName}` : ""}</span> · {egp(d.totalPiasters)} · محاولات {ar(d.attempts)}
               </div>
-              <div className="flex gap-3 mt-4">
+              <div className="flex flex-wrap gap-3 mt-4">
                 <button disabled={pending} onClick={() => setGate({ title: "إعادة فاتورة أوفلاين مرفوضة",
                   action: "deadletter-review", binding: { entityId: d.id },
                   exec: (token) => run(() => deadLetterRetryAction(d.id, token)) })}
@@ -381,7 +418,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
 
           <h3 className="text-[22px] font-bold leading-snug pt-3">آخر أحداث التدقيق</h3>
           {data.audit.slice(0, 10).map((a) => (
-            <div key={a.seq} className="flex items-center gap-5 rounded-[18px] bg-panel2 px-6 py-5 shrink-0">
+            <div key={a.seq} className="flex items-center gap-3 sm:gap-5 rounded-[18px] bg-panel2 px-4 sm:px-6 py-5 shrink-0">
               <div className="flex-1 min-w-0">
                 <div data-no-i18n className="text-[19px] font-semibold leading-snug">{a.summary}</div>
                 <div className="text-[17px] text-grey mt-2">{new Date(a.createdAt).toLocaleDateString(locale === "en" ? "en-GB" : "ar-EG")}</div>

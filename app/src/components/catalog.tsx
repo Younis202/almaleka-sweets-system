@@ -6,7 +6,7 @@ import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum } from "@/lib/format";
 import { Panel, PinGate, bigInputSm as bigInput, useIdempotencyKey } from "./shared";
 import { bpsOf, intOkOrEmpty, milliOf, moneyOk, moneyOkOrEmpty, pctOkOrEmpty, piastersOf, qtyOk, qtyOkOrEmpty } from "./money-input";
-import { roleCap } from "@/lib/domain/core";
+import { managerApprovalHash, roleCap } from "@/lib/domain/core";
 import {
   branchCreateAction, productCreateAction, recipeCreateAction,
   supplierCreateAction, supplierPayAction, supplierRefundAction, ingredientCreateAction,
@@ -29,7 +29,7 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
   const payKey = useIdempotencyKey();
   const createKey = useIdempotencyKey();
   const [gate, setGate] = useState<null | { title: string; action: string; manager?: boolean;
-    binding?: { entityId?: string; amountPiasters?: number };
+    binding?: { entityId?: string; amountPiasters?: number; payloadHash?: string };
     exec: (token: string) => void }>(null);
   const [tab, setTab] = useState<"product" | "recipe" | "ingredient" | "branch" | "supplier" | "pay" | "edit">("product");
   const [p, setP] = useState({ name: "", category: data.categories[0] ?? "شرقي", sellBy: "WEIGHT", price: "", shelf: "3", min: "" });
@@ -39,13 +39,14 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
   const [lines, setLines] = useState<{ ingredientId: string; qty: string }[]>([{ ingredientId: activeIngredients[0]?.id ?? "", qty: "" }]);
   const [b, setB] = useState({ name: "", target: "" });
   const [s, setS] = useState({ name: "", phone: "" });
-  const [pay, setPay] = useState({ supplierId: data.suppliers.find((x) => x.active)?.id ?? "", amount: "", method: "CASH", note: "" });
+  const [pay, setPay] = useState({ supplierId: data.suppliers.find((x) => x.active)?.id ?? "", amount: "", method: "CASH", note: "",
+    branchId: data.user.branchId ?? data.branches.find((b) => b.kind === "SHOP")?.id ?? data.branches[0]?.id ?? "" });
   const [ing, setIng] = useState({ name: "", baseUnit: "KG", cost: "", min: "" });
   const due = data.ops.supplierBalances.find((x) => x.supplierId === pay.supplierId);
 
   const tabs = [["product", "صنف جديد"], ["recipe", "وصفة جديدة"], ["ingredient", "خامة جديدة"], ["branch", "فرع جديد"], ["supplier", "مورد جديد"], ["pay", "دفع مورد"], ["edit", "تعديل وإيقاف"]] as const;
   const catalogGate = (title: string, exec: (token: string) => void,
-    binding?: { entityId?: string; amountPiasters?: number }) =>
+    binding?: { entityId?: string; amountPiasters?: number; payloadHash?: string }) =>
     setGate({ title, action: "catalog", binding, exec });
 
   return (
@@ -95,7 +96,7 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
               <F label="الصنف">
                 <select aria-label="الصنف" value={r.productId || noRecipe[0].id} onChange={(e) => setR({ ...r, productId: e.target.value })} className={`${bigInput} cursor-pointer`}>
-                  {noRecipe.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                  {noRecipe.map((x) => <option key={x.id} value={x.id}>{x.name}{data.recipes.some((r) => r.productId === x.id && !r.active) ? " — وصفة متوقفة هتتفعّل" : ""}</option>)}
                 </select>
               </F>
               <F label="التشغيلة"><input aria-label="التشغيلة" value={r.label} onChange={(e) => setR({ ...r, label: e.target.value })} className={bigInput} /></F>
@@ -211,23 +212,37 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
                 <p className="rounded-[20px] bg-panel2 px-7 py-6 text-[18px] text-grey">مفيش موردين لسه — اعمل مورد من تبويب «مورد جديد».</p>
               )}
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5 items-end">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-5 items-end">
               <F label="المبلغ (ج)"><input aria-label="المبلغ (ج)" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} inputMode="decimal" className={`${bigInput} text-[24px] font-bold`} placeholder="٠" /></F>
               <F label="طريقة الدفع">
                 <select aria-label="طريقة الدفع" value={pay.method} onChange={(e) => setPay({ ...pay, method: e.target.value })} className={`${bigInput} cursor-pointer`}>
                   <option value="CASH">نقدي</option><option value="BANK">بنك / محفظة</option>
                 </select>
               </F>
+              <F label="فرع الدرج — للكاش">
+                <select aria-label="فرع الدرج" value={pay.branchId} disabled={pay.method !== "CASH" || (!!data.user.branchId && data.user.role !== "OWNER")}
+                  onChange={(e) => setPay({ ...pay, branchId: e.target.value })} className={`${bigInput} cursor-pointer disabled:opacity-45`}>
+                  {(data.user.branchId && data.user.role !== "OWNER"
+                    ? data.branches.filter((b) => b.id === data.user.branchId)
+                    : data.branches).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+              </F>
               <F label="ملحوظة"><input aria-label="ملحوظة" value={pay.note} onChange={(e) => setPay({ ...pay, note: e.target.value })} className={bigInput} placeholder="دفعة من حساب…" /></F>
-              <button disabled={pending || !moneyOk(pay.amount) || piastersOf(pay.amount) <= 0 || !due || due.duePiasters === 0 || piastersOf(pay.amount) > Math.abs(due.duePiasters)} className={primary}
+              <button disabled={pending || !moneyOk(pay.amount) || piastersOf(pay.amount) <= 0 || !due || due.duePiasters === 0 || piastersOf(pay.amount) > Math.abs(due.duePiasters) || (pay.method === "CASH" && !pay.branchId)} className={primary}
                 onClick={() => {
                   const amountPiasters = piastersOf(pay.amount);
+                  const branchId = pay.method === "CASH" ? pay.branchId || undefined : undefined;
                   const binding = { entityId: pay.supplierId, amountPiasters };
                   const refund = (due?.duePiasters ?? 0) < 0;
+                  const managerBinding = { ...binding,
+                    payloadHash: managerApprovalHash(refund ? "supplier.refund" : "supplier.pay", {
+                      supplierId: pay.supplierId, amountPiasters,
+                      method: pay.method, note: pay.note || null,
+                      branchId: branchId ?? null }) };
                   const exec = (stepToken: string, managerToken?: string) =>
                     run(() => (refund ? supplierRefundAction : supplierPayAction)({
                       supplierId: pay.supplierId, amountPiasters,
-                      method: pay.method, note: pay.note || undefined,
+                      method: pay.method, note: pay.note || undefined, branchId,
                       idempotencyKey: payKey.key, stepUpToken: stepToken, managerToken }),
                       () => { payKey.rotate(); setPay({ ...pay, amount: "", note: "" }); });
                   const stepGate = (managerToken?: string) => setGate({
@@ -237,7 +252,7 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
                   if (amountPiasters > roleCap(data.user.role, "purchaseTotalPiasters"))
                     setGate({ title: refund ? "موافقة مدير على استرداد المورد" : "موافقة مدير على دفع المورد",
                       action: "manager-approve",
-                      manager: true, binding, exec: (mt) => stepGate(mt) });
+                      manager: true, binding: managerBinding, exec: (mt) => stepGate(mt) });
                   else stepGate();
                 }}>
                 {pending ? "بيسجّل…" : (due?.duePiasters ?? 0) < 0 ? "سجّل الاسترداد" : "سجّل الدفع"}</button>
@@ -262,7 +277,7 @@ function CatalogEdit({ data, pending, run, gate }: {
   data: Snapshot; pending: boolean;
   run: (fn: () => Promise<import("@/app/actions").ActionResult>, onOk?: () => void) => void;
   gate: (title: string, exec: (token: string) => void,
-    binding?: { entityId?: string; amountPiasters?: number }) => void;
+    binding?: { entityId?: string; amountPiasters?: number; payloadHash?: string }) => void;
 }) {
   const [kind, setKind] = useState<"product" | "ingredient" | "supplier" | "recipe">("product");
   const [id, setId] = useState("");

@@ -82,7 +82,8 @@ describe("١) موظفين/مرتبات: صفحات وبحث من الخادم �
 describe("٢) حضور يوم فاتت: الحالة الحقيقية من الخادم", () => {
   it("القسم بيرجع حالة اليوم المطلوب ودقائقه، مش فاضي", async () => {
     const emp = await db.employee.create({ data: { code: "past-1", name: "حضور قديم",
-      role: "شيف", branchId, monthlyPiasters: 900000, restWeekday: 5 } });
+      role: "شيف", branchId, monthlyPiasters: 900000, restWeekday: 5,
+      hiredAt: new Date(Date.now() - 10 * 86400_000) } });
     const past = cairoDateKey(new Date(Date.now() - 2 * 86400_000));
     await svc.markAttendance(db, owner,
       { employeeId: emp.id, status: "LATE", date: past, lateMinutes: 25, overtimeMinutes: 40 });
@@ -98,7 +99,7 @@ describe("٢) حضور يوم فاتت: الحالة الحقيقية من ال�
 
 describe("٣) ETA: الكود الداخلي مش GS1", () => {
   const cfg = { taxId: "123456789", branchCode: "0", activityCode: "1071",
-    certificateReady: true };
+    certificateReady: true, governate: "Fayoum", regionCity: "Ibsheway" };
   const doc = { kind: "RECEIPT", internalId: "فاتورة-١", issuedAt: new Date(),
     totalPiasters: 26500, deliveryFeePiasters: 2500,
     lines: [{ description: "بسبوسة", itemCode: "basbousa", unitType: "KGM",

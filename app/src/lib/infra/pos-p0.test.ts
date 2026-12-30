@@ -79,7 +79,7 @@ describe("P0 الكاشير", () => {
     const again = await svc.recallInvoice(db, cashier, held.id);
     expect(again.cart[productId]).toBe(750);
     await svc.createSale(db, cashier, { idempotencyKey: "p0-held-sale", branchId,
-      paymentMethod: "CASH", paidPiasters: 20000, heldInvoiceId: held.id,
+      paymentMethod: "CASH", paidPiasters: 20000, heldInvoiceId: held.id, discountBps: 500,
       clientCreatedAt: new Date().toISOString(), lines: [{ productId, qtyMilli: 750 }] });
     await expect(svc.recallInvoice(db, cashier, held.id)).rejects.toThrow();
   });
@@ -107,9 +107,9 @@ describe("P0 الكاشير", () => {
   });
   it("قفل الوردية: كاش المقسم ناقص مرتجع الكاش بس", async () => {
     const shift = await db.shift.findFirst({ where: { branchId, status: "OPEN" } });
-    // عهدة 100 + بيع خصم كاش 180 + كاش مقسم 120 − مرتجع 100 + بيع معلقة 150 = 450 جنيه
-    const closed = await svc.closeShift(db, cashier, { shiftId: shift!.id, countedCashPiasters: 45000 });
-    expect(closed.expectedCashPiasters).toBe(45000);
+    // عهدة 100 + بيع خصم كاش 180 + كاش مقسم 120 − مرتجع 100 + بيع معلقة بخصمها 142.50 = 442.50 جنيه
+    const closed = await svc.closeShift(db, cashier, { shiftId: shift!.id, countedCashPiasters: 44250 });
+    expect(closed.expectedCashPiasters).toBe(44250);
     expect(closed.variancePiasters).toBe(0);
   });
 });

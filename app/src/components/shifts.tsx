@@ -8,7 +8,7 @@ import { Panel, PinGate, bigInput, useIdempotencyKey } from "./shared";
 import { moneyOk, moneyOkOrEmpty, piastersOf } from "./money-input";
 import { drawerCashOutAction, expenseAction, shiftCloseAction, shiftOpenAction } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
-import { roleCap } from "@/lib/domain/core";
+import { managerApprovalHash, roleCap } from "@/lib/domain/core";
 
 const timeLabel = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString(formatLocale() === "en" ? "en-GB" : "ar-EG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "—";
@@ -37,15 +37,16 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
   const expenseKey = useIdempotencyKey();
   const openKey = useIdempotencyKey();
   const [gate, setGate] = useState<null | { title: string; action: string; manager?: boolean;
-    binding?: { entityId?: string; amountPiasters?: number };
+    binding?: { entityId?: string; amountPiasters?: number; payloadHash?: string };
     exec: (token: string) => void }>(null);
   const drawerKey = useIdempotencyKey();
   const [drawerForm, setDrawerForm] = useState({ kind: "DEPOSIT" as "DEPOSIT" | "DRAWING",
     amount: "", note: "" });
   const moneyGate = (title: string, action: string,
-    binding: { entityId?: string; amountPiasters?: number },
+    binding: { entityId?: string; amountPiasters?: number; payloadHash?: string },
     exec: (stepToken: string, managerToken?: string) => void) => {
-    const stepGate = (managerToken?: string) => setGate({ title, action, binding,
+    const { payloadHash: _ph, ...stepBinding } = binding;
+    const stepGate = (managerToken?: string) => setGate({ title, action, binding: stepBinding,
       exec: (tok) => exec(tok, managerToken) });
     if ((binding.amountPiasters ?? 0) > roleCap(data.user.role, "expensePiasters"))
       setGate({ title: `موافقة مدير — ${title}`, action: "manager-approve", manager: true,
@@ -56,7 +57,10 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
     const amountPiasters = piastersOf(expAmount);
     const branch = closing?.branchId ?? branchId;
     moneyGate("تسجيل مصروف من الدرج", "expense",
-      { entityId: branch, amountPiasters },
+      { entityId: branch, amountPiasters,
+        payloadHash: managerApprovalHash("expense.create", {
+          branchId: branch, category: expCategory, amountPiasters,
+          note: expNote || null, method: "CASH" }) },
       (stepToken, managerToken) => run(
         () => expenseAction({ branchId: branch, category: expCategory, amountPiasters,
           note: expNote || undefined, managerToken, stepUpToken: stepToken,
@@ -95,10 +99,10 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
               : s.countedCashPiasters ?? s.expectedCashPiasters ?? s.openingCashPiasters + s.cashSalesPiasters;
             return (
               <div key={s.id}
-                className={`flex items-center gap-5 rounded-[22px] px-7 py-6 shrink-0 flex-wrap ${hero ? "bg-pinksoft ring-2 ring-accent/35" : "bg-panel2"}`}>
+                className={`flex flex-col items-stretch gap-4 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-5 rounded-[22px] px-5 min-[560px]:px-7 py-6 shrink-0 min-[560px]:flex-wrap ${hero ? "bg-pinksoft ring-2 ring-accent/35" : "bg-panel2"}`}>
                 <div className="flex-1 min-w-0">
                   <div className="text-[23px] font-bold leading-snug"><span data-no-i18n>{s.branchName}</span> — <span data-no-i18n>{s.userName}</span></div>
-                  <div className="facts compact in-row mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(135px,1fr))"}}>
+                  <div className="facts compact in-row mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(135px,46%),1fr))"}}>
                     <div className="fact"><span>الحالة</span><b>{isOpenShift ? "مفتوحة" : "مقفولة"}</b></div>
                     <div className="fact"><span>اتفتحت</span><b>{timeLabel(s.openedAt)}</b></div>
                     <div className="fact"><span>فاتورة</span><b>{ar(s.invoices)}</b></div>
@@ -109,8 +113,8 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
                     {!isOpenShift && <div className="fact"><span>الفرق</span><b>{s.variancePiasters == null ? "—" : s.variancePiasters === 0 ? "صفر" : `${s.variancePiasters > 0 ? "+" : ""}${egp(s.variancePiasters)} ج`}</b></div>}
                   </div>
                 </div>
-                <div className="flex flex-col items-end gap-3 flex-1 min-w-[170px] ms-auto">
-                  <div className="text-[26px] sm:text-[30px] font-bold text-end leading-snug text-accent">{edge === null ? "لسه ما اتعدّش" : `${egp(edge)} ج`}</div>
+                <div className="flex flex-col items-stretch min-[560px]:items-end gap-3 flex-1 min-[560px]:min-w-[170px] min-[560px]:ms-auto">
+                  <div className="text-[26px] sm:text-[30px] font-bold text-start min-[560px]:text-end leading-snug text-accent">{edge === null ? "لسه ما اتعدّش" : `${egp(edge)} ج`}</div>
                   {isOpenShift && canClose(s) && (
                     <button onClick={() => { setClosingId(s.id); setCounted(""); }}
                       className={`min-h-[52px] px-6 py-2 rounded-[16px] text-[18px] font-bold text-center leading-snug ${hero ? "bg-panel text-accent ds-elev-accent" : closing?.id === s.id ? "bg-pinksoft text-accent" : "bg-panel text-accent hover:bg-pinksoft"}`}>
@@ -128,7 +132,7 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
           )}
         </div>
 
-        <div className="shrink-0 grid grid-cols-3 gap-2.5 sm:gap-4 px-5 sm:px-8 py-4 sm:py-6">
+        <div className="shrink-0 grid grid-cols-2 min-[560px]:grid-cols-3 gap-2.5 sm:gap-4 px-5 sm:px-8 py-4 sm:py-6">
           {(isCashier ? [
             { label: "ورديتك", value: open.some((s) => s.userId === data.user.id) ? "مفتوحة" : "مقفولة", sub: "العدّ الأعمى آخر اليوم" },
             { label: "ورديات مفتوحة في فرعك", value: ar(open.length), sub: open.length ? "لسه ما اتقفلتش" : "كله مقفول" },
@@ -142,8 +146,8 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
                 ? `${ar(variances.length)} مقفولة بفرق · آخر فرق ${closed[0]?.variancePiasters != null ? `${egp(closed[0].variancePiasters)} ج` : "—"}`
                 : "مفيش فروق في المقفولة",
             },
-          ]).map((t) => (
-            <div key={t.label} className="bg-panel2 rounded-[22px] px-4 sm:px-7 py-4 sm:py-6 min-w-0">
+          ]).map((t, i) => (
+            <div key={t.label} className={`bg-panel2 rounded-[22px] px-4 sm:px-7 py-4 sm:py-6 min-w-0 ${i === 2 ? "col-span-2 min-[560px]:col-span-1" : ""}`}>
               <div className="text-[17px] text-grey">{t.label}</div>
               <div className="text-[clamp(19px,5vw,38px)] font-bold leading-tight mt-2 sm:mt-3 break-words">{t.value}</div>
               <div className="hidden sm:block text-[17px] text-grey mt-2">{t.sub}</div>
@@ -165,7 +169,7 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
           <input value={counted} onChange={(e) => setCounted(e.target.value)} inputMode="numeric"
             placeholder="٠" aria-label="المعدود في الدرج (ج)"
             className="w-full h-[88px] bg-panel2 rounded-[20px] px-6 text-center text-[40px] font-bold outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint" />
-          <div className="flex items-center gap-5 rounded-[22px] bg-panel2 px-7 py-6">
+          <div className="flex flex-col items-stretch gap-4 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-5 rounded-[22px] bg-panel2 px-5 min-[560px]:px-7 py-6">
             <div className="flex-1 min-w-0">
               <div className="text-[21px] font-bold leading-snug">الفرق بعد العدّ</div>
               <div className="text-[17px] text-grey mt-2">بيبان بعد ما تأكد بس، وبيتسجل في التدقيق</div>
@@ -201,7 +205,9 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
               // عهدة فوق ٥٠٠٠ ج محتاجة موافقة مدير (نفس حد الخادم)
               if (openingCashPiasters > 500000 && data.user.role !== "OWNER")
                 setGate({ title: "موافقة مدير على عهدة الدرج", action: "manager-approve",
-                  manager: true, binding: { entityId: branchId, amountPiasters: openingCashPiasters },
+                  manager: true, binding: { entityId: branchId, amountPiasters: openingCashPiasters,
+                    payloadHash: managerApprovalHash("shift.open", {
+                      branchId, openingCashPiasters }) },
                   exec: (mt) => doOpen(mt) });
               else doOpen();
             }}
@@ -265,7 +271,10 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
               if (!closing) return;
               const amountPiasters = piastersOf(drawerForm.amount);
               moneyGate(drawerForm.kind === "DEPOSIT" ? "إيداع من الدرج" : "مسحوبات من الدرج",
-                "drawer", { entityId: closing.branchId, amountPiasters },
+                "drawer", { entityId: closing.branchId, amountPiasters,
+                  payloadHash: managerApprovalHash("drawer.cashOut", {
+                    branchId: closing.branchId, kind: drawerForm.kind,
+                    amountPiasters, note: drawerForm.note || null }) },
                 (stepToken, managerToken) => run(
                   () => drawerCashOutAction({ branchId: closing.branchId, kind: drawerForm.kind,
                     amountPiasters, note: drawerForm.note || undefined,

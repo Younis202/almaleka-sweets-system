@@ -418,3 +418,52 @@ describe("إصلاحات مثبتة: جديد/ميت/متقطع/تكلفة صف�
       dailyUseSeriesQtyMilli: [...Array(14).fill(2000), ...Array(14).fill(0)], leadDays: 3 })).toBeNull();
   });
 });
+
+describe("إصلاحات OR: توقّع غايب/طلب جاي/طلب سالب/تحويلات معلّقة/تغطية كاذبة", () => {
+  it("null forecast مش طلب صفر: المنتهي بس هو الهالك المؤكد", () => {
+    const r = batchExpiryRisk({ batches: [
+      { qtyMilli: 2000, daysToExpiry: -1 },
+      { qtyMilli: 9000, daysToExpiry: 3 },
+    ], forecastDailyQtyMilli: null });
+    expect(r.expiredQtyMilli).toBe(2000);
+    expect(r.expectedExpiredQtyMilli).toBe(2000);
+    expect(r.atRiskQtyMilli).toBe(2000);
+    expect(expiryRisk({ stockQtyMilli: 9000, forecastDailyQtyMilli: null, daysToExpiry: 3 })).toBeNull();
+  });
+  it("reorder من غير مهلة بيخصم اللي في الطريق", () => {
+    const base = reorderPlan({ stockQtyMilli: 0, usedQtyMilli28d: 28000, minStockQtyMilli: 0 })!;
+    const onOrder = reorderPlan({ stockQtyMilli: 0, usedQtyMilli28d: 28000,
+      minStockQtyMilli: 0, onOrderQtyMilli: base.reorderQtyMilli })!;
+    expect(base.reorderQtyMilli).toBeGreaterThan(0);
+    expect(onOrder.reorderQtyMilli).toBe(0);
+    expect(onOrder.aboveReorderPoint).toBe(true);
+  });
+  it("يوم طلب سالب (مرتجعات أكتر) ما يتقصش لصفر في التوقّع", () => {
+    const flat = forecastTomorrow(Array(28).fill(1000), wd(28), 1)!;
+    const withReturns = forecastTomorrow(
+      [...Array(14).fill(1000), ...Array(7).fill(-500), ...Array(7).fill(1000)], wd(28), 1)!;
+    const clamped = forecastTomorrow(
+      [...Array(14).fill(1000), ...Array(7).fill(0), ...Array(7).fill(1000)], wd(28), 1)!;
+    expect(withReturns.qty).toBeLessThan(clamped.qty);
+    expect(withReturns.qty).toBeLessThan(flat.qty);
+    expect(withReturns.qty).toBeGreaterThanOrEqual(0);
+  });
+  it("تحويلات معلّقة بتتحسب مرة في مركز الفرعين", () => {
+    const plan = transferVsProduce({ branches: [
+      { branchId: "donor", forecastQtyMilli: 1000, stockQtyMilli: 5000, pendingOutQtyMilli: 4000 },
+      { branchId: "receiver", forecastQtyMilli: 3000, stockQtyMilli: 0, pendingInQtyMilli: 3000 },
+    ] });
+    expect(plan.allocations).toHaveLength(0);
+    expect(plan.residualNeedQtyMilli).toBe(0);
+    const promised = transferVsProduce({ branches: [
+      { branchId: "donor", forecastQtyMilli: 1000, stockQtyMilli: 5000, pendingOutQtyMilli: 4500 },
+      { branchId: "receiver", forecastQtyMilli: 3000, stockQtyMilli: 0 },
+    ] });
+    expect(promised.allocations.reduce((a, x) => a + x.qtyMilli, 0)).toBe(0);
+    expect(promised.residualNeedQtyMilli).toBe(3500); // عجز المستقبل ٣٠٠٠ + عجز المانح نفسه ٥٠٠ بعد وعده
+  });
+  it("التغطية ما تعديش عمر الصلاحية", () => {
+    expect(coverDays(20000, 1000)).toBe(20);
+    expect(coverDays(20000, 1000, 4)).toBe(4);
+  });
+});

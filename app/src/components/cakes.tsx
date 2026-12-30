@@ -9,7 +9,7 @@ import { Panel, PinGate, bigInput, bigInputPanel, useIdempotencyKey } from "./sh
 import { moneyOk, moneyOkOrEmpty, piastersOf } from "./money-input";
 import { cakeAdvanceAction, cakeCancelAction, cakeCollectAction, cakeCreateAction } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
-import { cakeMoney, roleCap } from "@/lib/domain/core";
+import { cakeMoney, managerApprovalHash, roleCap } from "@/lib/domain/core";
 
 const STATUS: Record<string, { label: string; action?: string }> = {
   NEW: { label: "جديد", action: "ابدأ التحضير" },
@@ -63,7 +63,7 @@ export default function Cakes({ data, branchId, notify }: {
   const cancelKey = useIdempotencyKey();
   const [refundMethod, setRefundMethod] = useState("CASH");
   const [gate, setGate] = useState<null | { title: string; action: string; manager?: boolean;
-    binding?: { entityId?: string; amountPiasters?: number };
+    binding?: { entityId?: string; amountPiasters?: number; payloadHash?: string };
     exec: (token: string) => void }>(null);
   const [refund, setRefund] = useState("");
   const [cancelReason, setCancelReason] = useState("");
@@ -121,10 +121,10 @@ export default function Cakes({ data, branchId, notify }: {
             return (
               <div key={o.id} className="shrink-0">
               <div
-                className={`flex items-center gap-5 rounded-[22px] px-7 py-6 ${hero ? "bg-pinksoft ring-2 ring-accent/35" : "bg-panel2"}`}>
+                className={`flex flex-col items-stretch gap-4 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-5 rounded-[22px] px-5 min-[560px]:px-7 py-6 ${hero ? "bg-pinksoft ring-2 ring-accent/35" : "bg-panel2"}`}>
                 <div className="flex-1 min-w-0">
                   <div className="text-[23px] font-bold leading-snug"><span data-no-i18n>{o.customerName}</span> — <span data-no-i18n>{o.description}</span></div>
-                  <div className="facts compact in-row mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))"}}>
+                  <div className="facts compact in-row mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(145px,46%),1fr))"}}>
                     <div className="fact"><span>الحالة</span><b className={lateRow ? "text-danger" : ""}>{lateRow ? "متأخر" : st.label}</b></div>
                     <div className="fact"><span>التسليم</span><b>{pickupLabel(o.pickupAt)}</b></div>
                     <div className="fact"><span>الفرع</span><b>{o.branchName}</b></div>
@@ -151,7 +151,7 @@ export default function Cakes({ data, branchId, notify }: {
                     إلغاء الطلب</button>)}
                   </span>
                 ) : (
-                  <div className="text-[20px] font-bold shrink-0 text-end max-w-[180px] text-grey">
+                  <div className="text-[20px] font-bold shrink-0 text-start min-[560px]:text-end min-[560px]:max-w-[180px] text-grey">
                     {isFactory && o.status === "READY" ? "جاهز — التسليم من الفرع" : st.label}
                   </div>
                 )}
@@ -164,11 +164,10 @@ export default function Cakes({ data, branchId, notify }: {
                     <BigField label="هيترد للزبون (ج)">
                       <input value={refund} onChange={(e) => setRefund(e.target.value)} inputMode="numeric" className={`${bigInputPanel} text-[24px] font-bold`} />
                     </BigField>
-                    <BigField label="طريقة الرد">
-                      <select value={refundMethod} onChange={(e) => setRefundMethod(e.target.value)}
-                        className={`${bigInputPanel} cursor-pointer`}>
-                        <option value="CASH">نقدي</option><option value="BANK">بنك / محفظة</option>
-                      </select>
+                    <BigField label="طريقة الرد — نفس طريقة العربون">
+                      <div className={`${bigInputPanel} flex items-center font-bold`} aria-label="طريقة الرد">
+                        {{ CASH: "نقدي من الدرج", CARD: "فيزا", WALLET: "محفظة", BANK: "بنك / محفظة" }[o.depositMethod ?? "CASH"] ?? "نقدي من الدرج"}
+                      </div>
                     </BigField>
                     <BigField label="سبب الإلغاء (إلزامي)">
                       <input value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="الزبون غيّر رأيه…" className={bigInputPanel} />
@@ -177,9 +176,13 @@ export default function Cakes({ data, branchId, notify }: {
                       onClick={() => {
                         const refundPiasters = piastersOf(refund);
                         const binding = { entityId: o.id, amountPiasters: refundPiasters };
+                        const managerBinding = { ...binding,
+                          payloadHash: managerApprovalHash("cake.cancel", {
+                            orderId: o.id, refundPiasters,
+                            refundMethod: o.depositMethod ?? "CASH", reason: cancelReason }) };
                         const exec = (stepToken: string, managerToken?: string) =>
                           run(() => cakeCancelAction(o.id, { refundPiasters, reason: cancelReason,
-                            refundMethod, idempotencyKey: cancelKey.key,
+                            refundMethod: o.depositMethod ?? "CASH", idempotencyKey: cancelKey.key,
                             stepUpToken: stepToken, managerToken }),
                             () => { cancelKey.rotate(); setCancelId(null); setCancelReason(""); });
                         const stepGate = (managerToken?: string) => setGate({
@@ -187,7 +190,7 @@ export default function Cakes({ data, branchId, notify }: {
                           exec: (tok) => exec(tok, managerToken) });
                         if (refundPiasters > roleCap(data.user.role, "returnTotalPiasters"))
                           setGate({ title: "موافقة مدير على رد العربون", action: "manager-approve",
-                            manager: true, binding, exec: (mt) => stepGate(mt) });
+                            manager: true, binding: managerBinding, exec: (mt) => stepGate(mt) });
                         else stepGate();
                       }}
                       className="h-[64px] px-8 rounded-[18px] bg-accent text-onaccent text-[19px] font-bold ds-press disabled:opacity-45 whitespace-nowrap">
@@ -205,7 +208,7 @@ export default function Cakes({ data, branchId, notify }: {
           )}
         </div>
 
-        <div className="shrink-0 grid grid-cols-3 gap-2.5 sm:gap-4 px-5 sm:px-8 py-4 sm:py-6">
+        <div className="shrink-0 grid grid-cols-2 min-[560px]:grid-cols-3 gap-2.5 sm:gap-4 px-5 sm:px-8 py-4 sm:py-6">
           {(isFactory ? [
             { label: "طلبات مفتوحة", value: ar(open.length), sub: late ? `منهم ${ar(late)} متأخر` : "مفيش متأخر" },
             { label: "لسه للتحضير", value: ar(open.filter((o) => o.status === "NEW" || o.status === "PREP").length), sub: "جديد وبيتحضّر" },
@@ -214,8 +217,8 @@ export default function Cakes({ data, branchId, notify }: {
             { label: "طلبات مفتوحة", value: ar(open.length), sub: late ? `منهم ${ar(late)} متأخر` : "مفيش متأخر" },
             { label: "عربون معانا (التزام)", value: `${egp(deposits)} ج`, sub: "مش مبيعات لسه" },
             { label: "باقي عند التسليم", value: `${egp(balance)} ج`, sub: "بيتقبض مع التسليم" },
-          ]).map((t) => (
-            <div key={t.label} className="bg-panel2 rounded-[22px] px-4 sm:px-7 py-4 sm:py-6 min-w-0">
+          ]).map((t, i) => (
+            <div key={t.label} className={`bg-panel2 rounded-[22px] px-4 sm:px-7 py-4 sm:py-6 min-w-0 ${i === 2 ? "col-span-2 min-[560px]:col-span-1" : ""}`}>
               <div className="text-[17px] text-grey">{t.label}</div>
               <div className="text-[clamp(19px,5vw,38px)] font-bold leading-tight mt-2 sm:mt-3 break-words">{t.value}</div>
               <div className="hidden sm:block text-[17px] text-grey mt-2">{t.sub}</div>
@@ -235,7 +238,7 @@ export default function Cakes({ data, branchId, notify }: {
             .map((o, i) => (
             <div key={o.id} className={`rounded-[22px] px-7 py-6 shrink-0 ${i === 0 ? "bg-pinksoft ring-2 ring-accent/35" : "bg-panel2"}`}>
               <div data-no-i18n className="text-[22px] font-bold leading-snug">{o.description}</div>
-              <div className="facts compact in-row mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))"}}>
+              <div className="facts compact in-row mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(145px,46%),1fr))"}}>
                 <div className="fact"><span>الحالة</span><b>{o.status === "NEW" ? "جديد لسه ما بدأش" : "بيتحضّر"}</b></div>
                 <div className="fact"><span>التسليم</span><b>{pickupLabel(o.pickupAt)}</b></div>
                 <div className="fact"><span>الفرع</span><b>{o.branchName}</b></div>

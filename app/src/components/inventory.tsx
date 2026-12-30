@@ -8,7 +8,7 @@ import { Panel, PinGate, bigInput, daysLabel, useIdempotencyKey } from "./shared
 import { milliOf, moneyOk, piastersOf, qtyOk, qtyOkOrEmpty } from "./money-input";
 import { adjustAction, expenseAction, purchaseAction, purchaseCancelAction,
   purchaseReturnAction, wasteAction } from "@/app/actions";
-import { roleCap } from "@/lib/domain/core";
+import { managerApprovalHash, roleCap } from "@/lib/domain/core";
 import { useAction, type Notify } from "./use-action";
 
 const expiryLabel = (iso: string | null) => {
@@ -55,7 +55,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
   const wasteKey = useIdempotencyKey();
   const expKey = useIdempotencyKey();
   const [gate, setGate] = useState<null | { title: string; action: string; manager?: boolean;
-    binding?: { entityId?: string; amountPiasters?: number };
+    binding?: { entityId?: string; amountPiasters?: number; payloadHash?: string };
     exec: (token: string) => void }>(null);
   const [wasteBusy, setWasteBusy] = useState(false);
   const returnKey = useIdempotencyKey();
@@ -110,7 +110,8 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
       setForm(null); setQty(""); setReason(""); wasteKey.rotate(); refresh();
     } else if (!managerToken && r.error.includes("فوق حد"))
       setGate({ title: "موافقة مدير على الهالك", action: "manager-approve", manager: true,
-        binding: { entityId: productId },
+        binding: { entityId: productId, payloadHash: managerApprovalHash("inventory.waste", {
+          branchId, productId, ingredientId: null, qtyMilli, reason }) },
         exec: (mt) => setGate({ title: "تسجيل الهالك", action: "waste-record",
           binding: { entityId: productId }, exec: (tok) => void doWaste(tok, mt) }) });
     else notify(r.error, true);
@@ -127,15 +128,18 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
       setForm(null); setQty(""); setReason(""); wasteKey.rotate(); refresh();
     } else if (!managerToken && r.error.includes("فوق حد"))
       setGate({ title: "موافقة مدير على التسوية", action: "manager-approve", manager: true,
-        binding: { entityId: productId },
+        binding: { entityId: productId, payloadHash: managerApprovalHash("inventory.adjust", {
+          branchId, productId, ingredientId: null, deltaQtyMilli: qtyMilli, reason,
+          unitCostPiasters: null, expiresAt: null }) },
         exec: (mt) => setGate({ title: "تنفيذ تسوية الجرد", action: "adjust",
           binding: { entityId: productId }, exec: (tok) => void doAdjust(tok, mt) }) });
     else notify(r.error, true);
   };
   const moneyGate = (title: string, action: string,
-    binding: { entityId?: string; amountPiasters?: number }, capKey: string,
+    binding: { entityId?: string; amountPiasters?: number; payloadHash?: string }, capKey: string,
     exec: (stepToken: string, managerToken?: string) => void) => {
-    const stepGate = (managerToken?: string) => setGate({ title, action, binding,
+    const { payloadHash: _ph, ...stepBinding } = binding;
+    const stepGate = (managerToken?: string) => setGate({ title, action, binding: stepBinding,
       exec: (tok) => exec(tok, managerToken) });
     if ((binding.amountPiasters ?? 0) > roleCap(data.user.role, capKey as never))
       setGate({ title: `موافقة مدير — ${title}`, action: "manager-approve", manager: true,
@@ -176,10 +180,10 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
               : exp.level === "warning" ? "قربت تنتهي" : low ? "تحت الحد الأدنى" : "سليم";
             return (
               <div key={i.id}
-                className={`flex items-center gap-5 rounded-[22px] px-7 py-6 shrink-0 ${hero ? "bg-pinksoft ring-2 ring-accent/35" : "bg-panel2"}`}>
+                className={`flex flex-col items-stretch gap-4 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-5 rounded-[22px] px-5 min-[560px]:px-7 py-6 shrink-0 ${hero ? "bg-pinksoft ring-2 ring-accent/35" : "bg-panel2"}`}>
                 <div className="flex-1 min-w-0">
                   <div className="text-[23px] font-bold leading-snug">{i.itemName}{i.isIngredient ? " (خامة)" : ""}</div>
-                  <div className="facts compact in-row mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))"}}>
+                  <div className="facts compact in-row mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(145px,46%),1fr))"}}>
                     <div className="fact"><span>المكان</span><b>{i.branchName}</b></div>
                     <div className={`fact${exp.level === "danger" ? " danger" : ""}`}><span>الصلاحية</span><b>{exp.text}</b></div>
                     <div className="fact"><span>الحالة</span><b>{status}</b></div>
@@ -204,7 +208,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
           )}
         </div>
 
-        <div className="shrink-0 grid grid-cols-3 gap-2.5 sm:gap-4 px-5 sm:px-8 py-4 sm:py-6">
+        <div className="shrink-0 grid grid-cols-2 min-[560px]:grid-cols-3 gap-2.5 sm:gap-4 px-5 sm:px-8 py-4 sm:py-6">
           {(isCashier ? [
             { label: "تشغيلات حية في فرعك", value: ar(data.inventory.length), sub: "الأقرب انتهاءً بيتباع الأول" },
             { label: "أصناف تحت الحد الأدنى", value: belowMin ? ar(belowMin) : "صفر", sub: belowMin ? "اطلب تحويل من المصنع" : "كله فوق الحد" },
@@ -213,8 +217,8 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
             { label: "قيمة المخزون", value: `${egp(stockValue)} ج`, sub: `${ar(data.inventory.length)} تشغيلة حية بالتكلفة` },
             { label: "أصناف تحت الحد في الفروع", value: ar(belowMin), sub: belowMin ? "محتاجة تحويل أو إنتاج" : "كله فوق الحد" },
             { label: "تشغيلات تنتهي قريب", value: expiring.length ? ar(expiring.length) : "صفر", sub: expiring.length ? `أقربها ${[...expiring].sort((a, b) => String(a.expiresAt).localeCompare(String(b.expiresAt)))[0].itemName} في ${[...expiring].sort((a, b) => String(a.expiresAt).localeCompare(String(b.expiresAt)))[0].branchName} — المنتهي يتعزل` : "مفيش حاجة مستعجلة" },
-          ]).map((t) => (
-            <div key={t.label} className="bg-panel2 rounded-[22px] px-4 sm:px-7 py-4 sm:py-6 min-w-0">
+          ]).map((t, i) => (
+            <div key={t.label} className={`bg-panel2 rounded-[22px] px-4 sm:px-7 py-4 sm:py-6 min-w-0 ${i === 2 ? "col-span-2 min-[560px]:col-span-1" : ""}`}>
               <div className="text-[17px] text-grey">{t.label}</div>
               <div className="text-[clamp(19px,5vw,38px)] font-bold leading-tight mt-2 sm:mt-3 break-words">{t.value}</div>
               <div className="hidden sm:block text-[17px] text-grey mt-2">{t.sub}</div>
@@ -259,7 +263,11 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
               const unitCostPiasters = piastersOf(unitCost);
               const amountPiasters = Math.round((qtyMilli / 1000) * unitCostPiasters);
               moneyGate("تسجيل شراء خامات", "purchase",
-                { entityId: supplierId, amountPiasters }, "purchaseTotalPiasters",
+                { entityId: supplierId, amountPiasters,
+                  payloadHash: managerApprovalHash("purchase.create", {
+                    supplierId, branchId: factory.id,
+                    lines: [{ ingredientId: ingredient!.id, qtyMilli,
+                      unitCostPiasters, expiresAt: null }] }) }, "purchaseTotalPiasters",
                 (stepToken, managerToken) => run(
                   () => purchaseAction({ supplierId, branchId: factory.id,
                     lines: [{ ingredientId: ingredient!.id, qtyMilli, unitCostPiasters }],
@@ -331,7 +339,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
               <div className="fact"><span>الحالة</span><b>{purchase.status === "RETURNED" ? "مرتجع كامل" : "مستلم"}</b></div>
             </div>
             {purchase.lines.map((l) => (
-              <div key={l.id} className="flex items-center gap-5 rounded-[22px] bg-panel2 px-7 py-6 shrink-0">
+              <div key={l.id} className="flex flex-col items-stretch gap-4 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-5 rounded-[22px] bg-panel2 px-5 min-[560px]:px-7 py-6 shrink-0">
                 <div className="flex-1 min-w-0">
                   <div className="text-[21px] font-bold leading-snug">{l.ingredientName}</div>
                   <div className="text-[17px] font-semibold text-accent mt-2.5">
@@ -341,7 +349,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
                 <input value={returnQty[l.ingredientId] ?? ""} placeholder="٠" inputMode="decimal"
                   aria-label={`كمية مرتجع ${l.ingredientName}`}
                   onChange={(e) => setReturnQty({ ...returnQty, [l.ingredientId]: e.target.value })}
-                  className="w-[118px] sm:w-[150px] h-[60px] bg-panel rounded-[16px] px-4 text-center text-[22px] font-bold outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint shrink-0" />
+                  className="w-full min-[560px]:w-[150px] h-[60px] bg-panel rounded-[16px] px-4 text-center text-[22px] font-bold outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint shrink-0" />
               </div>
             ))}
             <BigField label="سبب المرتجع">
@@ -395,7 +403,10 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
             onClick={() => {
               const amountPiasters = piastersOf(expAmount);
               moneyGate("تسجيل مصروف المصنع", "expense",
-                { entityId: factory.id, amountPiasters }, "expensePiasters",
+                { entityId: factory.id, amountPiasters,
+                  payloadHash: managerApprovalHash("expense.create", {
+                    branchId: factory.id, category: expCategory, amountPiasters,
+                    note: expNote || null, method: "CASH" }) }, "expensePiasters",
                 (stepToken, managerToken) => run(
                   () => expenseAction({ branchId: factory.id, category: expCategory, amountPiasters,
                     note: expNote || undefined, idempotencyKey: expKey.key,

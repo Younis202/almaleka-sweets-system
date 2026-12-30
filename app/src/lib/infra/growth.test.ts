@@ -36,7 +36,8 @@ beforeAll(async () => {
   await db.inventoryBatch.create({ data: { branchId, productId, qtyMilli: 20000,
     unitCostPiasters: 14000, expiresAt: new Date(Date.now() + 3 * 86400_000) } });
   const emp = await db.employee.create({ data: { code: "emp-1", name: "محمود س.", role: "كاشير",
-    branchId, userId: c.id, monthlyPiasters: 900000, restWeekday: 5 } });
+    branchId, userId: c.id, monthlyPiasters: 900000, restWeekday: 5,
+    hiredAt: new Date(Date.now() - 40 * 86400_000) } });
   employeeId = emp.id;
   await svc.openShift(db, cashier, { branchId, openingCashPiasters: 0 });
 });
@@ -159,7 +160,8 @@ describe("ETA: طابور صادق", () => {
 
     // بيانات كاملة + إعادة تجهيز = READY، ولسه مش SUBMITTED
     for (const [key, value] of [["eta.taxId", "123456789"], ["eta.branchCode", "0"],
-      ["eta.activityCode", "1071"], ["eta.cert", "1"], ["eta.itemCodes", "1"]] as const)
+      ["eta.activityCode", "1071"], ["eta.cert", "1"], ["eta.itemCodes", "1"],
+      ["eta.governate", "Fayoum"], ["eta.regionCity", "Ibsheway"]] as const)
       await db.setting.create({ data: { key, value } });
     const retried = await svc.retryEtaDocument(db, owner, r.document.id);
     expect(retried.status).toBe("READY");
