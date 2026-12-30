@@ -10,20 +10,20 @@ type InstallPrompt = Event & { prompt: () => Promise<void>; userChoice: Promise<
 export default function FullscreenButton({ rail = false }: { rail?: boolean }) {
   const [fs, setFs] = useState(false);
   const [install, setInstall] = useState<InstallPrompt | null>(null);
-  const [standalone, setStandalone] = useState(false);
 
   useEffect(() => {
     const onFs = () => setFs(Boolean(document.fullscreenElement));
     const onPrompt = (e: Event) => { e.preventDefault(); setInstall(e as InstallPrompt); };
     document.addEventListener("fullscreenchange", onFs);
     window.addEventListener("beforeinstallprompt", onPrompt);
-    setStandalone(window.matchMedia("(display-mode: fullscreen), (display-mode: standalone)").matches
-      || (navigator as { standalone?: boolean }).standalone === true);
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
     return () => { document.removeEventListener("fullscreenchange", onFs); window.removeEventListener("beforeinstallprompt", onPrompt); };
   }, []);
 
-  if (standalone && !fs) return null;
+  // Never conditionally disappear: server renders this button, so a client
+  // tree without it (standalone detection) shifts siblings and breaks
+  // hydration (Younis's tablet, 2026-12-30). In standalone it still works
+  // as a fullscreen toggle.
   const cls = rail
     ? "w-[52px] h-[52px] sm:w-[58px] sm:h-[58px] xl:w-[58px] xl:h-[58px] rounded-[20px] grid place-items-center bg-panel2 text-grey hover:text-ink shrink-0"
     : "h-[54px] w-[54px] rounded-full grid place-items-center bg-panel text-grey ds-elev-card hover:text-ink shrink-0";

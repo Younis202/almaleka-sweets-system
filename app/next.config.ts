@@ -14,7 +14,12 @@ const connectSrc = dev ? "'self' ws: wss:" : "'self'";
 // real proxy origins in ALMALEKA_ALLOWED_ORIGINS (comma-separated hosts).
 const extraOrigins = (process.env.ALMALEKA_ALLOWED_ORIGINS ?? "")
   .split(",").map((x) => x.trim()).filter(Boolean);
-const tunnelOrigins = dev ? ["*.devtunnels.ms", "*.eun1.devtunnels.ms", "*.asse.devtunnels.ms", "*.uks1.devtunnels.ms", "*.use.devtunnels.ms", "*.usw2.devtunnels.ms"] : [];
+// Real VS Code devtunnel behavior (Younis, 2026-12-30): the tunnel rewrites
+// the browser Origin to localhost:3123 while x-forwarded-host stays the
+// tunnel host, so Next compares localhost:3123 vs *.devtunnels.ms and
+// rejects unless the ORIGIN host (localhost:3123) is allowed. Allowing the
+// tunnel host alone (round 66) therefore never matched. Dev only.
+const tunnelOrigins = dev ? ["localhost:3123", "127.0.0.1:3123", "*.devtunnels.ms", "*.eun1.devtunnels.ms", "*.asse.devtunnels.ms", "*.uks1.devtunnels.ms", "*.use.devtunnels.ms", "*.usw2.devtunnels.ms"] : [];
 const allowedOrigins = [...tunnelOrigins, ...extraOrigins];
 const nextConfig: NextConfig = {
   poweredByHeader: false,
