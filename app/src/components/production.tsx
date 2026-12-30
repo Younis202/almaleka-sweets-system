@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { Minus, Plus } from "lucide-react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, ingredientQtyLabel, num, parseNum, pct, qtyLabel, unitLabel } from "@/lib/format";
-import { Panel, PinGate, daysLabel, useIdempotencyKey } from "./shared";
+import { Panel, PinGate, daysLabel, useIdempotencyKey , ShowMore } from "./shared";
 import { milliOf, qtyOk } from "./money-input";
 import { productionAction } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
@@ -211,7 +211,7 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
             <h2 className="text-[26px] font-bold">الوصفات وتكلفتها</h2>
           </div>
           <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 pb-7 space-y-3.5">
-            {activeRecipes.map((x) => {
+            <ShowMore initial={8}>{activeRecipes.map((x) => {
               const c = recipeBatchCost({
                 lines: x.lines, labourPiasters: x.labourPiasters,
                 packagingPiasters: x.packagingPiasters, overheadPiasters: x.overheadPiasters,
@@ -231,7 +231,7 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
                   <b className={`text-[32px] font-bold leading-none shrink-0 ${sel ? "" : !isFactory && m < 25 ? "text-danger" : "text-grey"}`}>{isFactory ? pct(x.expectedWasteBps / 100, 1) : pct(m)}</b>
                 </button>
               );
-            })}
+            })}</ShowMore>
           </div>
         </Panel>
 
@@ -242,7 +242,7 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
           </div>
           <div className="px-5 sm:px-8 pb-6 space-y-4">
             {wasteByItem.length === 0 && <p className="text-grey text-[17px] leading-relaxed pt-2">لسه مفيش هالك متسجل من تشغيلات.</p>}
-            {wasteByItem.map((w) => (
+            <ShowMore initial={8}>{wasteByItem.map((w) => (
               <div key={w.item}>
                 <div className="flex items-baseline justify-between gap-4">
                   <span className="text-[19px] font-semibold">{w.item}</span>
@@ -253,7 +253,7 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
                     style={{ width: `${Math.min(100, Math.max(4, (w.pct / 8) * 100))}%` }} />
                 </span>
               </div>
-            ))}
+            ))}</ShowMore>
           </div>
         </Panel>
 
@@ -266,7 +266,7 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
             {data.production.length === 0 && (
               <p className="text-grey text-[17px] leading-relaxed">مفيش تشغيلات لسه — سجّل أول تشغيلة من الحاسبة.</p>
             )}
-            {data.production.slice(0, 18).map((p) => {
+            <ShowMore initial={10}>{data.production.map((p) => {
               const wp = p.expectedQtyMilli ? (p.wasteQtyMilli / p.expectedQtyMilli) * 100 : 0;
               return (
                 <div key={p.id} className="flex flex-col items-stretch gap-3 min-[560px]:flex-row min-[560px]:items-center min-[560px]:justify-between min-[560px]:gap-4 bg-panel2 rounded-[22px] px-5 sm:px-7 py-5">
@@ -282,7 +282,7 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
                   <b className="text-[24px] font-bold leading-none shrink-0 whitespace-nowrap">{egp(p.totalCostPiasters)} <span className="text-[16px] text-grey">ج</span></b>
                 </div>
               );
-            })}
+            })}</ShowMore>
           </div>
         </Panel>
       </div>

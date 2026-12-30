@@ -490,7 +490,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
     || (!split && pay === "CASH" && paid !== "" && paidPiasters < totalPiasters)
     || (split && paid !== "" && paidPiasters < (splitPayments.find((x) => x.method === "CASH")?.amountPiasters ?? 0));
   return (
-    <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(360px,420px)] xl:grid-cols-[minmax(0,1fr)_460px] 2xl:grid-cols-[minmax(0,1fr)_520px] gap-5 pb-44 md:pb-28 lg:pb-0">
+    <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(360px,420px)] xl:grid-cols-[minmax(0,1fr)_460px] 2xl:grid-cols-[minmax(0,1fr)_520px] gap-6 items-start pb-44 md:pb-28 lg:pb-0">
       {/* ===== الأصناف: تبويبات + حالة الوردية، و«الأكثر مبيعًا» ٣ صفوف كاملة ===== */}
       <Panel className="bg-transparent shadow-none">
         <div className="flex flex-col justify-between gap-x-4 gap-y-3 px-1 pt-1 pb-4 shrink-0">
@@ -515,7 +515,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
         {visible.length === 0 ? (
           <p className="text-grey text-[18px] px-6 pt-8">مفيش أصناف في القسم ده.</p>
         ) : (
-          <div className={`flex-1 min-h-0 overflow-y-auto scroll-thin grid grid-cols-2 xl:grid-cols-3 auto-rows-[clamp(158px,23dvh,216px)] content-start gap-3 sm:gap-4 xl:gap-5 px-1 sm:px-2 pt-2 pb-2 ${mode !== "sale" ? "opacity-55" : ""}`}>
+          <div className={`flow-list grid grid-cols-2 xl:grid-cols-3 auto-rows-[minmax(172px,auto)] content-start gap-3 sm:gap-4 xl:gap-5 px-1 sm:px-2 pt-2 pb-2 ${mode !== "sale" ? "opacity-55" : ""}`}>
             {visible.map((p, i) => {
               const stock = p.stockByBranch[branchId] ?? 0;
               const low = stock < p.minStockQtyMilli;
@@ -543,7 +543,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
       </Panel>
 
       {/* ===== الفاتورة: لوح غامق، سطور كبيرة، إجمالي أبيض ضخم ===== */}
-      <Panel id="pos-invoice" className="invoice-dark bg-nightpanel text-white">
+      <Panel id="pos-invoice" className="invoice-dark bg-nightpanel text-white lg:sticky lg:top-[104px] lg:max-h-[calc(100dvh-124px)] lg:overflow-y-auto keep-scroll">
         <div className="flex gap-1.5 mx-4 sm:mx-6 2xl:mx-8 mt-5 p-1.5 rounded-[18px] bg-white/10 shrink-0">
           {([["sale", "فاتورة"], ["held", heldHere.length ? `معلقة (${ar(heldHere.length)})` : "معلقة"], ["return", "مرتجع"]] as const).map(([m, label]) => (
             <button key={m} onClick={() => setMode(m)} aria-pressed={mode === m} aria-controls="pos-invoice" className={`seg-btn flex-1 min-w-0 h-[52px] px-2 sm:px-5 rounded-[14px] text-[17px] sm:text-[18px] whitespace-nowrap ${mode === m ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>{label}</button>
@@ -740,7 +740,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                     </div>
                   </div>}
                   <div className="flex-1 bg-white/10 rounded-[24px] px-6 py-5 flex flex-col">
-                    <div className="text-[19px] font-bold pb-2">{data.ops.bestSellers.length ? "الأكثر مبيعًا آخر ١٤ يوم" : "الأصناف"}</div>
+                    <div className="text-[19px] font-bold pb-2">ضيف بسرعة</div>
                     {[...activeProducts].filter((x) => (x.stockByBranch[branchId] ?? 0) > 0).sort((a, b) => (bestRank.get(a.id) ?? 99) - (bestRank.get(b.id) ?? 99)).slice(0, 4).map((x) => (
                       <button key={x.id} onClick={() => add(x.id, x.sellBy)}
                         className="plain-btn flex-1 w-full flex items-center justify-between gap-3 py-3 text-start rounded-[14px] hover:bg-white/10 px-2 -mx-2">

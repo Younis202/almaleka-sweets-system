@@ -32,12 +32,12 @@ export function OpsPlan({ data, go, compact = false }: {
   return (
     <section className="bg-panel rounded-[32px] ds-elev-panel px-6 sm:px-9 py-8 min-h-0">
       <div className="flex flex-wrap items-start justify-between gap-5">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1 basis-[320px]">
           <h2 className="text-[28px] font-bold leading-snug">خطة بكرة — {ops.tomorrowLabel}</h2>
           {ops.ready ? (
-            <div className="facts on-panel mt-4 max-w-[560px]">
+            <div className="facts on-panel mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(150px,100%),1fr))"}}>
               <Fact label="أيام بيع" value={ar(ops.activeDays)} />
-              {errPct != null && <Fact label="خطأ التوقّع WAPE" value={pct(errPct, 1)} />}
+              {errPct != null && <Fact label="خطأ التوقّع" value={pct(errPct, 1)} />}
               {ops.biasPct != null && Math.abs(ops.biasPct) >= 3 &&
                 <Fact label={ops.biasPct > 0 ? "بنقلّل التوقّع" : "بنزوّد التوقّع"} value={pct(Math.abs(ops.biasPct), 1)} />}
             </div>

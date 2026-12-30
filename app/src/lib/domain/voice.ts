@@ -181,6 +181,8 @@ const SCREENS: [string, string[]][] = [
   ["shifts", ["ورديات", "قفل اليوم", "shifts"]],
   ["owner", ["تقارير المالك", "تقارير", "owner reports", "reports"]],
   ["accounting", ["محاسبه", "اجهزه", "accounting", "devices"]],
+  ["catalog", ["اصناف واسعار", "الاصناف", "اسعار الاصناف", "كتالوج", "items and prices", "catalog"]],
+  ["growth", ["ناس وتوصيل", "مرتبات", "توصيل", "people and delivery", "payroll", "delivery screen"]],
   ["settings", ["اعدادات", "مستخدمين", "settings", "users"]],
   ["today", ["حاله اليوم", "الرئيسيه", "today", "home", "dashboard"]],
 ];

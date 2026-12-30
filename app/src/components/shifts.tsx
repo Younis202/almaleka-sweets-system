@@ -4,7 +4,7 @@
 import { useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, formatLocale } from "@/lib/format";
-import { Panel, PinGate, bigInput, useIdempotencyKey, BigField } from "./shared";
+import { Panel, PinGate, bigInput, useIdempotencyKey, BigField , ShowMore } from "./shared";
 import { moneyOk, moneyOkOrEmpty, piastersOf } from "./money-input";
 import { drawerCashOutAction, expenseAction, shiftCloseAction, shiftOpenAction } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
@@ -81,7 +81,7 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 flex flex-col gap-4">
-          {rows.map((s) => {
+          <ShowMore initial={10}>{rows.map((s) => {
             const hero = s.id === heroId;
             const isOpenShift = s.status === "OPEN";
             // العدّ الأعمى: الكاشير ما يشوفش المتوقع قبل ما يعدّ — لا في الصف ولا في البلاطات.
@@ -105,7 +105,7 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
                     {!isOpenShift && <div className="fact"><span>الفرق</span><b>{s.variancePiasters == null ? "—" : s.variancePiasters === 0 ? "صفر" : `${s.variancePiasters > 0 ? "+" : ""}${egp(s.variancePiasters)} ج`}</b></div>}
                   </div>
                 </div>
-                <div className="flex flex-col items-stretch min-[560px]:items-end gap-3 flex-1 min-[560px]:min-w-[170px] min-[560px]:ms-auto">
+                <div className="flex flex-col items-stretch min-[560px]:items-end gap-3 shrink-0 min-[560px]:min-w-[170px] min-[560px]:ms-auto">
                   <div className="text-[26px] sm:text-[30px] font-bold text-start min-[560px]:text-end leading-snug text-accent">{edge === null ? "لسه ما اتعدّش" : `${egp(edge)} ج`}</div>
                   {isOpenShift && canClose(s) && (
                     <button onClick={() => { setClosingId(s.id); setCounted(""); }}
@@ -116,7 +116,7 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
                 </div>
               </div>
             );
-          })}
+          })}</ShowMore>
           {rows.length === 0 && (
             <div className="rounded-[22px] bg-panel2 px-7 py-8 text-[18px] text-grey">
               مفيش ورديات لسه — افتح أول وردية من اللوح اللي جنبك.

@@ -1,11 +1,12 @@
 "use client";
-/** الإعدادات والمستخدمون — مخطط ١٥: ٣ ألواح: مستخدمون وصلاحيات صفوف
- *  كبيرة (المالك مارون)، أسعار وأهداف بحفظ واحد، وخصوصية وتدقيق. */
+/** الإعدادات والمستخدمون — ثورة ٦٩: مستخدمون وصلاحيات، أهداف وحد هالك
+ *  وإعدادات تشغيل، وخصوصية وتدقيق. الأصناف والأسعار صفحة لوحدها
+ *  (PricesPanel تحت + الكتالوج) مش محشورة هنا. */
 import { useEffect, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, pct, unitLabel } from "@/lib/format";
-import { Panel, PinGate, bigInput, BigField , PanelTitle } from "./shared";
+import { Panel, PinGate, bigInput, BigField , PanelTitle , ShowMore } from "./shared";
 import { bpsOf, intOkOrEmpty, milliOf, moneyOk, moneyOkOrEmpty, pctOk, pctOkOrEmpty, piastersOf, pinDigits, qtyOkOrEmpty } from "./money-input";
 import {
   catalogSettingsAction, settingsBatchAction,
@@ -13,7 +14,6 @@ import {
   deadLetterRetryAction, deadLetterDiscardAction,
 } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
-import Catalog from "./catalog";
 import { ROLE_LABEL, ROLES, canManageUser, type Role } from "@/lib/domain/core";
 
 const edgeInput = "w-[104px] sm:w-[150px] h-[60px] bg-panel rounded-[16px] px-4 text-center text-[22px] font-bold outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint shrink-0";
@@ -26,7 +26,6 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
   const [branchId, setBranchId] = useState("");
   const [pin, setPin] = useState("");
   const [wasteLimit, setWasteLimit] = useState(ar(data.wasteLimitBps / 100));
-  const [priceEdits, setPriceEdits] = useState<Record<string, string>>({});
   const [targetEdits, setTargetEdits] = useState<Record<string, string>>({});
   const [editId, setEditId] = useState<string | null>(null);
   const [resetPin, setResetPin] = useState("");
@@ -78,29 +77,23 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
   const ownerId = users.find((u) => u.role === "OWNER")?.id;
   const shops = data.branches.filter((b) => b.kind === "SHOP");
   const wasteDirty = bpsOf(wasteLimit) !== data.wasteLimitBps;
-  const pricesDirty = Object.values(priceEdits).some(Boolean) ||
-    Object.values(targetEdits).some(Boolean) || wasteDirty;
+  const pricesDirty = Object.values(targetEdits).some(Boolean) || wasteDirty;
 
-  const dirtyCount = Object.values(priceEdits).filter(Boolean).length
-    + Object.values(targetEdits).filter(Boolean).length + (wasteDirty ? 1 : 0);
+  const dirtyCount = Object.values(targetEdits).filter(Boolean).length + (wasteDirty ? 1 : 0);
   const savePrices = () => {
-    const badPrice = data.products.some((p) => priceEdits[p.id]
-      && (!moneyOk(priceEdits[p.id]) || piastersOf(priceEdits[p.id]) <= 0));
     const badTarget = shops.some((b) => targetEdits[b.id] && !moneyOk(targetEdits[b.id]));
     const waste = parseNum(wasteLimit);
-    if (badPrice) { notify("في سعر بصفر أو غلط — صلّحه قبل الحفظ", true); return; }
     if (badTarget || !pctOk(wasteLimit) || waste > 100) { notify("في هدف أو حد هالك بره المدى — صلّحه قبل الحفظ", true); return; }
     const input = {
-      prices: data.products.filter((p) => priceEdits[p.id])
-        .map((p) => ({ id: p.id, pricePiasters: piastersOf(priceEdits[p.id]) })),
+      prices: [],
       targets: shops.filter((b) => targetEdits[b.id])
         .map((b) => ({ id: b.id, targetPiasters: piastersOf(targetEdits[b.id]) })),
       ...(wasteDirty ? { wasteLimitBps: bpsOf(wasteLimit) } : {}),
     };
-    setGate({ title: "حفظ الأسعار والأهداف", action: "settings",
+    setGate({ title: "حفظ الأهداف وحد الهالك", action: "settings",
       binding: { entityId: "catalog-settings" },
       exec: (token) => run(() => catalogSettingsAction({ ...input, stepUpToken: token }),
-        () => { setPriceEdits({}); setTargetEdits({}); }) });
+        () => { setTargetEdits({}); }) });
   };
   const saveOps = () => {
     const opsBad = !qtyOkOrEmpty(ops.leadDays) || !qtyOkOrEmpty(ops.leadSigmaDays)
@@ -131,12 +124,12 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
   };
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto scroll-thin pe-1">
-    <div className="grid grid-cols-1 min-[1200px]:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] gap-5 ">
+    <div>
+    <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
       <Panel className="min-h-0">
         <PanelTitle title="المستخدمون والصلاحيات" />
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 flex flex-col gap-4">
-          {users.map((u) => {
+          <ShowMore initial={10}>{users.map((u) => {
             const hero = u.id === ownerId;
             const editing = editId === u.id;
             return (
@@ -193,7 +186,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
                 )}
               </div>
             );
-          })}
+          })}</ShowMore>
 
           <h3 className="text-[22px] font-bold leading-snug pt-3">الصلاحيات حسب الدور</h3>
           {ROLES.map((r) => {
@@ -253,20 +246,8 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
       </Panel>
 
       <Panel className="min-h-0">
-        <PanelTitle title="أسعار الأصناف وأهداف الفروع" />
+        <PanelTitle title="أهداف الفروع وحد الهالك" />
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 flex flex-col gap-4">
-          {data.products.filter((p) => p.active).map((p) => (
-            <div key={p.id} className="flex items-center gap-3 sm:gap-5 rounded-[22px] bg-panel2 px-4 sm:px-7 py-5 sm:py-6 shrink-0">
-              <div className="flex-1 min-w-0">
-                <div className="text-[24px] font-bold leading-snug">{p.name}</div>
-                <div className="text-[17px] text-grey mt-2">لكل {unitLabel(p.sellBy)} · الحالي {egp(p.pricePiasters)} ج</div>
-              </div>
-              <input value={priceEdits[p.id] ?? ""} placeholder={ar(p.pricePiasters / 100)}
-                onChange={(e) => setPriceEdits({ ...priceEdits, [p.id]: e.target.value })}
-                inputMode="decimal" aria-label={`سعر ${p.name} الجديد (ج)`} className={edgeInput} />
-            </div>
-          ))}
-          <h3 className="text-[22px] font-bold leading-snug pt-3">أهداف الفروع وحد الهالك</h3>
           {shops.map((b) => (
             <div key={b.id} className="flex items-center gap-3 sm:gap-5 rounded-[22px] bg-panel2 px-4 sm:px-7 py-5 sm:py-6 shrink-0">
               <div className="flex-1 min-w-0">
@@ -325,12 +306,12 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
           )}
           <button onClick={savePrices} disabled={pending || !pricesDirty}
             className="w-full h-[68px] rounded-[18px] bg-accent text-onaccent text-[22px] font-bold ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none">
-            {pending ? "بيحفظ…" : "احفظ الأسعار والأهداف"}
+            {pending ? "بيحفظ…" : "احفظ الأهداف وحد الهالك"}
           </button>
         </div>
       </Panel>
 
-      <Panel className="min-h-0">
+      <Panel className="min-h-0 xl:col-span-2">
         <PanelTitle title="الخصوصية والتدقيق" />
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 pb-7 flex flex-col gap-4">
           <div className="flex flex-col min-[560px]:flex-row min-[560px]:items-center gap-4 min-[560px]:gap-5 rounded-[22px] bg-panel2 px-5 sm:px-7 py-6 shrink-0">
@@ -422,10 +403,68 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
         </div>
       </Panel>
     </div>
-    <div className="mt-5 pb-2"><Catalog data={data} notify={notify} /></div>
     {gate && <PinGate title={gate.title} action={gate.action} binding={gate.binding}
       onClose={() => setGate(null)}
       onToken={(token) => { const g = gate; setGate(null); g.exec(token); }} />}
     </div>
+  );
+}
+
+/** أسعار الأصناف — صفحة الأصناف والأسعار المستقلة (ثورة ٦٩).
+ *  قائمة واسعة: كل صنف صف كبير بسعره الحالي وحقل السعر الجديد،
+ *  حفظ واحد ببوابة رقم سري زي ما كان. */
+export function PricesPanel({ data, notify }: { data: Snapshot; notify: Notify }) {
+  const [priceEdits, setPriceEdits] = useState<Record<string, string>>({});
+  const [gate, setGate] = useState<null | { title: string; action: string;
+    binding?: { entityId?: string; amountPiasters?: number; payloadHash?: string };
+    exec: (token: string) => void }>(null);
+  const { pending, run } = useAction(notify);
+  const dirty = Object.values(priceEdits).filter(Boolean).length;
+  const save = () => {
+    const bad = data.products.some((p) => priceEdits[p.id]
+      && (!moneyOk(priceEdits[p.id]) || piastersOf(priceEdits[p.id]) <= 0));
+    if (bad) { notify("في سعر بصفر أو غلط — صلّحه قبل الحفظ", true); return; }
+    const input = {
+      prices: data.products.filter((p) => priceEdits[p.id])
+        .map((p) => ({ id: p.id, pricePiasters: piastersOf(priceEdits[p.id]) })),
+      targets: [],
+    };
+    setGate({ title: "حفظ أسعار الأصناف", action: "settings",
+      binding: { entityId: "catalog-settings" },
+      exec: (token) => run(() => catalogSettingsAction({ ...input, stepUpToken: token }),
+        () => setPriceEdits({})) });
+  };
+  return (
+    <Panel>
+      <PanelTitle title="أسعار الأصناف" sub="غيّر اللي عاوزه واحفظ كله بضغطة واحدة" />
+      <div className="px-5 sm:px-8 pb-8 grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {data.products.filter((p) => p.active).map((p) => (
+          <div key={p.id} className="flex items-center gap-4 sm:gap-5 rounded-[22px] bg-panel2 px-5 sm:px-7 py-5">
+            <div className="flex-1 min-w-0">
+              <div className="text-[24px] font-bold leading-snug">{p.name}</div>
+              <div className="text-[17px] font-semibold text-accent mt-2">لكل {unitLabel(p.sellBy)} · الحالي {egp(p.pricePiasters)} ج</div>
+            </div>
+            <input value={priceEdits[p.id] ?? ""} placeholder={ar(p.pricePiasters / 100)}
+              onChange={(e) => setPriceEdits({ ...priceEdits, [p.id]: e.target.value })}
+              inputMode="decimal" aria-label={`سعر ${p.name} الجديد (ج)`} className={edgeInput} />
+          </div>
+        ))}
+      </div>
+      <div className="px-5 sm:px-8 pb-8">
+        {dirty > 0 && (
+          <div className="facts on-panel mb-4">
+            <div className="fact"><span>تعديلات مستنية</span><b>{ar(dirty)}</b></div>
+            <div className="fact"><span>الحفظ</span><b>كله مع بعض بضغطة واحدة</b></div>
+          </div>
+        )}
+        <button onClick={save} disabled={pending || dirty === 0}
+          className="w-full h-[68px] rounded-[18px] bg-accent text-onaccent text-[22px] font-bold ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none">
+          {pending ? "بيحفظ…" : "احفظ الأسعار"}
+        </button>
+      </div>
+      {gate && <PinGate title={gate.title} action={gate.action} binding={gate.binding}
+        onClose={() => setGate(null)}
+        onToken={(token) => { const g = gate; setGate(null); g.exec(token); }} />}
+    </Panel>
   );
 }

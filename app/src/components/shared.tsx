@@ -183,3 +183,24 @@ export function PinGate({ title, action, onToken, onClose, manager, binding }: {
     </div>
   );
 }
+
+/** قائمة طويلة بتتدفق مع الصفحة (ثورة ٦٩): أول دفعة ظاهرة وزر
+ *  «شوف الباقي» بيوسّع — مفيش سكرول داخلي يحبس إصبع المستخدم. */
+export function ShowMore({ children, initial = 10, step = 20 }: {
+  children: React.ReactNode[]; initial?: number; step?: number;
+}) {
+  const [n, setN] = useState(initial);
+  const items = children.filter(Boolean);
+  if (items.length <= initial) return <>{items}</>;
+  return (
+    <>
+      {items.slice(0, n)}
+      {n < items.length && (
+        <button onClick={() => setN((v) => v + step)}
+          className="w-full min-h-[58px] rounded-[18px] bg-panel2 text-accent text-[19px] font-bold hover:bg-pinksoft shrink-0">
+          شوف الباقي — لسه {ar(items.length - n)}
+        </button>
+      )}
+    </>
+  );
+}

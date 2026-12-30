@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { GrowthPayrollEmployeeDTO, Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, unitLabel, formatLocale } from "@/lib/format";
-import { Panel, PinGate, StatusText, bigInputOnSoft as input, daysLabel, useIdempotencyKey, BigField as Field, type Tone } from "./shared";
+import { Panel, PinGate, StatusText, bigInputOnSoft as input, daysLabel, useIdempotencyKey, BigField as Field, type Tone , ShowMore } from "./shared";
 import {
   attendanceMarkAction, payrollPayAction, deliveryCreateAction, deliveryAdvanceAction,
   loyaltyRedeemAction, etaQueueAction, etaRetryAction, employeeCreateAction,
@@ -304,7 +304,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
               <div className="rounded-[20px] bg-panel2 px-6 py-5 shrink-0">
                 <div className="grid grid-cols-1 min-[560px]:grid-cols-2 xl:grid-cols-4 gap-4">
                   <Field label="دور على موظف">
-                    <input value={empSearch} placeholder="الاسم أو الشغلانة أو الفرع"
+                    <input value={empSearch} placeholder="الاسم أو الشغلانة"
                       onChange={(e) => setEmpSearch(e.target.value)} className={input} />
                   </Field>
                   <Field label="يوم الحضور">
@@ -412,7 +412,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                   </button>
                 </div>
               )}
-              {people.map((p) => (
+              <ShowMore initial={8}>{people.map((p) => (
                 <div key={p.id} id={`growth-pay-${p.id}`} className={highlightId === p.id ? `${row} ring-4 ring-accent` : row}>
                   <div className="flex items-center gap-5 flex-wrap">
                     <div className="flex-1 min-w-[min(190px,100%)]">
@@ -607,7 +607,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                     </div>
                   )}
                 </div>
-              ))}
+              ))}</ShowMore>
               {empCursor && (
                 <button disabled={empLoading} className={`${rowBtn} w-full`}
                   onClick={() => void loadPeople(empSearch, attDate, empCursor, true)}>
@@ -741,7 +741,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                 </div>
               )}
 
-              {openOrders.map((o) => {
+              <ShowMore initial={8}>{openOrders.map((o) => {
                 const st = DELIVERY[o.status] ?? { label: o.status, tone: "neutral" as Tone };
                 return (
                   <div key={o.id} id={`growth-order-${o.id}`} className={`${row} flex items-center gap-4 sm:gap-5 flex-wrap ${highlightId === o.id ? "ring-4 ring-accent" : ""}`}>
@@ -813,7 +813,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                     )}
                   </div>
                 );
-              })}
+              })}</ShowMore>
               {openOrders.length === 0 && !formOpen && (
                 <div className="rounded-[20px] bg-panel2 px-6 py-4 text-[18px] text-grey shrink-0">مفيش طلبات مفتوحة دلوقتي.</div>
               )}
@@ -948,7 +948,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                   </button>
                 </div>
               )}
-              {customers.map((c) => (
+              <ShowMore initial={10}>{customers.map((c) => (
                 <div key={c.id} id={`growth-redeem-${c.id}`} className={highlightId === c.id ? `${row} ring-4 ring-accent` : row}>
                   <div className="flex items-center gap-5 flex-wrap">
                     <div className="flex-1 min-w-[min(200px,100%)]">
@@ -1001,7 +1001,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                     </div>
                   )}
                 </div>
-              ))}
+              ))}</ShowMore>
               {customers.length === 0 && (
                 <div className="rounded-[20px] bg-panel2 px-6 py-4 text-[18px] text-grey shrink-0">مفيش زباين ولاء مسجلين لسه.</div>
               )}
@@ -1046,7 +1046,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                   <div className="fact"><span>قبل الإرسال</span><b>اختبار فعلي</b></div>
                 </div>
               )}
-              {eta.documents.map((d) => {
+              <ShowMore initial={10}>{eta.documents.map((d) => {
                 const st = ETA[d.status] ?? { label: d.status, tone: "neutral" as Tone };
                 return (
                   <div key={d.id} className={`${row} flex items-center gap-5 flex-wrap`}>
@@ -1077,7 +1077,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                     )}
                   </div>
                 );
-              })}
+              })}</ShowMore>
               {eta.documents.length === 0 && (
                 <div className="rounded-[20px] bg-panel2 px-6 py-4 text-[18px] text-grey shrink-0">الطابور فاضي.</div>
               )}

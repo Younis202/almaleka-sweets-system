@@ -5,7 +5,7 @@
 import { useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, formatLocale } from "@/lib/format";
-import { Panel, PinGate, bigInput, bigInputPanel, useIdempotencyKey, BigField } from "./shared";
+import { Panel, PinGate, bigInput, bigInputPanel, useIdempotencyKey, BigField , ShowMore } from "./shared";
 import { moneyOk, moneyOkOrEmpty, piastersOf } from "./money-input";
 import { cakeAdvanceAction, cakeCancelAction, cakeCollectAction, cakeCreateAction } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
@@ -105,7 +105,7 @@ export default function Cakes({ data, branchId, notify }: {
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 flex flex-col gap-4">
-          {shown.map((o) => {
+          <ShowMore initial={8}>{shown.map((o) => {
             const st = STATUS[o.status] ?? STATUS.NEW;
             const lateRow = isLate(o);
             const hero = o.id === heroId;
@@ -192,7 +192,7 @@ export default function Cakes({ data, branchId, notify }: {
               )}
               </div>
             );
-          })}
+          })}</ShowMore>
           {shown.length === 0 && (
             <div className="rounded-[22px] bg-panel2 px-7 py-8 text-[18px] text-grey">
               مفيش طلبات في الحالة دي في {branchName} — سجّل طلب جديد من اللوح اللي جنبك.

@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import {
   LayoutGrid, Receipt, ChefHat, Store, CakeSlice, ChartColumn,
   Search, Settings, Share, Package, Clock3, LogOut, Sun, Moon,
-  Crown, Mic as MicIcon, Landmark, Users,
+  Crown, Mic as MicIcon, Landmark, Users, Tag, Ellipsis, X,
 } from "lucide-react";
 import type { Snapshot } from "@/lib/types";
 import { erxActions } from "@/lib/domain/erx";
@@ -19,7 +19,8 @@ import Branches from "./branches";
 import Cakes, { isLate } from "./cakes";
 import Inventory from "./inventory";
 import Shifts from "./shifts";
-import SettingsScreen from "./settings";
+import SettingsScreen, { PricesPanel } from "./settings";
+import Catalog from "./catalog";
 import Accounting from "./accounting";
 import Growth from "./growth";
 import VoiceControl, { type PosVoiceAction } from "./voice";
@@ -31,21 +32,25 @@ import { LanguageToggle, useI18n, translateText } from "@/lib/i18n";
 import { formatLocale } from "@/lib/format";
 import type { Role } from "@/lib/domain/core";
 
-type Screen = "today" | "pos" | "production" | "branches" | "cakes" | "inventory" | "shifts" | "owner" | "executive" | "accounting" | "growth" | "settings";
-const NAV: { id: Screen; label: string; icon: typeof Store; roles?: Role[] }[] = [
-  { id: "today", label: "حالة اليوم", icon: LayoutGrid },
-  { id: "pos", label: "الكاشير", icon: Receipt, roles: ["OWNER", "ADMIN", "CASHIER"] },
-  { id: "production", label: "الإنتاج والوصفات", icon: ChefHat, roles: ["OWNER", "ADMIN", "FACTORY"] },
-  { id: "branches", label: "الفروع والتحويلات", icon: Store },
-  { id: "cakes", label: "طلبات التورت", icon: CakeSlice },
-  { id: "inventory", label: "المخزون والصلاحية", icon: Package },
-  { id: "shifts", label: "الورديات والقفل", icon: Clock3, roles: ["OWNER", "ADMIN", "CASHIER"] },
-  { id: "executive", label: "المراسلات", icon: Crown, roles: ["OWNER", "ADMIN", "FACTORY", "CASHIER"] },
-  { id: "owner", label: "تقارير المالك", icon: ChartColumn, roles: ["OWNER", "ADMIN"] },
-  { id: "accounting", label: "المحاسبة والأجهزة", icon: Landmark, roles: ["OWNER", "ADMIN"] },
-  { id: "growth", label: "الناس والتوصيل", icon: Users, roles: ["OWNER", "ADMIN", "CASHIER"] },
-  { id: "settings", label: "الإعدادات والمستخدمون", icon: Settings, roles: ["OWNER", "ADMIN"] },
+type Screen = "today" | "pos" | "production" | "branches" | "cakes" | "catalog" | "inventory" | "shifts" | "owner" | "executive" | "accounting" | "growth" | "settings";
+/* ثورة ٦٩: ناف أساسي ظاهر (٦ كحد أقصى) + «المزيد» بمجموعات مكتوبة.
+   مفيش ريل ١٤ أيقونة مقصوص من تحت تاني. */
+const NAV: { id: Screen; label: string; icon: typeof Store; roles?: Role[]; group: string; primary?: Role[] }[] = [
+  { id: "today", label: "حالة اليوم", icon: LayoutGrid, group: "الشغل اليومي", primary: ["OWNER", "ADMIN", "FACTORY", "CASHIER"] },
+  { id: "pos", label: "الكاشير", icon: Receipt, roles: ["OWNER", "ADMIN", "CASHIER"], group: "الشغل اليومي", primary: ["OWNER", "ADMIN", "CASHIER"] },
+  { id: "production", label: "الإنتاج والوصفات", icon: ChefHat, roles: ["OWNER", "ADMIN", "FACTORY"], group: "التشغيل", primary: ["FACTORY", "ADMIN"] },
+  { id: "branches", label: "الفروع والتحويلات", icon: Store, group: "التشغيل", primary: ["OWNER", "ADMIN", "FACTORY"] },
+  { id: "cakes", label: "طلبات التورت", icon: CakeSlice, group: "الشغل اليومي", primary: ["CASHIER", "FACTORY"] },
+  { id: "catalog", label: "الأصناف والأسعار", icon: Tag, roles: ["OWNER", "ADMIN"], group: "الإدارة", primary: ["OWNER"] },
+  { id: "inventory", label: "المخزون والصلاحية", icon: Package, group: "التشغيل", primary: ["FACTORY"] },
+  { id: "shifts", label: "الورديات والقفل", icon: Clock3, roles: ["OWNER", "ADMIN", "CASHIER"], group: "الشغل اليومي", primary: ["CASHIER"] },
+  { id: "executive", label: "المراسلات", icon: Crown, roles: ["OWNER", "ADMIN", "FACTORY", "CASHIER"], group: "الشغل اليومي", primary: ["OWNER", "ADMIN"] },
+  { id: "owner", label: "تقارير المالك", icon: ChartColumn, roles: ["OWNER", "ADMIN"], group: "الإدارة", primary: ["OWNER", "ADMIN"] },
+  { id: "accounting", label: "المحاسبة والأجهزة", icon: Landmark, roles: ["OWNER", "ADMIN"], group: "الإدارة" },
+  { id: "growth", label: "الناس والتوصيل", icon: Users, roles: ["OWNER", "ADMIN", "CASHIER"], group: "الإدارة" },
+  { id: "settings", label: "الإعدادات والمستخدمون", icon: Settings, roles: ["OWNER", "ADMIN"], group: "الإدارة" },
 ];
+const NAV_GROUPS = ["الشغل اليومي", "التشغيل", "الإدارة"];
 
 function ChipSelect({ value, options, onChange, label }: {
   value: string; options: { value: string; label: string }[]; onChange: (v: string) => void; label: string;
@@ -122,6 +127,7 @@ export default function Shell({ data }: { data: Snapshot }) {
       window.removeEventListener("storage", read); };
   }, []);
   const [searchQ, setSearchQ] = useState("");
+  const [moreOpen, setMoreOpen] = useState(false);
   const [voiceAdd, setVoiceAdd] = useState<{productId:string;qtyMilli:number;nonce:number}|null>(null);
   const [voiceAction, setVoiceAction] = useState<{action:PosVoiceAction;nonce:number}|null>(null);
   const posAction = (action: PosVoiceAction) => setVoiceAction({ action, nonce: Date.now() });
@@ -161,6 +167,8 @@ export default function Shell({ data }: { data: Snapshot }) {
     const supplier = data.ops.supplierBalances.find((x) => has(x.name));
     const branchHit = data.branches.find((x) => has(x.name));
     // كيان بعينه الأول: يفتح شاشته ويفلتر/يميّز الكيان نفسه
+    if (product && can("catalog"))
+      return goEntity("catalog", "product", product.id, product.name);
     if (product && can(role === "FACTORY" ? "production" : "pos"))
       return goEntity(role === "FACTORY" ? "production" : "pos", "product", product.id, product.name);
     if (cake && can("cakes")) return goEntity("cakes", "cake", cake.id, cake.customerName);
@@ -180,6 +188,7 @@ export default function Shell({ data }: { data: Snapshot }) {
       [/موظف|مرتب|حضور|سلفه|payroll|attendance|employee/, "growth", "people"],
       [/توصيل|اوردر|delivery|order/, "growth", "delivery"],
       [/فاتوره الكترونيه|مصلحه|eta|e-invoice/, "growth", "eta"],
+      [/سعر|اسعار|صنف|اصناف|كتالوج|price|catalog/, "catalog"],
       [/مستخدم|صلاحيه|setting|user/, "settings"],
       [/مورد|محاسبه|قيود|accounting|supplier|device/, "accounting"],
       [/تورت|cake/, "cakes"],
@@ -327,59 +336,97 @@ export default function Shell({ data }: { data: Snapshot }) {
       <Toast toast={toast} plain />{logoutModal}
     </div>);
 
+  const primaryNav = nav.filter((n) => n.primary?.includes(role)).slice(0, 6);
+  const inMore = !primaryNav.some((n) => n.id === screen);
+  const goScreen = (id: Screen) => { setMoreOpen(false); setScreen(id);
+    requestAnimationFrame(() => window.scrollTo({ top: 0 })); };
+  const railBtn = (active: boolean) =>
+    `w-[52px] h-[52px] sm:w-[58px] sm:h-[58px] rounded-[20px] grid place-items-center shrink-0 focus-visible:outline-4 focus-visible:outline-offset-2 ${active ? "bg-accent text-onaccent ds-press" : "bg-panel2 text-grey hover:text-ink"}`;
+
   return (
-    <div data-theme={dark?"dark":"light"} data-density={touch?"touch":"ops"} className="h-[100dvh] overflow-hidden flex flex-col-reverse md:flex-row bg-porcelain text-ink">
-      {/* ريل: أيقونات كبيرة في مربعات فاتحة، النشط مارون، شمس واحدة + خروج */}
-      <nav aria-label="الشاشات" className="rail shrink-0 min-h-0 w-[72px] sm:w-[82px] xl:w-[90px] bg-rail flex flex-col items-center py-[18px] px-[16px] gap-[10px] overflow-y-auto scroll-thin">
+    <div data-theme={dark?"dark":"light"} data-density={touch?"touch":"ops"} className="min-h-[100dvh] flex flex-col-reverse md:flex-row bg-porcelain text-ink">
+      {/* ناف ثورة ٦٩: أساسي ظاهر + المزيد بمجموعات مكتوبة، مفيش قص */}
+      <nav aria-label="الشاشات" className="rail shrink-0 min-h-0 w-[72px] sm:w-[82px] xl:w-[90px] bg-rail flex flex-col items-center py-[16px] px-[14px] gap-[10px]">
         <div className="flex flex-col items-center gap-[10px]">
-        {nav.map((n) => {
-          const active = screen === n.id;
-          return (
-            <button key={n.id} title={n.label} aria-label={n.label} aria-current={active}
-              onClick={() => setScreen(n.id)}
-              className={`w-[52px] h-[52px] sm:w-[58px] sm:h-[58px] xl:w-[58px] xl:h-[58px] rounded-[20px] grid place-items-center shrink-0 focus-visible:outline-4 focus-visible:outline-offset-2 ${active ? "bg-accent text-onaccent ds-press" : "bg-panel2 text-grey hover:text-ink"}`}>
-              <n.icon size={27} strokeWidth={2} />
-            </button>
-          );
-        })}
-        </div>
-        <div className="mt-auto flex flex-col items-center gap-[10px] pt-[10px]">
-          <FullscreenButton rail />
-          <LanguageToggle rail />
-          <button title={theme==="dark"?"الوضع الفاتح":"الوضع الغامق"} aria-label="تبديل الثيم" onClick={toggleTheme}
-            className="w-[52px] h-[52px] sm:w-[58px] sm:h-[58px] xl:w-[58px] xl:h-[58px] rounded-[20px] grid place-items-center bg-panel2 text-grey hover:text-ink shrink-0">
-            {theme==="dark"?<Sun size={29}/>:<Moon size={29}/>}</button>
-          <button title="خروج" aria-label="خروج" onClick={() => void logout()}
-            className="w-[52px] h-[52px] sm:w-[58px] sm:h-[58px] xl:w-[58px] xl:h-[58px] rounded-[20px] grid place-items-center bg-panel2 text-grey hover:text-danger shrink-0">
-            <LogOut size={29}/></button>
+        {primaryNav.map((n) => (
+          <button key={n.id} title={n.label} aria-label={n.label} aria-current={screen === n.id}
+            onClick={() => goScreen(n.id)} className={railBtn(screen === n.id)}>
+            <n.icon size={27} strokeWidth={2} />
+          </button>
+        ))}
+        <button title="المزيد" aria-label="المزيد — كل الشاشات" aria-expanded={moreOpen}
+          aria-current={inMore} onClick={() => setMoreOpen((v) => !v)} className={railBtn(inMore || moreOpen)}>
+          <Ellipsis size={29} strokeWidth={2.2} />
+        </button>
         </div>
       </nav>
-      <div className="flex-1 min-w-0 min-h-0 flex flex-col px-3.5 sm:px-6 xl:px-10 pt-4 sm:pt-5 xl:pt-7 pb-3 sm:pb-5 xl:pb-7">
-      <header className="shrink-0 flex items-center gap-3 xl:gap-8 relative pb-3.5 xl:pb-6 flex-wrap">
-        <h1 className="text-[clamp(22px,6vw,36px)] font-bold leading-tight min-w-0 flex-1 md:flex-none">{title}</h1>
-        {data.demoData && <span className="hidden sm:inline text-[17px] font-semibold text-grey whitespace-nowrap">بيانات تجريبية للعرض</span>}
-        {Object.entries(data.meta?.truncated ?? {}).filter(([, v]) => v).length > 0 && (
-          <span className="hidden min-[1500px]:inline text-[16px] font-semibold text-warn whitespace-nowrap"
-            title={Object.entries(data.meta.truncated).filter(([, v]) => v).map(([k]) => `${k}: ${ar(data.meta.caps[k] ?? 0)}`).join(" · ")}>
-            بيعرض الأحدث بس
-          </span>)}
-        {screen!=="pos" && <label className="flex order-3 basis-full min-[1400px]:order-none min-[1400px]:basis-auto min-[1400px]:absolute min-[1400px]:left-1/2 min-[1400px]:-translate-x-1/2 items-center gap-3 rounded-full px-8 h-[58px] focus-within:ring-[3px] focus-within:ring-accentlight/40 min-[1400px]:h-[62px] w-full min-[1400px]:w-[440px] min-[1800px]:w-[540px] min-[1400px]:max-w-[34vw] bg-panel ds-elev-card">
+      {moreOpen && (
+        <div className="fixed inset-0 z-[70] bg-black/45" role="dialog" aria-modal="true" aria-label="كل الشاشات"
+          onClick={() => setMoreOpen(false)}>
+          <div className="more-sheet absolute inset-x-3 bottom-[calc(84px+env(safe-area-inset-bottom))] md:inset-x-auto md:bottom-6 md:start-[104px] md:w-[560px] max-h-[calc(100dvh-120px)] overflow-y-auto keep-scroll rounded-[28px] bg-panel ds-elev-modal p-5 sm:p-7"
+            onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between gap-4">
+              <h2 className="text-[26px] font-bold">كل الشاشات</h2>
+              <button aria-label="اقفل" onClick={() => setMoreOpen(false)}
+                className="w-[52px] h-[52px] rounded-[16px] grid place-items-center bg-panel2 text-grey hover:text-ink"><X size={26}/></button>
+            </div>
+            {NAV_GROUPS.map((g) => {
+              const items = nav.filter((n) => n.group === g);
+              if (!items.length) return null;
+              return (
+                <div key={g} className="mt-6">
+                  <h3 className="text-[19px] font-bold text-accent">{g}</h3>
+                  <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    {items.map((n) => (
+                      <button key={n.id} aria-current={screen === n.id} onClick={() => goScreen(n.id)}
+                        className={`min-h-[88px] rounded-[22px] px-4 py-4 flex flex-col items-start justify-between gap-3 text-start ${screen === n.id ? "bg-accent text-onaccent ds-press" : "bg-panel2 hover:bg-pinksoft"}`}>
+                        <n.icon size={30} strokeWidth={2} />
+                        <span className="text-[19px] font-bold leading-snug">{n.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+            <div className="mt-7 flex flex-wrap items-center gap-3">
+              <FullscreenButton />
+              <LanguageToggle />
+              <button aria-label="تبديل الثيم" onClick={toggleTheme}
+                className="h-[54px] w-[54px] rounded-full grid place-items-center bg-panel2 text-grey">
+                {theme==="dark"?<Sun size={24}/>:<Moon size={24}/>}</button>
+              <button aria-label="خروج" onClick={() => void logout()}
+                className="h-[54px] px-6 rounded-full bg-panel2 text-danger text-[18px] font-bold">خروج</button>
+            </div>
+          </div>
+        </div>
+      )}
+      <div className="flex-1 min-w-0 flex flex-col px-3.5 sm:px-6 xl:px-10 pb-28 md:pb-8">
+      <header className="shell-header flex items-center gap-3 xl:gap-6 relative py-3.5 xl:py-5 flex-wrap -mx-3.5 sm:-mx-6 xl:-mx-10 px-3.5 sm:px-6 xl:px-10">
+        <h1 className="text-[clamp(24px,5vw,36px)] font-bold leading-tight min-w-0">{title}</h1>
+        {data.demoData && <span className="hidden xl:inline text-[16px] font-semibold text-grey whitespace-nowrap">بيانات تجريبية للعرض</span>}
+        {screen!=="pos" && <label className="flex order-3 basis-full sm:order-none sm:basis-auto sm:flex-1 sm:max-w-[420px] items-center gap-3 rounded-full px-6 h-[54px] focus-within:ring-[3px] focus-within:ring-accentlight/40 bg-panel ds-elev-card">
           <Search size={21} className="text-faint shrink-0" />
           <input value={searchQ} onChange={(e) => setSearchQ(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && goSearch()}
             placeholder="دوّر في النظام…" aria-label="دوّر في النظام"
-            className="bg-transparent outline-none text-[19px] flex-1 min-w-0 placeholder:text-faint" />
+            className="bg-transparent outline-none text-[18px] flex-1 min-w-0 placeholder:text-faint" />
         </label>}
         <div className="ms-auto">
           <VoiceControl data={data} dark={dark} go={(x)=>{ if (nav.some((n)=>n.id===x)) setScreen(x as Screen); else notify("الشاشة دي مش من صلاحياتك", true); }} posAdd={(productId,qtyMilli)=>setVoiceAdd({productId,qtyMilli,nonce:Date.now()})} posAction={posAction} notify={notify} refresh={()=>router.refresh()} />
         </div>
       </header>
-        <main className="flex-1 min-w-0 min-h-0 flex flex-col">
+        <main className="flex-1 min-w-0 flex flex-col pt-2">
           {screen === "today" && <Today data={data} branchId={branchId} setBranchId={setBranchId} day={day} setDay={setDay} go={setScreen} />}
           {screen === "pos" && <Pos data={data} branchId={posBranch} notify={notify} refresh={() => router.refresh()} voiceAdd={voiceAdd} voiceAction={voiceAction} />}
           {screen === "production" && <Production data={data} notify={notify} />}
           {screen === "branches" && <Branches data={data} notify={notify} />}
           {screen === "cakes" && <Cakes data={data} branchId={branchId} notify={notify} />}
+          {screen === "catalog" && (
+            <div className="flex flex-col gap-6">
+              <PricesPanel data={data} notify={notify} />
+              <Catalog data={data} notify={notify} />
+            </div>
+          )}
           {screen === "inventory" && <Inventory data={data} notify={notify} />}
           {screen === "shifts" && <Shifts data={data} notify={notify} />}
           {screen === "executive" && <Executive data={data} notify={notify} go={(x)=>setScreen(x as Screen)} mode="full" onSwitch={(m)=>setEntry(m)} refresh={()=>router.refresh()} />}
@@ -509,13 +556,13 @@ function FactoryToday({ data, go }: { data: Snapshot; go: (s: Screen) => void })
           </div>
           <div className="mt-6 flex flex-col gap-4 overflow-y-auto scroll-thin pe-1">
             {alerts.map((a) => (
-              <div key={a.text} className="flex flex-col items-stretch min-[560px]:flex-row min-[560px]:items-center gap-4 min-[560px]:gap-5 px-5 sm:px-7 py-5 sm:py-6 rounded-[22px] bg-panel2 shrink-0">
+              <div key={a.text} className="flex flex-col items-stretch gap-4 px-5 sm:px-7 py-5 sm:py-6 rounded-[22px] bg-panel2 shrink-0">
                 <div className="flex-1 min-w-0">
                   <b className="text-[24px] block leading-snug">{a.text}</b>
                   <span className="block mt-2.5 text-[17px] text-grey">{a.level} · {a.meta}</span>
                 </div>
                 <button onClick={() => go(a.screen)}
-                  className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[18px] shrink-0 w-full min-[560px]:w-auto ${a.primary
+                  className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[18px] shrink-0 w-full ${a.primary
                     ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
                     : "bg-panel text-ink hover:text-accent"}`}>{a.action}</button>
               </div>
@@ -530,7 +577,7 @@ function FactoryToday({ data, go }: { data: Snapshot; go: (s: Screen) => void })
                 </span>
               </div>
               <button onClick={() => go("branches")}
-                className="min-h-[54px] px-7 rounded-[16px] bg-panel font-bold text-[18px] shrink-0 w-full min-[560px]:w-auto hover:text-accent">التحويلات</button>
+                className="min-h-[54px] px-7 rounded-[16px] bg-panel font-bold text-[18px] shrink-0 w-full hover:text-accent">التحويلات</button>
             </div>
           </div>
         </section>
@@ -707,13 +754,13 @@ function CashierToday({ data, day, setDay, go }: {
           </div>
           <div className="mt-6 flex flex-col gap-4 overflow-y-auto scroll-thin pe-1">
             {alerts.map((a) => (
-              <div key={a.text} className="flex flex-col items-stretch min-[560px]:flex-row min-[560px]:items-center gap-4 min-[560px]:gap-5 px-5 sm:px-7 py-5 sm:py-6 rounded-[22px] bg-panel2 shrink-0">
+              <div key={a.text} className="flex flex-col items-stretch gap-4 px-5 sm:px-7 py-5 sm:py-6 rounded-[22px] bg-panel2 shrink-0">
                 <div className="flex-1 min-w-0">
                   <b className="text-[24px] block leading-snug">{a.text}</b>
                   <span className="block mt-2.5 text-[17px] text-grey">{a.level} · {a.meta}</span>
                 </div>
                 <button onClick={() => go(a.screen)}
-                  className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[18px] shrink-0 w-full min-[560px]:w-auto ${a.primary
+                  className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[18px] shrink-0 w-full ${a.primary
                     ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
                     : "bg-panel text-ink hover:text-accent"}`}>{a.action}</button>
               </div>
@@ -896,13 +943,13 @@ function Today({ data, branchId, setBranchId, day, setDay, go }: {
           </div>
           <div className="mt-6 flex flex-col gap-4 overflow-y-auto scroll-thin pe-1">
             {alerts.map((a) => (
-              <div key={a.text} className="flex flex-col items-stretch min-[560px]:flex-row min-[560px]:items-center gap-4 min-[560px]:gap-5 px-5 sm:px-7 py-5 sm:py-6 rounded-[22px] bg-panel2 shrink-0">
+              <div key={a.text} className="flex flex-col items-stretch gap-4 px-5 sm:px-7 py-5 sm:py-6 rounded-[22px] bg-panel2 shrink-0">
                 <div className="flex-1 min-w-0">
                   <b className="text-[24px] block leading-snug">{a.text}</b>
                   <span className="block mt-2.5 text-[17px] text-grey">{a.level} · {a.meta}</span>
                 </div>
                 <button onClick={() => go(a.screen)}
-                  className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[18px] shrink-0 w-full min-[560px]:w-auto ${a.primary
+                  className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[18px] shrink-0 w-full ${a.primary
                     ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
                     : "bg-panel text-ink hover:text-accent"}`}>{a.action}</button>
               </div>
@@ -1114,7 +1161,7 @@ function Owner({ data, go }: { data: Snapshot; go: (s: Screen) => void }) {
                   <span className="block mt-2.5 text-[17px] text-grey">{a.meta}</span>
                 </div>
                 <button onClick={() => go(a.screen)}
-                  className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[18px] shrink-0 w-full min-[560px]:w-auto ${a.primary
+                  className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[18px] shrink-0 w-full ${a.primary
                     ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
                     : "bg-ink text-porcelain hover:opacity-90"}`}>{a.action}</button>
               </div>

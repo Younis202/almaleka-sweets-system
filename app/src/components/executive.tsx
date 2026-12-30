@@ -9,6 +9,7 @@ import { pinDigits } from "./money-input";
 import { parseVoice } from "@/lib/domain/voice";
 import { messageCreateAction, messageAckAction, messageDoneAction, verifyPinAction, transferApproveAction } from "@/app/actions";
 import { useAction } from "./use-action";
+import { ShowMore } from "./shared";
 import { askRag, looksLikeRagQuestion, RagCitations } from "./rag-client";
 import { erxActions, erxBrief, erxExcellence } from "@/lib/domain/erx";
 import type { RagCitation } from "@/lib/domain/rag";
@@ -479,7 +480,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
     </article>);};
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto scroll-thin grid grid-cols-1 lg:grid-cols-[280px_minmax(0,1fr)] lg:grid-rows-[auto_auto] min-[1600px]:grid-rows-[minmax(0,1fr)_auto] 2xl:grid-cols-[330px_minmax(0,1fr)_420px] 2xl:grid-rows-[minmax(0,1fr)] gap-6">
+    <div className="grid grid-cols-1 lg:grid-cols-[300px_minmax(0,1fr)] 2xl:grid-cols-[330px_minmax(0,1fr)_420px] gap-6 items-start">
       {/* القنوات */}
       <aside className="bg-panel rounded-[32px] px-5 sm:px-7 py-8 flex flex-col min-h-0 overflow-y-auto scroll-thin">
         <h2 className="text-[30px] font-bold shrink-0">القنوات</h2>
@@ -514,7 +515,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
           <span className="text-[17px] text-grey">آخر {ar(shown.length)} رسالة · {ar(openIn(channel))} مفتوحة</span>
         </div>
         <div id="exec-messages" className="flex-1 min-h-0 overflow-y-auto scroll-thin flex flex-col gap-5 mt-7 pe-1 pb-2">
-          {shown.length?shown.map(bubble):<p className="text-[19px] text-grey py-8">لسه مفيش رسايل هنا.</p>}
+          {shown.length?<ShowMore initial={10}>{shown.map(bubble)}</ShowMore>:<p className="text-[19px] text-grey py-8">لسه مفيش رسايل هنا.</p>}
         </div>
         <button onClick={()=>document.getElementById("msg-title")?.focus()}
           className="mt-6 shrink-0 flex items-center justify-between rounded-[20px] bg-panel2 px-7 h-[68px] text-[19px] text-grey hover:text-ink">

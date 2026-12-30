@@ -5,7 +5,7 @@
 import { useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, formatLocale, parseNum } from "@/lib/format";
-import { Panel, PinGate, bigInput, useIdempotencyKey, BigField , PanelTitle } from "./shared";
+import { Panel, PinGate, bigInput, useIdempotencyKey, BigField , PanelTitle , ShowMore } from "./shared";
 import { moneyOk, piastersOf } from "./money-input";
 import { DEFAULT_DEVICES, connectSerialScale, escposReceipt } from "@/lib/domain/devices";
 import { etaStatus } from "@/lib/domain/accounting";
@@ -61,7 +61,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
   };
 
   return (<>
-    <div className="flex-1 min-h-0 grid grid-cols-1 min-[1200px]:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] gap-5">
+    <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 min-[1700px]:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] gap-6 items-start">
       <Panel className="min-h-0">
         <PanelTitle title="ميزان المراجعة" />
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 flex flex-col gap-4">
@@ -78,7 +78,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
               </div>
             </div>
           </div>
-          {trial.map((r) => {
+          <ShowMore initial={14}>{trial.map((r) => {
             const side = r.debitPiasters >= r.creditPiasters ? "مدين" : "دائن";
             return (
               <div key={r.account} className="flex flex-col items-stretch gap-4 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-5 rounded-[22px] bg-panel2 px-5 min-[560px]:px-7 py-6 shrink-0">
@@ -93,12 +93,12 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
                 </div>
               </div>
             );
-          })}
+          })}</ShowMore>
         </div>
         <div className="shrink-0 px-5 sm:px-8 pt-5 pb-6">
           <h3 className="text-[22px] font-bold leading-snug">آخر القيود</h3>
           <div className="mt-4 max-h-[228px] overflow-y-auto scroll-thin flex flex-col gap-3">
-            {data.accounting.journals.map((j) => (
+            <ShowMore initial={10}>{data.accounting.journals.map((j) => (
               <div key={j.id} className="flex flex-col items-stretch gap-4 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-5 rounded-[18px] bg-panel2 px-5 min-[560px]:px-6 py-5 shrink-0">
                 <div className="flex-1 min-w-0">
                   <div data-no-i18n className="text-[19px] font-semibold leading-snug">{j.summary}</div>
@@ -106,7 +106,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
                 </div>
                 <div className="text-[22px] font-bold whitespace-nowrap shrink-0">{egp(j.totalPiasters)} ج</div>
               </div>
-            ))}
+            ))}</ShowMore>
             {data.accounting.journals.length === 0 && (
               <div className="rounded-[18px] bg-panel2 px-6 py-5 text-[18px] text-grey">لسه مفيش قيود — أول بيع هيعمل أول قيد.</div>
             )}

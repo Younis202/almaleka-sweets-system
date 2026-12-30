@@ -4,7 +4,7 @@
 import { useMemo, useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, qtyLabel } from "@/lib/format";
-import { Panel, PinGate, bigInput, daysLabel, useIdempotencyKey, BigField } from "./shared";
+import { Panel, PinGate, bigInput, daysLabel, useIdempotencyKey, BigField , ShowMore } from "./shared";
 import { milliOf, moneyOk, piastersOf, qtyOk, qtyOkOrEmpty } from "./money-input";
 import { adjustAction, expenseAction, purchaseAction, purchaseCancelAction,
   purchaseReturnAction, wasteAction } from "@/app/actions";
@@ -163,7 +163,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 flex flex-col gap-4">
-          {rows.slice(0, 60).map((i, idx) => {
+          <ShowMore initial={10}>{rows.map((i, idx) => {
             const exp = expiryLabel(i.expiresAt);
             const low = i.productId ? (totals.get(`${i.productId}:${i.branchId}`) ?? 0) < i.minStockQtyMilli : i.qtyMilli < i.minStockQtyMilli;
             const hero = idx === 0;
@@ -189,7 +189,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
                 </div>
               </div>
             );
-          })}
+          })}</ShowMore>
           {rows.length === 0 && (
             <div className="rounded-[22px] bg-panel2 px-7 py-8 text-[18px] text-grey">
               {isCashier ? "مفيش مخزون في فرعك هنا — اطلب تحويل من المصنع." : "مفيش مخزون هنا — اشتري خامات أو اعمل تحويل من المصنع."}

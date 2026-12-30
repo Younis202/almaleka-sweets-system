@@ -4,7 +4,7 @@
 import { useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, pct, qtyLabel } from "@/lib/format";
-import { Panel, PinGate, bigInputOnSoft as inputCls, daysLabel, useIdempotencyKey } from "./shared";
+import { Panel, PinGate, bigInputOnSoft as inputCls, daysLabel, useIdempotencyKey , ShowMore } from "./shared";
 import { milliOf, qtyOk } from "./money-input";
 import { transferApproveAction, transferCreateAction, transferReceiveAction, transferResolveDiffAction } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
@@ -73,7 +73,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
   return (
     <div className="flex-1 min-h-0 overflow-y-auto scroll-thin pe-1 flex flex-col gap-5">
       {/* ===== بطاقة لكل فرع ===== */}
-      <div className="shrink-0 grid grid-cols-1 lg:grid-cols-3 gap-5">
+      <div className="shrink-0 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
         {isCashier && myBranch ? (<>
           {(() => { const d = data.branchDay.find((x) => x.branchId === myBranch.id);
             const sales = d?.salesPiasters ?? 0;
@@ -247,7 +247,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                 <p className="mt-2.5 text-grey text-[17px] leading-relaxed">اعمل أول تحويل من المصنع لفرع من زرار «تحويل جديد».</p>
               </div>
             )}
-            {transfers.map((t) => {
+            <ShowMore initial={8}>{transfers.map((t) => {
               const base = STATUS[t.status] ?? STATUS.PENDING;
               const st = t.status === "PENDING" && !privileged
                 ? { label: "مستني اعتماد المدير" } : base;
@@ -287,7 +287,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                   )}
                 </div>
               );
-            })}
+            })}</ShowMore>
           </div>
         </Panel>
 
@@ -303,7 +303,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                 <p className="mt-2.5 text-grey text-[17px] leading-relaxed">اعمل تحويل من المصنع لفرع عشان الأصناف تظهر هنا.</p>
               </div>
             )}
-            {stockRows.map((s, i) => {
+            <ShowMore initial={10}>{stockRows.map((s, i) => {
               const exp = s.expiresAt ? new Date(s.expiresAt) : null;
               const days = exp ? Math.ceil((exp.getTime() - Date.now()) / 86400_000) : null;
               const nearMin = s.ratio < 1.1;
@@ -329,7 +329,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                   </button>
                 </div>
               );
-            })}
+            })}</ShowMore>
           </div>
         </Panel>
       </div>

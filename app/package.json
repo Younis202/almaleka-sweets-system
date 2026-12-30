@@ -27,7 +27,8 @@
     "restore": "node scripts/restore.mjs",
     "env:check": "node scripts/env-check.mjs",
     "qa:smoke": "node scripts/smoke.mjs",
-    "qa:e2e": "node scripts/qa-e2e.mjs"
+    "qa:e2e": "node scripts/qa-e2e.mjs",
+    "qa:revolution": "node scripts/qa-revolution.mjs"
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans": "^5.3.1",
