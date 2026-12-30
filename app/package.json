@@ -28,7 +28,8 @@
     "env:check": "node scripts/env-check.mjs",
     "qa:smoke": "node scripts/smoke.mjs",
     "qa:e2e": "node scripts/qa-e2e.mjs",
-    "qa:revolution": "node scripts/qa-revolution.mjs"
+    "qa:revolution": "node scripts/qa-revolution.mjs",
+    "qa:hydration": "node scripts/qa-hydration.mjs"
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans": "^5.3.1",

@@ -27,8 +27,12 @@ const nextConfig: NextConfig = {
   experimental: { serverActions: { allowedOrigins } },
   async headers() {
     return [
+      // Immutable year-long caching is production-only: dev chunk URLs are
+      // stable, so immutable in dev pins tablets to OLD JS against NEW
+      // server HTML — hydration mismatch + "nothing changed" (Younis,
+      // 2026-12-31). Dev must always revalidate.
       { source: "/_next/static/:path*", headers: [
-        { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
+        { key: "Cache-Control", value: dev ? "no-store" : "public, max-age=31536000, immutable" },
       ]},
       { source: "/((?!_next/static/).*)", headers: [
         { key: "X-Frame-Options", value: "DENY" },

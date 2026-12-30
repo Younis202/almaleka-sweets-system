@@ -26,6 +26,7 @@ import Growth from "./growth";
 import VoiceControl, { type PosVoiceAction } from "./voice";
 import Executive from "./executive";
 import FullscreenButton from "./fullscreen";
+import { APP_VERSION } from "@/lib/version";
 import { OpsPlan } from "./ops-panel";
 import { logoutAction } from "@/app/actions";
 import { LanguageToggle, useI18n, translateText } from "@/lib/i18n";
@@ -396,6 +397,7 @@ export default function Shell({ data }: { data: Snapshot }) {
                 {theme==="dark"?<Sun size={24}/>:<Moon size={24}/>}</button>
               <button aria-label="خروج" onClick={() => void logout()}
                 className="h-[54px] px-6 rounded-full bg-panel2 text-danger text-[18px] font-bold">خروج</button>
+              <span data-no-i18n className="ms-auto text-[16px] font-semibold text-grey">نسخة {APP_VERSION}</span>
             </div>
           </div>
         </div>

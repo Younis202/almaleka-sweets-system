@@ -16,7 +16,7 @@ export default function FullscreenButton({ rail = false }: { rail?: boolean }) {
     const onPrompt = (e: Event) => { e.preventDefault(); setInstall(e as InstallPrompt); };
     document.addEventListener("fullscreenchange", onFs);
     window.addEventListener("beforeinstallprompt", onPrompt);
-    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).then((r) => r.update()).catch(() => {});
     return () => { document.removeEventListener("fullscreenchange", onFs); window.removeEventListener("beforeinstallprompt", onPrompt); };
   }, []);
 

@@ -8,6 +8,7 @@ import { ar, arFor } from "@/lib/format";
 import { pinDigits } from "@/components/money-input";
 import { LanguageToggle, useI18n } from "@/lib/i18n";
 import FullscreenButton from "@/components/fullscreen";
+import { APP_VERSION } from "@/lib/version";
 
 export default function LoginForm({ demoRoles = [], needsBootstrap }:
   { demoRoles?: { label: string; code: string; pin: string }[]; needsBootstrap?: boolean }) {
@@ -51,6 +52,7 @@ export default function LoginForm({ demoRoles = [], needsBootstrap }:
         <div className="flex items-center justify-between">
           <span className="inline-flex items-center gap-3 text-[22px] font-semibold"><Crown size={28}/> الملكة</span>
           {demo && <span className="text-[19px] text-white/85">بيانات تجريبية للعرض</span>}
+          <span data-no-i18n className="text-[16px] font-semibold text-white/70">نسخة {APP_VERSION}</span>
         </div>
         <div className="my-auto py-3 lg:py-0">
           <span className="hidden lg:block"><Crown size={72} strokeWidth={1.4} /></span>
