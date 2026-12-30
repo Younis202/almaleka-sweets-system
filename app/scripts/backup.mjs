@@ -85,7 +85,9 @@ try {
   const { renameSync } = await import("node:fs");
   renameSync(tmpEnc, path.join(dir, finalName));
   const retention = Number(process.env.BACKUP_RETENTION_DAYS ?? 30);
-  if (Number.isFinite(retention) && retention > 0) {
+  if (!Number.isInteger(retention) || retention < 0)
+    throw new Error("BACKUP_RETENTION_DAYS لازم عدد صحيح صفر أو أكتر — النسخة اتعملت ومفيش حاجة اتمسحت");
+  if (retention > 0) {
     const cutoff = Date.now() - retention * 86400_000;
     for (const f of readdirSync(dir))
       if (/^almaleka-.*\.enc$/.test(f) && statSync(path.join(dir, f)).mtimeMs < cutoff)

@@ -21,9 +21,9 @@ export function expenseJournal(amount:number,category:string):JournalEntry{
 }
 export const balanced=(e:JournalEntry)=>e.lines.reduce((a,l)=>a+l.debitPiasters-l.creditPiasters,0)===0;
 /** حقول ETA المطلوبة قبل أي إرسال — الحالة صريحة. */
-export interface EtaReadiness{taxId:string|null;branchCode:string|null;activityCode:string|null;certificateReady:boolean;status:"غير مهيأة"|"جاهزة للاختبار"|"متصلة"}
+export interface EtaReadiness{taxId:string|null;branchCode:string|null;activityCode:string|null;certificateReady:boolean;itemCodesRegistered?:boolean;status:"غير مهيأة"|"جاهزة للاختبار"|"متصلة"}
 export function etaStatus(r:Omit<EtaReadiness,"status">):EtaReadiness{
- const ready=Boolean(r.taxId&&r.branchCode&&r.activityCode&&r.certificateReady);
+ const ready=Boolean(r.taxId&&r.branchCode&&r.activityCode&&r.certificateReady&&r.itemCodesRegistered);
  return {...r,status:ready?"جاهزة للاختبار":"غير مهيأة"};
 }
 
@@ -73,6 +73,11 @@ export function cakeCancelJournal(deposit:number,refund:number):JournalEntry{
 }
 export function supplierPaymentJournal(amount:number,method:string):JournalEntry{
  return {source:"supplier-payment",summary:"دفع مستحق مورد",lines:[L(ACC.payable,amount),L(method==="CASH"?ACC.cash:ACC.card,0,amount)]};
+}
+/** استرداد من مورد بعد مرتجع شراء اتدفع تمنه: الفلوس رجعت، والرصيد
+ *  المدين في حساب الموردين (لينا عنده) بيقفل قصاد النقدية/البنك. */
+export function supplierRefundJournal(amount:number,method:string):JournalEntry{
+ return {source:"supplier-refund",summary:"استرداد من مورد بعد مرتجع شراء مدفوع",lines:[L(method==="CASH"?ACC.cash:ACC.card,amount),L(ACC.payable,0,amount)]};
 }
 
 /* ---- قيود النمو: مرتبات / توصيل / ولاء ---- */
@@ -163,8 +168,15 @@ export function cakeCancelJournal2(deposit:number,refund:number,refundMethod="CA
 export function loyaltyClawbackJournal(value:number):JournalEntry{
  return {source:"loyalty-clawback",summary:"استرجاع نقاط ولاء على مرتجع",lines:[L(ACC.loyaltyLiability,value),L(ACC.loyaltyExpense,0,value)]};}
 /** مرتجع شراء لمورد: خامات خارجة قصاد تخفيض المستحق. */
-export function purchaseReturnJournal(amount:number):JournalEntry{
- return {source:"purchase-return",summary:"مرتجع شراء لمورد",lines:[L(ACC.payable,amount),L(ACC.raw,0,amount)]};}
+export function purchaseReturnJournal(amount:number,inventoryCost=amount):JournalEntry{
+ // المستحق بيقل بسعر الشراء، والمخزون بيقل بتكلفة التشغيلة اللي خرجت
+ // فعلًا — الفرق هالك/مكسب تسوية صريح، مش رقم مخفي في حساب الخامات.
+ const lines=[L(ACC.payable,amount)];
+ if(inventoryCost>amount)lines.push(L(ACC.waste,inventoryCost-amount));
+ if(amount>inventoryCost)lines.push(L(ACC2.inventoryGain,0,amount-inventoryCost));
+ lines.push(L(ACC.raw,0,inventoryCost));
+ return {source:"purchase-return",summary:"مرتجع شراء لمورد",lines};
+}
 /** إلغاء شراء قبل الاستلام الفعلي/بعد رد البضاعة: عكس قيد الشراء. */
 export function purchaseCancelJournal(amount:number):JournalEntry{
  return {source:"purchase-cancel",summary:"إلغاء شراء",lines:[L(ACC.payable,amount),L(ACC.raw,0,amount)]};}

@@ -63,6 +63,10 @@ npm run build
 أول لحظة؛ لو وقعت في النص بتسيب علامة seedInProgress والديمو بيرفض يشتغل.
 QA بالمتصفح (مرة واحدة): `npx playwright install chromium` وبعدين
 `npm run qa:smoke` والديمو شغال؛ سكربتات qa-* بتاخد `BASE` وافتراضيها 3123.
+بوابة انحدار بتأكيدات (e2e، لوكيترز بس من غير موديل/تيليمتري):
+`npm run qa:e2e` — بيشغّل نفسه على نسخة مؤقتة من قاعدة الديمو فما يلمسش
+الأصلية ولا الديمو الشغال، وأول مرة بينزّل Chromium بتاعه. على ويندوز
+محتاج WSL (Playwright يفضل طريق ويندوز). التفاصيل: `docs/e2e-framework.md`.
 
 Stack (من الـlockfile): Next.js 16.5.3 · React 19.3.1 · TypeScript 5.9.3 ·
 Tailwind CSS 4.3.5 · Prisma 7.10.1 · better-sqlite3 12.11.1 (مثبّت بالحرف) ·

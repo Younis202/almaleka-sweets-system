@@ -5,10 +5,11 @@ import { useEffect, useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum } from "@/lib/format";
 import { Panel, PinGate, bigInputSm as bigInput, useIdempotencyKey } from "./shared";
+import { bpsOf, intOkOrEmpty, milliOf, moneyOk, moneyOkOrEmpty, pctOkOrEmpty, piastersOf, qtyOk, qtyOkOrEmpty } from "./money-input";
 import { roleCap } from "@/lib/domain/core";
 import {
   branchCreateAction, productCreateAction, recipeCreateAction,
-  supplierCreateAction, supplierPayAction, ingredientCreateAction,
+  supplierCreateAction, supplierPayAction, supplierRefundAction, ingredientCreateAction,
   productUpdateAction, ingredientUpdateAction, supplierUpdateAction, recipeUpdateAction,
 } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
@@ -75,11 +76,11 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
             <F label="السعر (ج)"><input aria-label="السعر (ج)" value={p.price} onChange={(e) => setP({ ...p, price: e.target.value })} inputMode="decimal" className={`${bigInput} text-[24px] font-bold`} placeholder="٠" /></F>
             <F label="صلاحية (أيام)"><input aria-label="صلاحية (أيام)" value={p.shelf} onChange={(e) => setP({ ...p, shelf: e.target.value })} inputMode="numeric" className={bigInput} /></F>
             <F label="حد أدنى للمخزون"><input aria-label="حد أدنى للمخزون" value={p.min} onChange={(e) => setP({ ...p, min: e.target.value })} inputMode="decimal" className={bigInput} placeholder="٠" /></F>
-            <button disabled={pending || !p.name.trim() || !p.price} className={primary}
+            <button disabled={pending || !p.name.trim() || !moneyOk(p.price) || piastersOf(p.price) <= 0 || !intOkOrEmpty(p.shelf) || !qtyOkOrEmpty(p.min)} className={primary}
               onClick={() => catalogGate("إنشاء صنف جديد", (token) =>
                 run(() => productCreateAction({ name: p.name, category: p.category, sellBy: p.sellBy,
-                  pricePiasters: Math.round(parseNum(p.price) * 100), shelfLifeDays: Math.round(parseNum(p.shelf)),
-                  minStockQtyMilli: Math.round(parseNum(p.min) * 1000),
+                  pricePiasters: piastersOf(p.price), shelfLifeDays: parseNum(p.shelf),
+                  minStockQtyMilli: milliOf(p.min),
                   idempotencyKey: createKey.key, stepUpToken: token }),
                   () => { createKey.rotate(); setP({ ...p, name: "", price: "", min: "" }); }))}>
               {pending ? "بيعمل…" : "اعمل الصنف"}</button>
@@ -126,16 +127,16 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
               <button onClick={() => setLines([...lines, { ingredientId: activeIngredients[0]?.id ?? "", qty: "" }])}
                 className="mt-4 min-h-[52px] px-6 rounded-full bg-panel2 font-bold text-[17px] hover:text-accent">+ مكون</button>
             </div>
-            <button disabled={pending || !r.yieldQty || lines.some((l) => !l.qty)} className={`${primary} self-start`}
+            <button disabled={pending || !qtyOk(r.yieldQty) || milliOf(r.yieldQty) <= 0 || !moneyOkOrEmpty(r.labour) || !moneyOkOrEmpty(r.packaging) || !moneyOkOrEmpty(r.overhead) || !pctOkOrEmpty(r.waste) || bpsOf(r.waste) > 10000 || lines.some((l) => !qtyOk(l.qty) || milliOf(l.qty) <= 0)} className={`${primary} self-start`}
               onClick={() => catalogGate("إنشاء وصفة جديدة", (token) =>
                 run(() => recipeCreateAction({
                 productId: r.productId || noRecipe[0].id, batchLabel: r.label,
-                yieldQtyMilli: Math.round(parseNum(r.yieldQty) * 1000),
-                labourPiasters: Math.round(parseNum(r.labour) * 100),
-                packagingPiasters: Math.round(parseNum(r.packaging) * 100),
-                overheadPiasters: Math.round(parseNum(r.overhead) * 100),
-                expectedWasteBps: Math.round(parseNum(r.waste) * 100),
-                lines: lines.map((l) => ({ ingredientId: l.ingredientId, qtyMilli: Math.round(parseNum(l.qty) * 1000) })),
+                yieldQtyMilli: milliOf(r.yieldQty),
+                labourPiasters: piastersOf(r.labour),
+                packagingPiasters: piastersOf(r.packaging),
+                overheadPiasters: piastersOf(r.overhead),
+                expectedWasteBps: bpsOf(r.waste),
+                lines: lines.map((l) => ({ ingredientId: l.ingredientId, qtyMilli: milliOf(l.qty) })),
                 idempotencyKey: createKey.key, stepUpToken: token,
               }), () => { createKey.rotate(); setR({ ...r, productId: "", yieldQty: "" }); setLines([{ ingredientId: activeIngredients[0]?.id ?? "", qty: "" }]); }),
                 { entityId: r.productId || noRecipe[0].id })}>
@@ -154,11 +155,11 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
             </F>
             <F label="تكلفة الوحدة (ج)"><input aria-label="تكلفة الوحدة (ج)" value={ing.cost} onChange={(e) => setIng({ ...ing, cost: e.target.value })} inputMode="decimal" className={`${bigInput} text-[24px] font-bold`} placeholder="٠" /></F>
             <F label="حد أدنى للمخزون"><input aria-label="حد أدنى لمخزون الخامة" value={ing.min} onChange={(e) => setIng({ ...ing, min: e.target.value })} inputMode="decimal" className={bigInput} placeholder="٠" /></F>
-            <button disabled={pending || !ing.name.trim() || parseNum(ing.cost) <= 0} className={primary}
+            <button disabled={pending || !ing.name.trim() || !moneyOk(ing.cost) || piastersOf(ing.cost) <= 0 || !qtyOkOrEmpty(ing.min)} className={primary}
               onClick={() => catalogGate("إنشاء خامة جديدة", (token) =>
                 run(() => ingredientCreateAction({ name: ing.name.trim(), baseUnit: ing.baseUnit,
-                  costPiastersPerUnit: Math.round(parseNum(ing.cost) * 100),
-                  minStockQtyMilli: Math.round(parseNum(ing.min) * 1000),
+                  costPiastersPerUnit: piastersOf(ing.cost),
+                  minStockQtyMilli: milliOf(ing.min),
                   idempotencyKey: createKey.key, stepUpToken: token }),
                   () => { createKey.rotate(); setIng({ name: "", baseUnit: "KG", cost: "", min: "" }); }))}>
               {pending ? "بيعمل…" : "اعمل الخامة"}</button>
@@ -169,9 +170,9 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-end">
             <F label="اسم الفرع"><input aria-label="اسم الفرع" value={b.name} onChange={(e) => setB({ ...b, name: e.target.value })} className={bigInput} placeholder="مثال: شارع…" /></F>
             <F label="هدف اليوم (ج)"><input aria-label="هدف اليوم (ج)" value={b.target} onChange={(e) => setB({ ...b, target: e.target.value })} inputMode="decimal" className={`${bigInput} text-[24px] font-bold`} placeholder="٠" /></F>
-            <button disabled={pending || !b.name.trim()} className={primary}
+            <button disabled={pending || !b.name.trim() || !moneyOkOrEmpty(b.target)} className={primary}
               onClick={() => catalogGate("إنشاء فرع جديد", (token) =>
-                run(() => branchCreateAction({ name: b.name, dailyTargetPiasters: Math.round(parseNum(b.target) * 100),
+                run(() => branchCreateAction({ name: b.name, dailyTargetPiasters: piastersOf(b.target),
                   idempotencyKey: createKey.key, stepUpToken: token }),
                   () => { createKey.rotate(); setB({ name: "", target: "" }); }))}>
               {pending ? "بيعمل…" : "اعمل الفرع"}</button>
@@ -201,7 +202,9 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
                   <span data-no-i18n className="block text-[20px] font-bold leading-snug">{x.name}</span>
                   <span className={`block mt-2.5 text-[17px] leading-relaxed ${pay.supplierId === x.supplierId ? "text-white/80" : "text-grey"}`}>
                     مشتريات {egp(x.purchasedPiasters)} ج · اتدفع {egp(x.paidPiasters)} ج</span>
-                  <span className="block mt-3 text-[30px] font-bold leading-none">مستحق {egp(x.duePiasters)} ج</span>
+                  <span className="block mt-3 text-[30px] font-bold leading-none">{x.duePiasters < 0
+                    ? `لينا عنده ${egp(-x.duePiasters)} ج`
+                    : `مستحق ${egp(x.duePiasters)} ج`}</span>
                 </button>
               ))}
               {data.ops.supplierBalances.length === 0 && (
@@ -216,26 +219,32 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
                 </select>
               </F>
               <F label="ملحوظة"><input aria-label="ملحوظة" value={pay.note} onChange={(e) => setPay({ ...pay, note: e.target.value })} className={bigInput} placeholder="دفعة من حساب…" /></F>
-              <button disabled={pending || !pay.amount || !due || due.duePiasters <= 0} className={primary}
+              <button disabled={pending || !moneyOk(pay.amount) || piastersOf(pay.amount) <= 0 || !due || due.duePiasters === 0 || piastersOf(pay.amount) > Math.abs(due.duePiasters)} className={primary}
                 onClick={() => {
-                  const amountPiasters = Math.round(parseNum(pay.amount) * 100);
+                  const amountPiasters = piastersOf(pay.amount);
                   const binding = { entityId: pay.supplierId, amountPiasters };
+                  const refund = (due?.duePiasters ?? 0) < 0;
                   const exec = (stepToken: string, managerToken?: string) =>
-                    run(() => supplierPayAction({ supplierId: pay.supplierId, amountPiasters,
+                    run(() => (refund ? supplierRefundAction : supplierPayAction)({
+                      supplierId: pay.supplierId, amountPiasters,
                       method: pay.method, note: pay.note || undefined,
                       idempotencyKey: payKey.key, stepUpToken: stepToken, managerToken }),
                       () => { payKey.rotate(); setPay({ ...pay, amount: "", note: "" }); });
                   const stepGate = (managerToken?: string) => setGate({
-                    title: "دفع مستحق مورد", action: "supplier-pay", binding,
+                    title: refund ? "استرداد من مورد" : "دفع مستحق مورد",
+                    action: "supplier-pay", binding,
                     exec: (token) => exec(token, managerToken) });
                   if (amountPiasters > roleCap(data.user.role, "purchaseTotalPiasters"))
-                    setGate({ title: "موافقة مدير على دفع المورد", action: "manager-approve",
+                    setGate({ title: refund ? "موافقة مدير على استرداد المورد" : "موافقة مدير على دفع المورد",
+                      action: "manager-approve",
                       manager: true, binding, exec: (mt) => stepGate(mt) });
                   else stepGate();
                 }}>
-                {pending ? "بيدفع…" : "سجّل الدفع"}</button>
+                {pending ? "بيسجّل…" : (due?.duePiasters ?? 0) < 0 ? "سجّل الاسترداد" : "سجّل الدفع"}</button>
             </div>
-            {due && <p className="text-[17px] text-grey">المستحق لـ<span data-no-i18n>{due.name}</span> دلوقتي {egp(due.duePiasters)} ج — الدفع أكبر من المستحق بيترفض.</p>}
+            {due && <p className="text-[17px] text-grey">{due.duePiasters < 0
+              ? <>لينا عند <span data-no-i18n>{due.name}</span> دلوقتي {egp(-due.duePiasters)} ج من مرتجع اتدفع تمنه — الاسترداد أكبر من كده بيترفض.</>
+              : <>المستحق لـ<span data-no-i18n>{due.name}</span> دلوقتي {egp(due.duePiasters)} ج — الدفع أكبر من المستحق بيترفض.</>}</p>}
           </div>
         )}
         {tab === "edit" && <CatalogEdit data={data} pending={pending} run={run} gate={catalogGate} />}
@@ -281,27 +290,41 @@ function CatalogEdit({ data, pending, run, gate }: {
   const kinds = [["product", "صنف"], ["ingredient", "خامة"], ["supplier", "مورد"], ["recipe", "وصفة"]] as const;
   const active = kind === "product" ? product?.active : kind === "ingredient" ? ingredient?.active
     : kind === "supplier" ? supplier?.active : recipe?.active;
+  const formBad = kind === "product"
+    ? !form.name?.trim() || !moneyOk(form.price ?? "") || piastersOf(form.price ?? "") <= 0
+      || !intOkOrEmpty(form.shelf ?? "") || !qtyOkOrEmpty(form.min ?? "")
+    : kind === "ingredient"
+    ? !form.name?.trim() || !moneyOk(form.cost ?? "") || piastersOf(form.cost ?? "") <= 0
+      || !qtyOkOrEmpty(form.min ?? "")
+    : kind === "recipe"
+    ? !qtyOk(form.yieldQty ?? "") || milliOf(form.yieldQty ?? "") <= 0
+      || !moneyOkOrEmpty(form.labour ?? "") || !moneyOkOrEmpty(form.packaging ?? "")
+      || !moneyOkOrEmpty(form.overhead ?? "") || !pctOkOrEmpty(form.waste ?? "")
+      || bpsOf(form.waste ?? "") > 10000
+      || (recipe?.lines.some((l) => !qtyOk(form[`line:${l.ingredientId}`] ?? "")
+        || milliOf(form[`line:${l.ingredientId}`] ?? "") <= 0) ?? false)
+    : !form.name?.trim();
   const save = () => {
     if (!currentId) return;
     gate("حفظ تعديل الكتالوج", (token) => {
       if (kind === "product") run(() => productUpdateAction(currentId, {
         name: form.name, category: form.category,
-        pricePiasters: Math.round(parseNum(form.price) * 100),
-        shelfLifeDays: Math.round(parseNum(form.shelf)),
-        minStockQtyMilli: Math.round(parseNum(form.min) * 1000), stepUpToken: token }));
+        pricePiasters: piastersOf(form.price),
+        shelfLifeDays: parseNum(form.shelf),
+        minStockQtyMilli: milliOf(form.min), stepUpToken: token }));
       else if (kind === "ingredient") run(() => ingredientUpdateAction(currentId, {
-        name: form.name, costPiastersPerUnit: Math.round(parseNum(form.cost) * 100),
-        minStockQtyMilli: Math.round(parseNum(form.min) * 1000), stepUpToken: token }));
+        name: form.name, costPiastersPerUnit: piastersOf(form.cost),
+        minStockQtyMilli: milliOf(form.min), stepUpToken: token }));
       else if (kind === "supplier") run(() => supplierUpdateAction(currentId, {
         name: form.name, phone: form.phone, stepUpToken: token }));
       else if (recipe) run(() => recipeUpdateAction(currentId, {
-        batchLabel: form.label, yieldQtyMilli: Math.round(parseNum(form.yieldQty) * 1000),
-        labourPiasters: Math.round(parseNum(form.labour) * 100),
-        packagingPiasters: Math.round(parseNum(form.packaging) * 100),
-        overheadPiasters: Math.round(parseNum(form.overhead) * 100),
-        expectedWasteBps: Math.round(parseNum(form.waste) * 100),
+        batchLabel: form.label, yieldQtyMilli: milliOf(form.yieldQty),
+        labourPiasters: piastersOf(form.labour),
+        packagingPiasters: piastersOf(form.packaging),
+        overheadPiasters: piastersOf(form.overhead),
+        expectedWasteBps: bpsOf(form.waste),
         lines: recipe.lines.map((l) => ({ ingredientId: l.ingredientId,
-          qtyMilli: Math.round(parseNum(form[`line:${l.ingredientId}`]) * 1000) })),
+          qtyMilli: milliOf(form[`line:${l.ingredientId}`]) })),
         stepUpToken: token }));
     }, { entityId: currentId });
   };
@@ -361,7 +384,7 @@ function CatalogEdit({ data, pending, run, gate }: {
         <div className="fact"><span>الإيقاف</span><b>ما بيمسحش التاريخ</b></div>
       </div>
       <div className="flex flex-wrap gap-3">
-        <button disabled={pending || !currentId} onClick={save} className={primary}>احفظ التعديل</button>
+        <button disabled={pending || !currentId || formBad} onClick={save} className={primary}>احفظ التعديل</button>
         <button disabled={pending || !currentId} onClick={toggleActive}
           className="min-h-[60px] px-8 rounded-[16px] bg-panel2 text-danger text-[19px] font-bold disabled:opacity-45">
           {active ? "إيقاف" : "تفعيل"}</button>

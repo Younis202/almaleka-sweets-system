@@ -1,0 +1,2 @@
+ALTER TABLE "StockMovement" ADD COLUMN "costPiasters" INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE "TransferLineAllocation" ADD COLUMN "costPiasters" INTEGER NOT NULL DEFAULT 0;

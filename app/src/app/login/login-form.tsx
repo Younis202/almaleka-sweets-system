@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Crown, Sun, Moon } from "lucide-react";
 import { loginAction } from "@/app/actions";
 import { ar } from "@/lib/format";
+import { pinDigits } from "@/components/money-input";
 import { LanguageToggle, useI18n } from "@/lib/i18n";
 
 export default function LoginForm({ demoRoles = [], needsBootstrap }:
@@ -31,8 +32,10 @@ export default function LoginForm({ demoRoles = [], needsBootstrap }:
   const press = (d: string) => { setError(""); setPin((p) => (p + d).slice(0, 8)); };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.tagName === "INPUT") return;
-      if (/^[0-9]$/.test(e.key)) press(e.key);
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+      if (/^[0-9٠-٩]$/.test(e.key)) press(pinDigits(e.key));
+      else if (tag === "BUTTON" || tag === "A") return;
       else if (e.key === "Backspace") setPin((p) => p.slice(0, -1));
       else if (e.key === "Enter") submit();
     };

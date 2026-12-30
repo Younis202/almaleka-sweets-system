@@ -11,7 +11,8 @@
  * فمنع إعادة استعمال رقم قديم مسؤولية تغيير الرقم في التطبيق (backend).
  */
 import { makeClient } from "../src/lib/infra/db";
-import { hashPin, weakPin } from "../src/lib/infra/auth";
+import { hashPin, pinFingerprint, weakPin } from "../src/lib/infra/auth";
+import { normalizeName } from "../src/lib/domain/core";
 import { writeAudit } from "../src/lib/infra/audit";
 
 async function main() {
@@ -30,7 +31,7 @@ async function main() {
   const branchNames = (process.env.BOOTSTRAP_BRANCHES ?? "").split(",").map((x) => x.trim()).filter(Boolean);
   if (!branchNames.length && process.env.BOOTSTRAP_ALLOW_NO_SHOPS !== "1")
     throw new Error("BOOTSTRAP_BRANCHES فاضية — ابعت فروع المحلات، أو BOOTSTRAP_ALLOW_NO_SHOPS=1 لو مصنع بس قصدًا");
-  const norm = (s: string) => s.replace(/\s+/g, " ").toLowerCase();
+  const norm = normalizeName;
   if (new Set(branchNames.map(norm)).size !== branchNames.length)
     throw new Error("أسماء فروع مكررة في BOOTSTRAP_BRANCHES");
   if (branchNames.some((b) => norm(b) === "المصنع" || b.length > 80))
@@ -45,10 +46,11 @@ async function main() {
       const demo = await t.setting.findUnique({ where: { key: "demoData" } });
       if (demo?.value === "1") throw new Error("القاعدة موسومة بيانات ديمو — bootstrap ممنوع عليها");
       for (const [i, bn] of branchNames.entries())
-        await t.branch.create({ data: { code: `branch-${i + 1}`, name: bn, kind: "SHOP" } });
-      await t.branch.create({ data: { code: "factory", name: "المصنع", kind: "FACTORY" } });
-      const o = await t.user.create({ data: { name, loginCode: code, role: "OWNER",
-        pinHash: hashPin(pin), mustChangePin: true } });
+        await t.branch.create({ data: { code: `branch-${i + 1}`, name: bn, normalizedName: normalizeName(bn), kind: "SHOP" } });
+      await t.branch.create({ data: { code: "factory", name: "المصنع", normalizedName: normalizeName("المصنع"), kind: "FACTORY" } });
+      const o = await t.user.create({ data: { name, normalizedName: normalizeName(name),
+        loginCode: code, role: "OWNER", pinHash: hashPin(pin),
+        pinFingerprint: pinFingerprint(pin), mustChangePin: true } });
       await t.setting.upsert({ where: { key: "demoData" }, create: { key: "demoData", value: "0" },
         update: { value: "0" } });
       await writeAudit(t, { actorId: o.id, action: "system.bootstrap", entity: "User", entityId: o.id,

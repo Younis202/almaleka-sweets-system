@@ -17,7 +17,12 @@ export async function GET(req: Request) {
     const cursor = url.searchParams.get("cursor");
     if (cursor && cursor.length > 128)
       return NextResponse.json({ ok: false, error: "مؤشر الصفحات مش سليم" }, { status: 400 });
-    const data = await loadSnapshotSection(user, section as SnapshotSection, cursor, limit);
+    const q = url.searchParams.get("q");
+    if (q && q.length > 80)
+      return NextResponse.json({ ok: false, error: "بحث طويل زيادة" }, { status: 400 });
+    const date = url.searchParams.get("date");
+    const data = await loadSnapshotSection(user, section as SnapshotSection, cursor, limit,
+      { q, date });
     return NextResponse.json({ ok: true, section, ...data });
   } catch (e) {
     return NextResponse.json({ ok: false, error: safeErrorMessage(e) }, { status: 403 });

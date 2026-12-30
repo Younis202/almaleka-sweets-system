@@ -6,6 +6,7 @@ import { Plus, Minus, Trash2, Check, WifiOff, RefreshCw, Printer, PauseCircle } 
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, qtyLabel, unitLabel, formatLocale } from "@/lib/format";
 import { Panel, PinGate, PRODUCT_STRIP, useIdempotencyKey } from "./shared";
+import { bpsOf, moneyOkOrEmpty, pctOk, piastersOf, pinDigits } from "./money-input";
 import { canonicalSaleText, dequeueSales, enqueueSale, roleCap, type QueuedSale } from "@/lib/domain/core";
 import type { Notify } from "./use-action";
 import { registerDeviceKeyAction, verifyManagerPinAction, saleReturnAction, holdInvoiceAction, recallInvoiceAction, cancelHeldAction } from "@/app/actions";
@@ -86,6 +87,9 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
   const [queue, setQueue] = useState<QueuedSale[]>([]);
   const [mode, setMode] = useState<"sale" | "held" | "return">("sale");
   const [discountPct, setDiscountPct] = useState(0);
+  // الخصم المكتوب نص زي ما اتكتب: الحالة الرقمية كانت بتاكل النقطة
+  // («٧.» ترجع ٧) فـ٧٫٥ تبقى ٥٠ — النص يفضل والنسبة تتحسب منه.
+  const [discountText, setDiscountText] = useState("");
   const [managerPin, setManagerPin] = useState("");
   const [retGate, setRetGate] = useState(false);
   const [split, setSplit] = useState(false);
@@ -146,16 +150,16 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
     [cart, data.products],
   );
   const subtotalPiasters = lines.reduce((a, l) => a + Math.round((l.qtyMilli / 1000) * l.p.pricePiasters), 0);
-  const discountBps = Math.round(discountPct * 100);
+  const discountBps = discountText ? bpsOf(discountText) : Math.round(discountPct * 100);
   const discountPiasters = Math.round(subtotalPiasters * discountBps / 10000);
   const totalPiasters = subtotalPiasters - discountPiasters;
   const capPct = data.user.role === "OWNER" ? 50 : data.user.role === "ADMIN" ? 15 : 5;
   const needsManager = discountPct > capPct;
   const splitPayments = (["CASH", "CARD", "WALLET"] as const)
-    .map((m) => ({ method: m, amountPiasters: Math.round(parseNum(splitAmts[m]) * 100) }))
+    .map((m) => ({ method: m, amountPiasters: piastersOf(splitAmts[m]) }))
     .filter((x) => x.amountPiasters > 0);
   const splitSum = splitPayments.reduce((a, x) => a + x.amountPiasters, 0);
-  const paidPiasters = Math.round(parseNum(paid) * 100);
+  const paidPiasters = piastersOf(paid);
   const day = data.branchDay.find((b) => b.branchId === branchId);
   const shift = data.shifts.find((s) => s.branchId === branchId && s.status === "OPEN");
 
@@ -243,7 +247,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
       if (!body.ok) { notify(body.error ?? "البيع ما اتسجلش", true); return; }
       setDone({ total: totalPiasters, offline: false, code: body.code });
       setReceipt({ ...receiptData, code: body.code });
-      setCart({}); setPaid(""); setDiscountPct(0); setManagerPin(""); setSplit(false); setPay("CASH"); setSplitAmts({ CASH: "", CARD: "", WALLET: "" }); setHeldId(null); refresh();
+      setCart({}); setPaid(""); setDiscountPct(0); setDiscountText(""); setManagerPin(""); setSplit(false); setPay("CASH"); setSplitAmts({ CASH: "", CARD: "", WALLET: "" }); setHeldId(null); refresh();
     } catch {
       // الشبكة وقعت: خصم المدير ما بيتحفظش أوفلاين أبدًا — التوكن ما
       // بيتخزنش على الجهاز، والفاتورة بتفضل قدام الكاشير يعيدها أونلاين.
@@ -264,7 +268,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
       saveQueue(q); setQueue(q.filter((x) => !x.queuedBy || x.queuedBy === data.user.id));
       setDone({ total: totalPiasters, offline: true });
       setReceipt({ ...receiptData, code: "أوفلاين" });
-      setCart({}); setPaid(""); setDiscountPct(0); setSplit(false); setPay("CASH"); setHeldId(null);
+      setCart({}); setPaid(""); setDiscountPct(0); setDiscountText(""); setSplit(false); setPay("CASH"); setHeldId(null);
     } finally { setBusy(false); }
   };
 
@@ -295,13 +299,13 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
   const hold = async () => {
     const r = await holdInvoiceAction({ branchId, cart, discountBps, idempotencyKey: holdKey.key });
     if (!r.ok) { notify(r.error, true); return; }
-    notify(r.message ?? "اتعلّقت"); setCart({}); setDiscountPct(0); setHeldId(null); holdKey.rotate(); refresh();
+    notify(r.message ?? "اتعلّقت"); setCart({}); setDiscountPct(0); setDiscountText(""); setHeldId(null); holdKey.rotate(); refresh();
   };
   const recall = async (id: string) => {
     const h = data.heldInvoices.find((x) => x.id === id); if (!h) return;
     const r = await recallInvoiceAction(id);
     if (!r.ok) { notify(r.error, true); return; }
-    setCart(h.cart); setHeldId(h.id); setDiscountPct(h.discountBps / 100); setSplit(false); setPay("CASH"); setPaid(""); setMode("sale"); notify(r.message ?? "رجعت"); refresh();
+    setCart(h.cart); setHeldId(h.id); setDiscountPct(h.discountBps / 100); setDiscountText([0,500,1000,1500].includes(h.discountBps) ? "" : String(h.discountBps / 100)); setSplit(false); setPay("CASH"); setPaid(""); setMode("sale"); notify(r.message ?? "رجعت"); refresh();
   };
   const retSale = data.recentSales.find((x) => x.id === retSaleId);
   const submitReturn = async (managerToken?: string) => {
@@ -330,7 +334,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
       notify("اتشال من الفاتورة");
     } else if (a.type === "discount" && a.pct != null) {
       if (!Object.keys(cartRef.current).length) { notify("الفاتورة فاضية — ضيف صنف الأول وبعدين الخصم", true); return; }
-      setDiscountPct(Math.min(50, Math.max(0, a.pct)));
+      setDiscountPct(Math.min(50, Math.max(0, a.pct))); setDiscountText("");
       notify(`اتحط خصم ${ar(a.pct)}٪ على الفاتورة`);
     } else if (a.type === "undo-add" && a.items?.length) {
       setCart((c) => {
@@ -353,7 +357,9 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
       }, 0)
     : 0;
 
-  const payDisabled = busy || lines.length === 0 || (split && splitSum !== totalPiasters)
+  const moneyBad = !moneyOkOrEmpty(paid) || Object.values(splitAmts).some((v) => !moneyOkOrEmpty(v))
+    || (discountText !== "" && (!pctOk(discountText) || bpsOf(discountText) > 5000));
+  const payDisabled = busy || lines.length === 0 || moneyBad || (split && splitSum !== totalPiasters)
     || (needsManager && managerPin.length < 4)
     || (!split && pay === "CASH" && paid !== "" && paidPiasters < totalPiasters)
     || (split && paid !== "" && paidPiasters < (splitPayments.find((x) => x.method === "CASH")?.amountPiasters ?? 0));
@@ -665,15 +671,17 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                 <div className="flex-1 min-w-0 basis-[240px] flex items-center gap-1 p-1.5 rounded-[18px] bg-white/10" aria-label="خصم">
                   <span className="px-2 text-[19px] font-bold shrink-0">٪</span>
                   {[0, 5, 10, 15].map((v) => (
-                    <button key={v} onClick={() => setDiscountPct(v)} aria-pressed={discountPct === v}
-                      className={`seg-btn flex-1 min-w-[34px] h-12 px-0.5 whitespace-nowrap rounded-[14px] text-[16px] sm:text-[17px] ${discountPct === v ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>
+                    <button key={v} onClick={() => { setDiscountPct(v); setDiscountText(""); }} aria-pressed={discountPct === v && !discountText}
+                      className={`seg-btn flex-1 min-w-[44px] h-12 px-0.5 whitespace-nowrap rounded-[14px] text-[16px] sm:text-[17px] ${discountPct === v && !discountText ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>
                       {`${ar(v)}٪`}
                     </button>
                   ))}
-                  <input value={[0, 5, 10, 15].includes(discountPct) ? "" : String(discountPct)}
-                    onChange={(e) => setDiscountPct(Math.min(50, Math.max(0, parseNum(e.target.value) || 0)))}
+                  <input value={discountText}
+                    onChange={(e) => { setDiscountText(e.target.value);
+                      setDiscountPct(pctOk(e.target.value) ? Math.min(50, bpsOf(e.target.value) / 100) : 0); }}
                     inputMode="decimal" placeholder="٪…" aria-label="خصم بنسبة تانية"
-                    className="w-11 shrink-0 h-11 rounded-[14px] bg-white/10 outline-none text-center text-[17px] font-bold placeholder:text-white/40" />
+                    aria-invalid={discountText !== "" && (!pctOk(discountText) || bpsOf(discountText) > 5000)}
+                    className={`w-[56px] shrink-0 h-12 rounded-[14px] bg-white/10 outline-none text-center text-[17px] font-bold placeholder:text-white/40 ${discountText !== "" && (!pctOk(discountText) || bpsOf(discountText) > 5000) ? "ring-[3px] ring-danger" : ""}`} />
                 </div>
                 <button onClick={() => void hold()} disabled={!lines.length}
                   className="px-6 rounded-[18px] bg-white/10 font-bold text-[17px] inline-flex items-center gap-2 disabled:opacity-45 hover:bg-white/15">
@@ -683,7 +691,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
               {needsManager && (
                 <label className="flex items-center gap-4 bg-white/10 rounded-[18px] px-6 h-[60px]">
                   <span className="text-[17px] font-bold shrink-0">رقم المدير للخصم</span>
-                  <input value={managerPin} onChange={(e) => setManagerPin(e.target.value)} type="password" inputMode="numeric" placeholder="••••••"
+                  <input value={managerPin} onChange={(e) => setManagerPin(pinDigits(e.target.value))} type="password" inputMode="numeric" placeholder="••••••"
                     className="bg-transparent outline-none text-[20px] font-bold w-full" />
                   <span className="text-grey text-[16px] shrink-0">حدّك {ar(capPct)}٪</span>
                 </label>

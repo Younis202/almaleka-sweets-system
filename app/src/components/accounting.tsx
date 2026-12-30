@@ -6,6 +6,7 @@ import { useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, formatLocale, parseNum } from "@/lib/format";
 import { Panel, PinGate, bigInput, useIdempotencyKey } from "./shared";
+import { moneyOk, piastersOf } from "./money-input";
 import { DEFAULT_DEVICES, connectSerialScale, escposReceipt } from "@/lib/domain/devices";
 import { etaStatus } from "@/lib/domain/accounting";
 import { conversionSettleAction, settingsBatchAction } from "@/app/actions";
@@ -48,6 +49,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
   const [branchCode, setBranchCode] = useState(setting("eta.branchCode"));
   const [activityCode, setActivityCode] = useState(setting("eta.activityCode"));
   const [cert, setCert] = useState(setting("eta.cert") === "1");
+  const [itemCodes, setItemCodes] = useState(setting("eta.itemCodes") === "1");
   const [scaleQty, setScaleQty] = useState<number | null>(null);
   const { pending, run } = useAction(notify);
   const settleKey = useIdempotencyKey();
@@ -55,7 +57,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
     binding?: { entityId?: string; amountPiasters?: number };
     exec: (token: string) => void }>(null);
   const [settle, setSettle] = useState({ amount: "", method: "CASH", branchId: "" });
-  const eta = etaStatus({ taxId: taxId || null, branchCode: branchCode || null, activityCode: activityCode || null, certificateReady: cert });
+  const eta = etaStatus({ taxId: taxId || null, branchCode: branchCode || null, activityCode: activityCode || null, certificateReady: cert, itemCodesRegistered: itemCodes });
 
   const testPrinter = async () => {
     const nav = navigator as unknown as { usb?: { requestDevice(o: object): Promise<unknown> } };
@@ -152,12 +154,21 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
             </span>
             <span className={`text-[19px] font-bold whitespace-nowrap shrink-0 ${cert ? "text-accent" : "text-grey"}`}>{cert ? "جاهزة ✓" : "لسه"}</span>
           </button>
+          <button role="switch" aria-checked={itemCodes} onClick={() => setItemCodes((v) => !v)}
+            className="flex items-center gap-5 rounded-[22px] bg-panel2 px-7 py-6 text-start shrink-0 hover:bg-pinksoft">
+            <span className="flex-1 min-w-0">
+              <span className="block text-[21px] font-bold leading-snug">أكواد الأصناف EGS/GS1</span>
+              <span className="block text-[17px] text-grey mt-2">{itemCodes ? "معتمدة على بوابة المصلحة" : "لسه ما اعتمدتش — الكود الداخلي مش GS1"}</span>
+            </span>
+            <span className={`text-[19px] font-bold whitespace-nowrap shrink-0 ${itemCodes ? "text-accent" : "text-grey"}`}>{itemCodes ? "معتمدة ✓" : "لسه"}</span>
+          </button>
           <button disabled={pending}
             onClick={() => {
-              if (!taxId && !branchCode && !activityCode && !cert) { notify("اكتب رقم التسجيل الضريبي الأول — مفيش حاجة تتحفظ", true); return; }
+              if (!taxId && !branchCode && !activityCode && !cert && !itemCodes) { notify("اكتب رقم التسجيل الضريبي الأول — مفيش حاجة تتحفظ", true); return; }
               if (taxId && !/^\d{9}$/.test(taxId)) { notify("رقم التسجيل الضريبي ٩ أرقام", true); return; }
               const entries = [["eta.taxId", taxId], ["eta.branchCode", branchCode],
-                ["eta.activityCode", activityCode], ["eta.cert", cert ? "1" : "0"]]
+                ["eta.activityCode", activityCode], ["eta.cert", cert ? "1" : "0"],
+                ["eta.itemCodes", itemCodes ? "1" : "0"]]
                 .map(([key, value]) => ({ key, value }));
               setGate({ title: "حفظ بيانات الفاتورة الإلكترونية", action: "settings",
                 binding: { entityId: "eta-settings" },
@@ -194,9 +205,9 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
               </select>
             </BigField>
           </div>
-          <button disabled={pending || parseNum(settle.amount) <= 0 || data.conversionAccrualPiasters <= 0}
+          <button disabled={pending || !moneyOk(settle.amount) || piastersOf(settle.amount) <= 0 || piastersOf(settle.amount) > data.conversionAccrualPiasters || data.conversionAccrualPiasters <= 0}
             onClick={() => {
-              const amountPiasters = Math.round(parseNum(settle.amount) * 100);
+              const amountPiasters = piastersOf(settle.amount);
               setGate({ title: "سداد تكاليف إنتاج مستحقة", action: "expense",
                 binding: { entityId: settle.branchId || undefined, amountPiasters },
                 exec: (token) => run(() => conversionSettleAction({ amountPiasters,

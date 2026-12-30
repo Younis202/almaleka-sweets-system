@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, formatLocale } from "@/lib/format";
 import { Panel, PinGate, bigInput, useIdempotencyKey } from "./shared";
+import { moneyOk, moneyOkOrEmpty, piastersOf } from "./money-input";
 import { drawerCashOutAction, expenseAction, shiftCloseAction, shiftOpenAction } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
 import { roleCap } from "@/lib/domain/core";
@@ -52,7 +53,7 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
     else stepGate();
   };
   const submitExpense = () => {
-    const amountPiasters = Math.round(parseNum(expAmount) * 100);
+    const amountPiasters = piastersOf(expAmount);
     const branch = closing?.branchId ?? branchId;
     moneyGate("تسجيل مصروف من الدرج", "expense",
       { entityId: branch, amountPiasters },
@@ -171,9 +172,9 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
             </div>
             <div className="text-[28px] font-bold text-grey whitespace-nowrap shrink-0">— ج</div>
           </div>
-          <button disabled={pending || !closing || !counted}
+          <button disabled={pending || !closing || !moneyOk(counted)}
             onClick={() => closing && run(
-              () => shiftCloseAction({ shiftId: closing.id, countedCashPiasters: Math.round(parseNum(counted) * 100) }),
+              () => shiftCloseAction({ shiftId: closing.id, countedCashPiasters: piastersOf(counted) }),
               () => { setClosingId(null); setCounted(""); },
             )}
             className="h-[68px] rounded-[18px] bg-accent text-onaccent text-[21px] font-bold ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none shrink-0">
@@ -191,9 +192,9 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
           <BigField label="عهدة الدرج (ج)">
             <input value={opening} onChange={(e) => setOpening(e.target.value)} inputMode="numeric" className={`${bigInput} text-[26px] font-bold`} />
           </BigField>
-          <button disabled={pending}
+          <button disabled={pending || !moneyOkOrEmpty(opening)}
             onClick={() => {
-              const openingCashPiasters = Math.round(parseNum(opening) * 100);
+              const openingCashPiasters = piastersOf(opening);
               const doOpen = (managerToken?: string) => run(
                 () => shiftOpenAction({ branchId, openingCashPiasters, idempotencyKey: openKey.key, managerToken }),
                 () => openKey.rotate());
@@ -225,7 +226,7 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
           <BigField label="ملحوظة">
             <input value={expNote} onChange={(e) => setExpNote(e.target.value)} placeholder="اتصرف في إيه؟" className={bigInput} />
           </BigField>
-          <button disabled={pending || !expAmount}
+          <button disabled={pending || !moneyOk(expAmount) || piastersOf(expAmount) <= 0}
             onClick={submitExpense}
             className="h-[64px] rounded-[18px] bg-panel2 text-accent text-[20px] font-bold hover:bg-pinksoft disabled:opacity-45 shrink-0">
             {pending ? "بيسجّل…" : "سجّل المصروف"}
@@ -259,10 +260,10 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
             <div className="fact"><span>الفرع</span><b data-no-i18n>{closing?.branchName ?? myBranch?.name ?? "—"}</b></div>
             <div className="fact"><span>الشرط</span><b>{closing ? "وردية مفتوحة" : "افتح وردية الأول"}</b></div>
           </div>
-          <button disabled={pending || !drawerForm.amount || !closing}
+          <button disabled={pending || !moneyOk(drawerForm.amount) || piastersOf(drawerForm.amount) <= 0 || !closing}
             onClick={() => {
               if (!closing) return;
-              const amountPiasters = Math.round(parseNum(drawerForm.amount) * 100);
+              const amountPiasters = piastersOf(drawerForm.amount);
               moneyGate(drawerForm.kind === "DEPOSIT" ? "إيداع من الدرج" : "مسحوبات من الدرج",
                 "drawer", { entityId: closing.branchId, amountPiasters },
                 (stepToken, managerToken) => run(

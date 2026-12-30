@@ -560,13 +560,19 @@ export function productionPlan(input: ProductionPlanInput): ProductionPlan | nul
     const sellable = Math.max(0, mu * input.shelfLifeDays - stock - transit);
     const capBatches = Math.floor(sellable / netYield);
     if (batches > capBatches) { batches = capBatches; capped = true; }
-    if (input.minBatches !== undefined && batches > 0 && batches < input.minBatches && input.minBatches > capBatches)
+    // التعارض حتى لو السقف صفّر التشغيلات: الحد الأدنى هيرفعها فوق
+    // سقف الصلاحية، ولازم يبان مش يتخفي ورا batches=0.
+    if (input.minBatches !== undefined && need > 0 && input.minBatches > capBatches)
       conflict = true;
   }
-  if (input.minBatches !== undefined && batches > 0 && batches < input.minBatches) {
+  if (input.minBatches !== undefined && need > 0 && batches < input.minBatches) {
     batches = Math.floor(input.minBatches); raised = true;
   }
-  if (input.maxBatches !== undefined) batches = Math.min(batches, Math.max(0, Math.floor(input.maxBatches)));
+  if (input.maxBatches !== undefined) {
+    const cappedMax = Math.min(batches, Math.max(0, Math.floor(input.maxBatches)));
+    if (cappedMax < batches) raised = false; // الحد الأقصى كسر الحد الأدنى — ما ندّعيش الرفع حصل
+    batches = cappedMax;
+  }
 
   const producedNet = batches * netYield;
   const available = stock + transit + producedNet;

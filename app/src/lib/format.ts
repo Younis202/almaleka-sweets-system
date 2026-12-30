@@ -25,7 +25,19 @@ export const pct = (v: number, dec = 0): string =>
   v === 0 ? (current === "en" ? "0%" : "صفر\u00a0٪")
   : current === "en" ? `${v.toFixed(dec)}%` : `${ar(v.toFixed(dec))}٪`;
 
-export const egp = (piasters: number): string => money(Math.round(piasters / 100));
+/** جنيه بالقرش بالظبط: المستحق اللي فيه قروش ما يتقربش لجنيه كامل
+ *  في العرض وبعدين يتصرف/يتسجل برقم تاني — اللي باين هو اللي بيتنفذ.
+ *  الجنيه الكامل يفضل زي ما هو من غير كسر. */
+export const egp = (piasters: number): string => {
+  const sign = piasters < 0 ? "-" : "";
+  const abs = Math.abs(Math.round(piasters));
+  const pounds = Math.floor(abs / 100), rem = abs % 100;
+  const whole = pounds.toLocaleString("en-US");
+  if (!rem) return sign + (current === "en" ? whole : ar(whole.replace(/,/g, "٬")));
+  const frac = String(rem).padStart(2, "0");
+  return current === "en" ? `${sign}${whole}.${frac}`
+    : `${sign}${ar(whole.replace(/,/g, "٬"))}٫${ar(frac)}`;
+};
 export const qtyLabel = (qtyMilli: number, sellBy: string): string => {
   if (sellBy === "WEIGHT") {
     const kg = qtyMilli / 1000;
@@ -48,5 +60,7 @@ export const ingredientQtyLabel = (qtyMilli: number, baseUnit: string): string =
   const unit = baseUnit === "LITER" ? (current === "en" ? "L" : "لتر")
     : baseUnit === "PIECE" ? (current === "en" ? "pcs" : "عدد")
     : (current === "en" ? "kg" : "كجم");
-  return `${num(v, Number.isInteger(v) ? 0 : 1)} ${unit}`;
+  const dec = Number.isInteger(v) ? 0 : Math.round(v * 10) === v * 10 ? 1
+    : Math.round(v * 100) === v * 100 ? 2 : 3;
+  return `${num(v, dec)} ${unit}`;
 };

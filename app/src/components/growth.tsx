@@ -3,16 +3,17 @@
  *  نفس لغة بقية السيستم: تبويبات فوق من غير عنوان مكرر ولا شرح،
  *  قرار اليوم في لوح مارون، وصفوف مضغوطة كل رقم فيها له مكان ثابت. */
 import { useEffect, useRef, useState } from "react";
-import type { Snapshot } from "@/lib/types";
+import type { GrowthPayrollEmployeeDTO, Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, unitLabel, formatLocale } from "@/lib/format";
 import { Panel, PinGate, StatusText, bigInputOnSoft as input, daysLabel, useIdempotencyKey, type Tone } from "./shared";
 import {
   attendanceMarkAction, payrollPayAction, deliveryCreateAction, deliveryAdvanceAction,
   loyaltyRedeemAction, etaQueueAction, etaRetryAction, employeeCreateAction,
   payrollAdvanceAction, customerCreateAction, deliveryCancelAction, etaRetryQueueAction,
-  deliveryReturnAction,
+  deliveryReturnAction, employeeTerminateAction,
 } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
+import { intOk, milliOf, moneyOk, moneyOkOrEmpty, piastersOf, qtyOk } from "./money-input";
 import { ROLE_LABEL, roleCap, type Role } from "@/lib/domain/core";
 
 const ATTENDANCE = [["PRESENT", "حاضر"], ["LATE", "متأخر"], ["ABSENT", "غايب"], ["LEAVE", "إجازة مدفوعة"]] as const;
@@ -73,7 +74,7 @@ function Decision({ label, value, unit, facts, action }: {
     </section>
   );
 }
-const decisionBtn = "w-full min-h-[60px] px-6 rounded-[16px] bg-accent text-onaccent text-[19px] font-bold ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none";
+const decisionBtn = "w-full min-h-[60px] px-6 py-3 rounded-[16px] bg-accent text-onaccent text-[18px] leading-snug font-bold ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none";
 
 type Tab = "people" | "delivery" | "loyalty" | "eta";
 
@@ -117,10 +118,49 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
   const [redeemId, setRedeemId] = useState<string | null>(null);
   const [redeemPts, setRedeemPts] = useState("");
   const todayCairo = new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
-  const minutesOk = (v: string) => v.trim() === "" || (Number.isInteger(parseNum(v)) && parseNum(v) <= 720);
+  const minutesOk = (v: string) => v.trim() === "" || (intOk(v) && parseNum(v) <= 720);
   const [attDate, setAttDate] = useState(todayCairo);
   const [attLate, setAttLate] = useState("");
   const [attOver, setAttOver] = useState("");
+  // حضور يوم فاتت: الـsnapshot فيه حالة النهاردة بس، فاللي يتسجل هنا
+  // في الجلسة يفضل باين مضغوط — من غيره الضغطة تنجح والزرار يبان فاضي.
+  const [attMarks, setAttMarks] = useState<Record<string, string>>({});
+  // قائمة الموظفين من الخادم بصفحات وبحث: الـsnapshot أول ١٠٠ بس،
+  // والباقي (وحالة أي يوم فاتت) بيتجاب من قسم employees.
+  const [empSearch, setEmpSearch] = useState("");
+  const [fetchedPeople, setFetchedPeople] = useState<GrowthPayrollEmployeeDTO[] | null>(null);
+  const [empCursor, setEmpCursor] = useState<string | null>(null);
+  const [empTotal, setEmpTotal] = useState<number | null>(null);
+  const [empLoading, setEmpLoading] = useState(false);
+  const [terminateConfirm, setTerminateConfirm] = useState<string | null>(null);
+  const loadPeople = async (q: string, date: string,
+    cursor: string | null = null, append = false) => {
+    setEmpLoading(true);
+    try {
+      const params = new URLSearchParams({ section: "employees", limit: "100", date });
+      if (q.trim()) params.set("q", q.trim());
+      if (cursor) params.set("cursor", cursor);
+      const res = await fetch(`/api/snapshot?${params.toString()}`);
+      const body = await res.json() as { ok: boolean; items?: GrowthPayrollEmployeeDTO[];
+        nextCursor?: string | null; total?: number; error?: string };
+      if (!body.ok || !body.items) throw new Error(body.error ?? "ما قدرناش نجيب الموظفين");
+      setFetchedPeople((prev) => append && prev ? [...prev, ...body.items!] : body.items!);
+      setEmpCursor(body.nextCursor ?? null);
+      setEmpTotal(body.total ?? body.items.length);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "ما قدرناش نجيب الموظفين", true);
+    } finally { setEmpLoading(false); }
+  };
+  useEffect(() => {
+    if (!canPeople) return;
+    if (attDate === todayCairo && !empSearch.trim()) {
+      setFetchedPeople(null); setEmpCursor(null); setEmpTotal(null); return;
+    }
+    const t = setTimeout(() => { void loadPeople(empSearch, attDate); },
+      empSearch.trim() ? 350 : 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attDate, empSearch, canPeople]);
   const shops = data.branches.filter((b) => b.kind === "SHOP");
   const [form, setForm] = useState({
     customerName: "", phone: "", address: "",
@@ -133,7 +173,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
   if (!deliveryKey.current) deliveryKey.current = crypto.randomUUID();
 
   const { payroll, delivery, loyalty, eta } = data.growth;
-  const people = payroll.employees;
+  const people = fetchedPeople ?? payroll.employees;
   const present = payroll.presentToday;
   const unmarked = payroll.unmarkedToday;
   const dueOf = (p: (typeof people)[number]) => Math.max(0, p.netPiasters - p.paidPiasters);
@@ -144,16 +184,17 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
   const doneOrders = delivery.orders.filter((o) => !OPEN.includes(o.status));
   const formLinesTotal = dLines.reduce((a, l) => {
     const pr = data.products.find((p) => p.id === l.productId);
-    return a + (pr ? Math.round(pr.pricePiasters * parseNum(l.qty)) : 0);
+    return a + (pr ? Math.round((pr.pricePiasters * milliOf(l.qty)) / 1000) : 0);
   }, 0);
-  const formTotal = formLinesTotal + Math.round(parseNum(form.fee) * 100);
+  const formTotal = formLinesTotal + piastersOf(form.fee);
 
   const customers = loyalty.customers;
   const pointsOut = loyalty.pointsOut;
 
   const setting = (k: string) => data.settings.find((s) => s.key === k)?.value ?? "";
   const etaReady = Boolean(setting("eta.taxId") && setting("eta.branchCode")
-    && setting("eta.activityCode") && setting("eta.cert") === "1");
+    && setting("eta.activityCode") && setting("eta.cert") === "1"
+    && setting("eta.itemCodes") === "1");
   const etaWaiting = eta.queued + eta.ready;
 
   const tabs: [Tab, string, number][] = ([
@@ -209,7 +250,8 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                     onClick={() => { moneyKey.rotate(); setPayConfirm(firstDue.id); scrollToRow(`growth-pay-${firstDue.id}`); }}>
                     {pending ? "بيشتغل…" : <>اصرف <span data-no-i18n>{firstDue.name}</span> — {egp(dueOf(firstDue))} ج</>}
                   </button>
-                ) : <button disabled className={decisionBtn}>المرتبات خالصة</button>}
+                ) : payrollDue > 0 ? <button disabled className={decisionBtn}>في مستحق بره القائمة المعروضة</button>
+                : <button disabled className={decisionBtn}>المرتبات خالصة</button>}
                 <div className="flex gap-3 mt-3">
                   <button aria-expanded={peopleForm === "employee"} onClick={() => setPeopleForm(peopleForm === "employee" ? null : "employee")}
                     className={`flex-1 min-h-[54px] px-4 rounded-[16px] text-[18px] font-bold ${peopleForm === "employee" ? "bg-pinksoft text-accent" : "bg-panel text-ink hover:bg-pinksoft"}`}>موظف جديد</button>
@@ -219,8 +261,32 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
               </>}
             />
             <div className="flex flex-col gap-3 min-w-0">
+              {fetchedPeople ? (
+                <div className="facts on-panel shrink-0">
+                  <div className="fact"><span>المعروض</span><b>{ar(people.length)} من {ar(empTotal ?? people.length)} موظف</b></div>
+                  <div className="fact"><span>الإجماليات والحضور</span><b>من الكل</b></div>
+                  {empCursor && <div className="fact"><span>لسه في</span><b>موظفين تحت</b></div>}
+                </div>
+              ) : payroll.totalEmployees > people.length && (
+                <div className="facts on-panel shrink-0">
+                  <div className="fact"><span>المعروض في القائمة</span><b>أول {ar(people.length)} موظف</b></div>
+                  <div className="fact danger"><span>مش في القائمة</span><b>{ar(payroll.totalEmployees - people.length)} موظف</b></div>
+                  <div className="fact"><span>الإجماليات والحضور</span><b>من الكل</b></div>
+                </div>
+              )}
+              {attDate !== todayCairo && (
+                <div className="facts on-panel shrink-0">
+                  <div className="fact"><span>يوم الحضور</span><b>يوم فاتت</b></div>
+                  <div className="fact"><span>المتعلّم</span><b>الحالة المسجلة فعلًا</b></div>
+                  <div className="fact"><span>الضغطة</span><b>بتعدّلها</b></div>
+                </div>
+              )}
               <div className="rounded-[20px] bg-panel2 px-6 py-5 shrink-0">
-                <div className="grid grid-cols-1 min-[560px]:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 min-[560px]:grid-cols-2 xl:grid-cols-4 gap-4">
+                  <Field label="دور على موظف">
+                    <input value={empSearch} placeholder="الاسم أو الشغلانة أو الفرع"
+                      onChange={(e) => setEmpSearch(e.target.value)} className={input} />
+                  </Field>
                   <Field label="يوم الحضور">
                     <input type="date" lang="ar-EG" dir="auto" value={attDate} max={todayCairo}
                       onChange={(e) => setAttDate(e.target.value || todayCairo)} className={input} />
@@ -272,11 +338,11 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                         onChange={(e) => setEmp({ ...emp, phone: e.target.value })} className={input} />
                     </Field>
                   </div>
-                  <button disabled={pending || !emp.name.trim() || !emp.role.trim() || parseNum(emp.monthly) <= 0}
+                  <button disabled={pending || !emp.name.trim() || !emp.role.trim() || !moneyOk(emp.monthly) || piastersOf(emp.monthly) <= 0}
                     onClick={() => setGate({ title: "إنشاء موظف جديد", action: "users", exec: (token) => run(() => employeeCreateAction({
                       name: emp.name.trim(), role: emp.role.trim(),
                       branchId: emp.branchId || undefined,
-                      monthlyPiasters: Math.round(parseNum(emp.monthly) * 100),
+                      monthlyPiasters: piastersOf(emp.monthly),
                       restWeekday: Number(emp.rest), phone: emp.phone.trim() || undefined, idempotencyKey: moneyKey.key, stepUpToken: token,
                     }), () => { moneyKey.rotate(); setPeopleForm(null); setEmp({ name: "", role: "", branchId: "", monthly: "", rest: "5", phone: "" }); }) })}
                     className="mt-6 w-full h-[64px] rounded-[16px] bg-accent text-onaccent text-[20px] font-bold ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none">
@@ -290,7 +356,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                     <Field label="الموظف">
                       <select value={adv.employeeId || people[0]?.id || ""} onChange={(e) => setAdv({ ...adv, employeeId: e.target.value })}
                         className={`${input} ps-5 pe-11 cursor-pointer`}>
-                        {people.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                        {people.filter((x) => x.active !== false).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
                       </select>
                     </Field>
                     <Field label="مبلغ السلفة (ج)">
@@ -304,10 +370,10 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                       </Field>
                     </div>
                   </div>
-                  <button disabled={pending || !(adv.employeeId || people[0]?.id) || parseNum(adv.amount) <= 0}
+                  <button disabled={pending || !(adv.employeeId || people[0]?.id) || !moneyOk(adv.amount) || piastersOf(adv.amount) <= 0}
                     onClick={() => {
                       const employeeId = adv.employeeId || people[0].id;
-                      const amountPiasters = Math.round(parseNum(adv.amount) * 100);
+                      const amountPiasters = piastersOf(adv.amount);
                       setGate({ title: "تسجيل سلفة مرتب", action: "payroll",
                         binding: { entityId: employeeId, amountPiasters },
                         exec: (token) => run(() => payrollAdvanceAction({ employeeId, amountPiasters,
@@ -327,6 +393,10 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                       <div data-no-i18n className="text-[21px] font-bold leading-snug">{p.name}</div>
                       <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(125px,46%),1fr))"}}>
                         <div className="fact"><span>الشغلانة</span><b>{ROLE_LABEL[p.role as Role] ?? p.role}</b></div>
+                        {p.active === false && <div className="fact danger"><span>الخدمة</span><b>منتهية — مرتب أخير</b></div>}
+                        {attDate !== todayCairo && p.attendanceStatus && (p.attendanceStatus !== "PRESENT" || (p.attendanceLateMinutes ?? 0) > 0 || (p.attendanceOvertimeMinutes ?? 0) > 0) && (
+                          <div className="fact"><span>حضور اليوم ده</span><b>{ATTENDANCE.find(([v]) => v === p.attendanceStatus)?.[1] ?? p.attendanceStatus}{(p.attendanceLateMinutes ?? 0) > 0 ? ` · تأخير ${ar(p.attendanceLateMinutes!)} دقيقة` : ""}{(p.attendanceOvertimeMinutes ?? 0) > 0 ? ` · إضافي ${ar(p.attendanceOvertimeMinutes!)} دقيقة` : ""}</b></div>
+                        )}
                         {p.branchName && <div className="fact"><span>المكان</span><b data-no-i18n>{p.branchName}</b></div>}
                         <div className="fact"><span>حضر</span><b>{daysLabel(p.presentDays)}</b></div>
                         {p.leaveDays > 0 && <div className="fact"><span>إجازة مدفوعة</span><b>{daysLabel(p.leaveDays)}</b></div>}
@@ -340,7 +410,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                     <div className="text-end shrink-0 min-w-[110px]">
                       <div className="text-[26px] font-bold leading-none text-accent">{egp(dueOf(p))} ج</div>
                       <div className="text-[16px] font-semibold text-accentlight mt-1.5">
-                        {dueOf(p) > 0 ? "مستحق" : "خالص"}
+                        {dueOf(p) > 0 ? (p.active === false ? "مرتب أخير مستحق" : "مستحق") : "خالص"}
                       </div>
                     </div>
                     {dueOf(p) > 0 && (payConfirm === p.id ? (
@@ -350,7 +420,8 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                             binding: { entityId: p.id },
                             exec: (token) => run(() => payrollPayAction(p.id,
                               { idempotencyKey: moneyKey.key, stepUpToken: token }),
-                              () => { setPayConfirm(null); moneyKey.rotate(); }) })}>
+                              () => { setPayConfirm(null); moneyKey.rotate();
+                                if (fetchedPeople) void loadPeople(empSearch, attDate); }) })}>
                           {pending ? "بيصرف…" : "أكّد الصرف"}
                         </button>
                         <button disabled={pending} onClick={() => setPayConfirm(null)}
@@ -364,31 +435,74 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                       </button>
                     ))}
                   </div>
+                  {p.active !== false && (
                   <div className="flex gap-2.5 mt-4 flex-wrap" role="group" aria-label={`حضور ${p.name}`}>
-                    {ATTENDANCE.map(([value, label]) => (
-                      <button key={value} disabled={pending || !minutesOk(attLate) || !minutesOk(attOver)} aria-pressed={p.todayStatus === value && attDate === todayCairo}
+                    {ATTENDANCE.map(([value, label]) => {
+                      const marked = attMarks[`${attDate}:${p.id}`]
+                        ?? (attDate === todayCairo ? p.todayStatus : (p.attendanceStatus ?? ""));
+                      return (
+                      <button key={value} disabled={pending || !minutesOk(attLate) || !minutesOk(attOver)} aria-pressed={marked === value}
                         onClick={() => run(() => attendanceMarkAction(p.id, value, {
                           date: attDate,
                           lateMinutes: value === "LATE" ? parseNum(attLate) || undefined : undefined,
                           overtimeMinutes: parseNum(attOver) || undefined,
-                        }), () => { setAttLate(""); setAttOver(""); })}
-                        className={`min-h-[48px] px-5 rounded-full text-[17px] disabled:opacity-45 disabled:hover:text-ink ${p.todayStatus === value && attDate === todayCairo
+                        }), () => { setAttMarks((m) => ({ ...m, [`${attDate}:${p.id}`]: value }));
+                          setAttLate(""); setAttOver(""); })}
+                        className={`min-h-[48px] px-5 rounded-full text-[17px] disabled:opacity-45 disabled:hover:text-ink ${marked === value
                           ? value === "ABSENT" ? "bg-danger text-onaccent font-bold" : "bg-accent text-onaccent font-bold"
                           : "bg-panel font-semibold hover:text-accent"}`}>
                         {label}
                       </button>
-                    ))}
-                    {!p.todayStatus && attDate === todayCairo && (
+                      );
+                    })}
+                    {!p.todayStatus && attDate === todayCairo && !attMarks[`${attDate}:${p.id}`] && (
                       <span className="self-center text-[16px] font-semibold text-warn">لسه ما اتسجلش</span>
                     )}
                     {(!minutesOk(attLate) || !minutesOk(attOver)) && (
                       <span className="self-center text-[16px] font-semibold text-danger">الدقائق رقم صحيح لحد ٧٢٠</span>
                     )}
+                    {terminateConfirm === p.id ? (
+                      <span className="flex gap-2.5 ms-auto">
+                        <button disabled={pending}
+                          onClick={() => setGate({ title: `إنهاء خدمة ${p.name}`, action: "users",
+                            binding: { entityId: p.id },
+                            exec: (token) => run(() => employeeTerminateAction(p.id, token),
+                              () => { setTerminateConfirm(null);
+                                if (fetchedPeople) void loadPeople(empSearch, attDate); }) })}
+                          className="min-h-[48px] px-5 rounded-full bg-danger text-onaccent text-[17px] font-bold disabled:opacity-45">
+                          أكّد إنهاء الخدمة
+                        </button>
+                        <button disabled={pending} onClick={() => setTerminateConfirm(null)}
+                          className="min-h-[48px] px-5 rounded-full bg-panel text-grey text-[17px] font-bold disabled:opacity-45">
+                          إلغاء
+                        </button>
+                      </span>
+                    ) : (
+                      <button disabled={pending} onClick={() => setTerminateConfirm(p.id)}
+                        className="min-h-[48px] px-5 rounded-full bg-panel text-danger text-[17px] font-bold ms-auto disabled:opacity-45">
+                        إنهاء خدمة
+                      </button>
+                    )}
                   </div>
+                  )}
                 </div>
               ))}
+              {empCursor && (
+                <button disabled={empLoading} className={`${rowBtn} w-full`}
+                  onClick={() => void loadPeople(empSearch, attDate, empCursor, true)}>
+                  {empLoading ? "بيجيب…" : `عرض المزيد من الموظفين — معروض ${ar(people.length)} من ${ar(empTotal ?? people.length)}`}
+                </button>
+              )}
+              {!fetchedPeople && payroll.totalEmployees > people.length && (
+                <button disabled={empLoading} className={`${rowBtn} w-full`}
+                  onClick={() => void loadPeople(empSearch, attDate)}>
+                  {empLoading ? "بيجيب…" : "عرض كل الموظفين بصفحات"}
+                </button>
+              )}
               {people.length === 0 && (
-                <div className="rounded-[20px] bg-panel2 px-6 py-4 text-[18px] text-grey shrink-0">مفيش موظفين مسجلين لسه.</div>
+                <div className="rounded-[20px] bg-panel2 px-6 py-4 text-[18px] text-grey shrink-0">
+                  {empSearch.trim() ? "مفيش موظف مطابق للبحث ده." : "مفيش موظفين مسجلين لسه."}
+                </div>
               )}
             </div>
           </div>
@@ -478,13 +592,13 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                   </div>
                   <button
                     disabled={pending || !form.customerName.trim() || !form.phone.trim() || !form.address.trim()
-                      || !form.branchId || dLines.some((l) => !l.productId || parseNum(l.qty) <= 0)}
+                      || !form.branchId || !moneyOkOrEmpty(form.fee) || dLines.some((l) => !l.productId || !qtyOk(l.qty) || milliOf(l.qty) <= 0)}
                     onClick={() => run(
                       () => deliveryCreateAction({
                         customerName: form.customerName.trim(), phone: form.phone.trim(),
                         address: form.address.trim(), branchId: form.branchId,
-                        lines: dLines.map((l) => ({ productId: l.productId, qtyMilli: Math.round(parseNum(l.qty) * 1000) })),
-                        deliveryFeePiasters: Math.round(parseNum(form.fee) * 100),
+                        lines: dLines.map((l) => ({ productId: l.productId, qtyMilli: milliOf(l.qty) })),
+                        deliveryFeePiasters: piastersOf(form.fee),
                         note: form.note.trim() || undefined,
                         idempotencyKey: deliveryKey.current,
                         paymentMethod: form.paymentMethod,
@@ -717,7 +831,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                         </Field>
                       </div>
                       <button
-                        disabled={pending || !Number.isInteger(parseNum(redeemPts)) || parseNum(redeemPts) <= 0 || parseNum(redeemPts) > c.points}
+                        disabled={pending || !intOk(redeemPts) || parseNum(redeemPts) <= 0 || parseNum(redeemPts) > c.points}
                         onClick={() => run(
                           () => loyaltyRedeemAction(c.id, parseNum(redeemPts), moneyKey.key),
                           () => { setRedeemId(null); setRedeemPts(""); moneyKey.rotate(); },
@@ -729,7 +843,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                         <span className="w-full text-[16px] font-semibold text-danger">
                           النقط دي أكتر من اللي معاه
                         </span>
-                      ) : redeemPts.trim() !== "" && !Number.isInteger(parseNum(redeemPts)) && (
+                      ) : redeemPts.trim() !== "" && !intOk(redeemPts) && (
                         <span className="w-full text-[16px] font-semibold text-danger">
                           النقط رقم صحيح — مفيش نص نقطة
                         </span>

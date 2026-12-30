@@ -87,7 +87,7 @@ export interface OpsDTO {
   // دقة موسعة اختيارية (WAPE/انحياز/تغطية فترة ٨٠٪)
   wapePct?: number | null; biasPct?: number | null; coverage80Pct?: number | null;
   tomorrowLoPiasters?: number | null; tomorrowHiPiasters?: number | null;
-  supplierBalances: { supplierId: string; name: string; purchasedPiasters: number; paidPiasters: number; duePiasters: number }[];
+  supplierBalances: { supplierId: string; name: string; purchasedPiasters: number; paidPiasters: number; duePiasters: number; receivablePiasters?: number }[];
 }
 
 /* ---- النمو: مرتبات وحضور / توصيل / ولاء / ETA (عقد data.growth) ---- */
@@ -97,8 +97,12 @@ export interface GrowthPayrollEmployeeDTO {
   lateMinutes: number; overtimeMinutes: number;
   advancesPiasters: number; netPiasters: number; paidPiasters: number;
   branchId?: string | null;
+  /** false = منتهية خدمته ولسه له مرتب أخير مستحق */
+  active?: boolean;
   /** حضور النهاردة: PRESENT/LATE/ABSENT أو فاضي لسه ما اتسجلش */
   todayStatus: string;
+  /** حالة يوم الحضور المطلوب من الخادم (لليوم الفاتت) + دقائقه الحقيقية */
+  attendanceStatus?: string; attendanceLateMinutes?: number; attendanceOvertimeMinutes?: number;
 }
 export interface GrowthDeliveryOrderDTO {
   id: string; code: string; customerName: string; phone: string; address: string;

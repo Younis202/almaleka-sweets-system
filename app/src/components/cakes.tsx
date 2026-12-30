@@ -6,6 +6,7 @@ import { useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, formatLocale } from "@/lib/format";
 import { Panel, PinGate, bigInput, bigInputPanel, useIdempotencyKey } from "./shared";
+import { moneyOk, moneyOkOrEmpty, piastersOf } from "./money-input";
 import { cakeAdvanceAction, cakeCancelAction, cakeCollectAction, cakeCreateAction } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
 import { cakeMoney, roleCap } from "@/lib/domain/core";
@@ -88,8 +89,8 @@ export default function Cakes({ data, branchId, notify }: {
       customerName: form.customerName, customerPhone: form.customerPhone,
       description: form.description, inscription: form.inscription || undefined,
       branchId: form.branchId, pickupAt: new Date(form.pickupAt).toISOString(),
-      totalPiasters: Math.round(parseNum(form.total) * 100),
-      depositPiasters: Math.round(parseNum(form.deposit) * 100), idempotencyKey: cakeKey.key,
+      totalPiasters: piastersOf(form.total),
+      depositPiasters: piastersOf(form.deposit), idempotencyKey: cakeKey.key,
     }),
     () => { cakeKey.rotate(); setForm({ ...form, customerName: "", customerPhone: "", description: "", inscription: "", pickupAt: "", total: "", deposit: "" }); },
   );
@@ -172,9 +173,9 @@ export default function Cakes({ data, branchId, notify }: {
                     <BigField label="سبب الإلغاء (إلزامي)">
                       <input value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="الزبون غيّر رأيه…" className={bigInputPanel} />
                     </BigField>
-                    <button disabled={pending || !cancelReason.trim()}
+                    <button disabled={pending || !cancelReason.trim() || !moneyOkOrEmpty(refund) || piastersOf(refund) > o.depositPiasters}
                       onClick={() => {
-                        const refundPiasters = Math.round(parseNum(refund) * 100);
+                        const refundPiasters = piastersOf(refund);
                         const binding = { entityId: o.id, amountPiasters: refundPiasters };
                         const exec = (stepToken: string, managerToken?: string) =>
                           run(() => cakeCancelAction(o.id, { refundPiasters, reason: cancelReason,
@@ -285,7 +286,7 @@ export default function Cakes({ data, branchId, notify }: {
               <input value={form.deposit} onChange={(e) => setForm({ ...form, deposit: e.target.value })} inputMode="numeric" className={`${bigInput} text-[26px] font-bold`} placeholder="٠" />
             </BigField>
           </div>
-          <button onClick={submit} disabled={pending || !form.customerName || !form.pickupAt || !form.total}
+          <button onClick={submit} disabled={pending || !form.customerName || !form.pickupAt || !moneyOk(form.total) || piastersOf(form.total) <= 0 || !moneyOkOrEmpty(form.deposit) || piastersOf(form.deposit) > piastersOf(form.total)}
             className="h-[68px] rounded-[18px] bg-accent text-onaccent text-[21px] font-bold ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none shrink-0">
             {pending ? "بيسجّل…" : "سجّل الطلب"}
           </button>

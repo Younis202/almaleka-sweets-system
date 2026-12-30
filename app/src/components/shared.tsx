@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { verifyManagerPinAction, verifyPinAction } from "@/app/actions";
 import { ar, formatLocale } from "@/lib/format";
+import { pinDigits } from "./money-input";
 
 /** أيام بصيغة صح في اللغتين: «يوم واحد/يومين/٣ أيام/١١ يوم» و«1 day/2 days» — مش «1 days». */
 export const daysLabel = (n: number): string => {
@@ -116,7 +117,7 @@ export function PinGate({ title, action, onToken, onClose, manager, binding }: {
       <div ref={boxRef} className="w-full max-w-[440px] rounded-[28px] bg-panel px-8 py-8 ds-elev-modal">
         <h3 className="text-[24px] font-bold leading-snug">{title}</h3>
         <p className="mt-2.5 text-[17px] leading-relaxed text-grey">{manager ? "المبلغ فوق حدك — المدير يدخّل رقمه السري والموافقة تتسجل باسمه" : "أكّد برقمك السري عشان العملية تتسجل باسمك"}</p>
-        <input ref={ref} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 8))}
+        <input ref={ref} value={pin} onChange={(e) => setPin(pinDigits(e.target.value))}
           onKeyDown={(e) => { if (e.key === "Enter") void submit(); }}
           type="password" inputMode="numeric" autoComplete="off" aria-label={manager ? "رقم المدير السري" : "الرقم السري"} placeholder="••••"
           className="mt-6 h-[72px] w-full px-6 rounded-[18px] bg-panel2 outline-none text-[28px] font-bold text-center tracking-[.4em] placeholder:text-faint focus:ring-[3px] focus:ring-accentlight/50" />

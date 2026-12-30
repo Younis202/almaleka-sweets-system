@@ -5,6 +5,7 @@ import { useI18n, translateText } from "@/lib/i18n";
 import { Mic, Send, Check, CheckCheck, Crown, ArrowLeft, LayoutGrid, MessageSquare } from "lucide-react";
 import type { Snapshot, WorkMessageDTO } from "@/lib/types";
 import { ar, egp, pct, qtyLabel } from "@/lib/format";
+import { pinDigits } from "./money-input";
 import { parseVoice } from "@/lib/domain/voice";
 import { messageCreateAction, messageAckAction, messageDoneAction, verifyPinAction, transferApproveAction } from "@/app/actions";
 import { useAction } from "./use-action";
@@ -375,7 +376,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
                 {d.transferId && approveId===d.transferId && (
                   <div className="flex flex-wrap items-center gap-3 mt-5">
                     <input value={approvePin} autoFocus inputMode="numeric" type="password" maxLength={8}
-                      onChange={e=>setApprovePin(e.target.value.replace(/[٠-٩]/g,(x)=>String("٠١٢٣٤٥٦٧٨٩".indexOf(x))).replace(/\D/g,""))}
+                      onChange={e=>setApprovePin(pinDigits(e.target.value))}
                       onKeyDown={e=>e.key==="Enter"&&approvePin.length>=4&&approveTransfer(d.transferId!)}
                       placeholder="الرقم السري" aria-label="الرقم السري لاعتماد التحويل"
                       className="h-[58px] w-[220px] rounded-[16px] bg-panel px-5 text-[20px] font-bold text-center tracking-[.3em] outline-none focus:ring-[3px] focus:ring-accentlight/50 placeholder:tracking-normal placeholder:text-faint"/>

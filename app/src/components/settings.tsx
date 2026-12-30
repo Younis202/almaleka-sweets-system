@@ -6,6 +6,7 @@ import { useI18n } from "@/lib/i18n";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, pct, unitLabel } from "@/lib/format";
 import { Panel, PinGate, bigInput } from "./shared";
+import { bpsOf, intOkOrEmpty, milliOf, moneyOk, moneyOkOrEmpty, pctOk, pctOkOrEmpty, piastersOf, pinDigits, qtyOkOrEmpty } from "./money-input";
 import {
   catalogSettingsAction, settingsBatchAction,
   userCreateAction, userResetPinAction, userToggleAction, anonymizeOldPhonesAction,
@@ -69,24 +70,25 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
     Number(b.active) - Number(a.active));
   const ownerId = users.find((u) => u.role === "OWNER")?.id;
   const shops = data.branches.filter((b) => b.kind === "SHOP");
-  const wasteDirty = Math.round(parseNum(wasteLimit) * 100) !== data.wasteLimitBps;
+  const wasteDirty = bpsOf(wasteLimit) !== data.wasteLimitBps;
   const pricesDirty = Object.values(priceEdits).some(Boolean) ||
     Object.values(targetEdits).some(Boolean) || wasteDirty;
 
   const dirtyCount = Object.values(priceEdits).filter(Boolean).length
     + Object.values(targetEdits).filter(Boolean).length + (wasteDirty ? 1 : 0);
   const savePrices = () => {
-    const badPrice = data.products.some((p) => priceEdits[p.id] && parseNum(priceEdits[p.id]) <= 0);
-    const badTarget = shops.some((b) => targetEdits[b.id] && parseNum(targetEdits[b.id]) < 0);
+    const badPrice = data.products.some((p) => priceEdits[p.id]
+      && (!moneyOk(priceEdits[p.id]) || piastersOf(priceEdits[p.id]) <= 0));
+    const badTarget = shops.some((b) => targetEdits[b.id] && !moneyOk(targetEdits[b.id]));
     const waste = parseNum(wasteLimit);
     if (badPrice) { notify("في سعر بصفر أو غلط — صلّحه قبل الحفظ", true); return; }
-    if (badTarget || waste < 0 || waste > 100) { notify("في هدف أو حد هالك بره المدى — صلّحه قبل الحفظ", true); return; }
+    if (badTarget || !pctOk(wasteLimit) || waste > 100) { notify("في هدف أو حد هالك بره المدى — صلّحه قبل الحفظ", true); return; }
     const input = {
       prices: data.products.filter((p) => priceEdits[p.id])
-        .map((p) => ({ id: p.id, pricePiasters: Math.round(parseNum(priceEdits[p.id]) * 100) })),
+        .map((p) => ({ id: p.id, pricePiasters: piastersOf(priceEdits[p.id]) })),
       targets: shops.filter((b) => targetEdits[b.id])
-        .map((b) => ({ id: b.id, targetPiasters: Math.round(parseNum(targetEdits[b.id]) * 100) })),
-      ...(wasteDirty ? { wasteLimitBps: Math.round(waste * 100) } : {}),
+        .map((b) => ({ id: b.id, targetPiasters: piastersOf(targetEdits[b.id]) })),
+      ...(wasteDirty ? { wasteLimitBps: bpsOf(wasteLimit) } : {}),
     };
     setGate({ title: "حفظ الأسعار والأهداف", action: "settings",
       binding: { entityId: "catalog-settings" },
@@ -94,6 +96,11 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
         () => { setPriceEdits({}); setTargetEdits({}); }) });
   };
   const saveOps = () => {
+    const opsBad = !qtyOkOrEmpty(ops.leadDays) || !qtyOkOrEmpty(ops.leadSigmaDays)
+      || !pctOkOrEmpty(ops.serviceLevel) || parseNum(ops.serviceLevel) > 100
+      || !moneyOkOrEmpty(ops.orderCost) || !pctOkOrEmpty(ops.holding)
+      || !intOkOrEmpty(ops.shelfLife) || !qtyOkOrEmpty(ops.packQty);
+    if (opsBad) { notify("في قيمة تشغيل مش سليمة — صلّحها قبل الحفظ", true); return; }
     const entries: { key: string; value: string }[] = [];
     const push = (key: string, raw: string, conv: (n: number) => string) => {
       const cur = settingOf(key);
@@ -103,10 +110,10 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
     push("ops.leadDays", ops.leadDays, (n) => String(n));
     push("ops.leadSigmaDays", ops.leadSigmaDays, (n) => String(n));
     push("ops.serviceLevel", ops.serviceLevel, (n) => String(n / 100));
-    push("ops.orderCostPiasters", ops.orderCost, (n) => String(Math.round(n * 100)));
-    push("ops.holdingRateBpsPerYear", ops.holding, (n) => String(Math.round(n * 100)));
-    push("ops.ingredientShelfLifeDays", ops.shelfLife, (n) => String(Math.round(n)));
-    push("ops.packQtyMilli", ops.packQty, (n) => String(Math.round(n * 1000)));
+    push("ops.orderCostPiasters", ops.orderCost, () => String(piastersOf(ops.orderCost)));
+    push("ops.holdingRateBpsPerYear", ops.holding, () => String(bpsOf(ops.holding)));
+    push("ops.ingredientShelfLifeDays", ops.shelfLife, (n) => String(n));
+    push("ops.packQtyMilli", ops.packQty, () => String(milliOf(ops.packQty)));
     if (!entries.length) { notify("مفيش تغيير في إعدادات التشغيل", true); return; }
     if (entries.some((e) => e.value !== "" && !(Number(e.value) >= 0))) {
       notify("في قيمة تشغيل مش سليمة — صلّحها قبل الحفظ", true); return;
@@ -152,7 +159,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
                     <div className="flex items-end gap-3">
                       <div className="flex-1">
                         <BigField label="رقم مؤقت جديد">
-                          <input value={resetPin} onChange={(e) => setResetPin(e.target.value)} inputMode="numeric"
+                          <input value={resetPin} onChange={(e) => setResetPin(pinDigits(e.target.value))} inputMode="numeric"
                             placeholder="٤-٨ أرقام (المالك والمدير ٦+)" autoFocus
                             className={hero ? "w-full h-[60px] bg-panel text-ink rounded-[16px] px-5 text-[19px] font-medium outline-none placeholder:text-faint" : "w-full h-[60px] bg-panel rounded-[16px] px-5 text-[19px] font-medium outline-none placeholder:text-faint"} />
                         </BigField>
@@ -211,7 +218,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
                 </BigField>
               </div>
               <BigField label="رقم مؤقت">
-                <input value={pin} onChange={(e) => setPin(e.target.value)} inputMode="numeric" placeholder="٤-٨ أرقام (المالك والمدير ٦+)" className={bigInput} />
+                <input value={pin} onChange={(e) => setPin(pinDigits(e.target.value))} inputMode="numeric" placeholder="٤-٨ أرقام (المالك والمدير ٦+)" className={bigInput} />
               </BigField>
               <div className="grid grid-cols-2 gap-4">
                 <button disabled={pending || !name || pin.length < 4}

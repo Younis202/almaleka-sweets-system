@@ -10,6 +10,7 @@ export const DEFAULT_DEVICES:DeviceConfig[]=[
 ];
 /** قراءة وزن من سطر ميزان تسلسلي شائع: "ST,GS,  0.500 kg" أو "0.500". */
 export function parseScaleLine(line:string):number|null{
+ if(/\bUS\b/.test(line)) return null; // وزن غير مستقر — ما يتسجلش بيع عليه
  const m=line.match(/(-?\d+(?:[.,]\d+)?)\s*(kg|g|كجم|جم)?/i); if(!m) return null;
  let v=Number(m[1].replace(",",".")); if(/^(g|جم)$/i.test(m[2]??"")) v/=1000;
  return v>=0&&v<100?Math.round(v*1000):null; // qtyMilli

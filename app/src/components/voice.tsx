@@ -19,6 +19,7 @@ export interface PosVoiceAction {
 }
 import { useI18n, translateText } from "@/lib/i18n";
 import { useIdempotencyKey } from "./shared";
+import { milliOf, pinDigits, qtyOk } from "./money-input";
 
 type SRAlt = { transcript: string };
 type SRResult = ArrayLike<SRAlt> & { isFinal: boolean };
@@ -1114,7 +1115,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
         const expected = r.yieldQtyMilli * intent.batches;
         // الفعلي لازم يتقال/يتكتب صراحة — افتراضه = المتوقع بيخفي الهالك
         if (!actualText.trim()) { notify(L("اكتب أو قول الناتج الفعلي اللي طلع فعلًا", "Enter or say the actual output"), true); return; }
-        const actualQtyMilli = Math.round(parseFloat(actualText.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))) * 1000);
+        const actualQtyMilli = qtyOk(actualText) ? milliOf(actualText) : 0;
         if (!Number.isFinite(actualQtyMilli) || actualQtyMilli <= 0) { notify(L("اكتب الناتج الفعلي اللي طلع", "Enter the actual output"), true); return; }
         if (actualQtyMilli < expected && !wasteReason.trim()) { notify(L("الناتج أقل من المتوقع — اكتب سبب الهالك", "Output below expected — enter the waste reason"), true); return; }
         const res = await productionAction({
@@ -1215,7 +1216,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
             <button key={lng} aria-pressed={recLang === lng}
               onClick={() => { setRecLang(lng); recRef.current?.stop(); }}
               className={`min-h-[52px] px-4 sm:px-5 rounded-[14px] text-[17px] font-bold whitespace-nowrap shrink-0 ${recLang === lng ? "bg-accent text-onaccent" : "bg-panel2 text-grey"}`}>
-              {lng === "ar" ? "مصري" : "English"}
+              {lng === "ar" ? <span data-no-i18n>مصري</span> : "English"}
             </button>))}
           <button aria-label={L("اقفل", "Close")} onClick={() => close()}
             className="w-[52px] h-[52px] shrink-0 grid place-items-center rounded-[14px] bg-panel2 text-grey hover:text-ink"><X size={24} /></button>
@@ -1286,7 +1287,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
               </div>; })()}
             {needsPin &&
               <input ref={pinRef} value={pin} autoComplete="off" maxLength={8}
-                onChange={(e) => setPin(e.target.value.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/\D/g, ""))}
+                onChange={(e) => setPin(pinDigits(e.target.value))}
                 onKeyDown={(e) => e.key === "Enter" && pin.length >= 4 && void confirm()}
                 inputMode="numeric" type="password" placeholder="••••" aria-label={L("الرقم السري", "PIN")}
                 className="mt-7 h-[76px] w-full px-6 rounded-[18px] bg-panel2 text-ink outline-none text-[26px] font-bold text-center tracking-[.4em] placeholder:text-faint focus-visible:ring-4" />}

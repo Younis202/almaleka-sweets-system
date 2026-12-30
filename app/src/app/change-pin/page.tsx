@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Crown, Sun, Moon } from "lucide-react";
 import { changePinAction } from "@/app/actions";
 import { ar } from "@/lib/format";
+import { pinDigits } from "@/components/money-input";
 import { LanguageToggle, useI18n } from "@/lib/i18n";
 
 type Field = "current" | "next" | "confirm";
@@ -20,7 +21,7 @@ export default function ChangePinPage() {
   useEffect(() => { const t = localStorage.getItem("almaleka-theme"); if (t === "dark" || t === "light") setTheme(t); }, []);
   const toggleTheme = () => setTheme((v) => { const n = v === "light" ? "dark" : "light"; localStorage.setItem("almaleka-theme", n); return n; });
   const { current, next, confirm } = values;
-  const set = (f: Field, v: string) => { setError(""); setValues((s) => ({ ...s, [f]: v.replace(/[^0-9]/g, "").slice(0, 8) })); };
+  const set = (f: Field, v: string) => { setError(""); setValues((s) => ({ ...s, [f]: pinDigits(v) })); };
   const press = (d: string) => set(active, (values[active] + d).slice(0, 8));
   const submit = () => {
     if (next !== confirm) { setError("الرقم الجديد وتأكيده مش زي بعض"); return; }

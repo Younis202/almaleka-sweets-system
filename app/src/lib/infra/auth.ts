@@ -139,11 +139,12 @@ export async function createStepUpGrant(userId: string, action: string,
     tokenHash: tokenHash(token), expiresAt: new Date(Date.now() + 5 * 60_000) } });
   return token;
 }
-/** استهلاك تصريح مع معرفة مين وافق: undefined = تصريح بايظ/منتهي/مش مربوط،
- *  null = تصريح سليم من غير موافق (رقم الشخص نفسه)، string = id المدير الموافق.
- *  الموافق بيتعاد فحصه وقت الصرف: نشط، مدير/مالك، مش هو الفاعل، رقمه مبدّل. */
-export async function consumeStepUpGrantApprover(userId: string, action: string,
-  token?: string, binding?: StepUpBinding): Promise<string | null | undefined> {
+/** فحص تصريح من غير استهلاكه: بيرجع id التصريح والموافق لو سليم ومربوط،
+ *  والاستهلاك بيحصل جوه transaction العملية نفسها (بيع بخصم) عشان فشل
+ *  العملية (مخزون مثلًا) ما يحرقش موافقة المدير. */
+export async function peekStepUpGrant(userId: string, action: string,
+  token?: string, binding?: StepUpBinding):
+  Promise<{ grantId: string; approverId: string | null } | undefined> {
   if (!token || typeof token !== "string" || token.length > 128) return undefined;
   await dbReady();
   const g = await db.stepUpGrant.findUnique({ where: { tokenHash: tokenHash(token) } });
@@ -159,8 +160,18 @@ export async function consumeStepUpGrantApprover(userId: string, action: string,
     if (!approver || !approver.active || approver.mustChangePin
         || (approver.role !== "OWNER" && approver.role !== "ADMIN")) return undefined;
   }
-  const r = await db.stepUpGrant.updateMany({ where: { id: g.id, usedAt: null }, data: { usedAt: new Date() } });
-  return r.count === 1 ? g.approvedById : undefined;
+  return { grantId: g.id, approverId: g.approvedById };
+}
+/** استهلاك تصريح مع معرفة مين وافق: undefined = تصريح بايظ/منتهي/مش مربوط،
+ *  null = تصريح سليم من غير موافق (رقم الشخص نفسه)، string = id المدير الموافق.
+ *  الموافق بيتعاد فحصه وقت الصرف: نشط، مدير/مالك، مش هو الفاعل، رقمه مبدّل. */
+export async function consumeStepUpGrantApprover(userId: string, action: string,
+  token?: string, binding?: StepUpBinding): Promise<string | null | undefined> {
+  const peek = await peekStepUpGrant(userId, action, token, binding);
+  if (!peek) return undefined;
+  const r = await db.stepUpGrant.updateMany({
+    where: { id: peek.grantId, usedAt: null }, data: { usedAt: new Date() } });
+  return r.count === 1 ? peek.approverId : undefined;
 }
 export async function consumeStepUpGrant(userId: string, action: string,
   token?: string, binding?: StepUpBinding): Promise<boolean> {

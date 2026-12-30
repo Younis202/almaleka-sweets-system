@@ -6,6 +6,7 @@ import { Minus, Plus } from "lucide-react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, ingredientQtyLabel, num, parseNum, pct, qtyLabel, unitLabel } from "@/lib/format";
 import { Panel, PinGate, daysLabel, useIdempotencyKey } from "./shared";
+import { milliOf, qtyOk } from "./money-input";
 import { productionAction } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
 import { marginPct, recipeBatchCost } from "@/lib/domain/core";
@@ -59,7 +60,7 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
   const wasteFrac = Math.min(0.9, r.expectedWasteBps / 10000);
   const unitAfterWaste = Math.round(per.unitCost / (1 - wasteFrac));
   const marginPerUnit = r.pricePiasters - unitAfterWaste;
-  const actualQtyMilli = actual === null ? expectedQty : Math.round(parseNum(actual) * 1000);
+  const actualQtyMilli = actual === null ? expectedQty : milliOf(actual);
   const wasteQty = Math.max(0, expectedQty - actualQtyMilli);
   const shortage = r.lines.filter((l) => l.stockQtyMilli < l.qtyMilli * batches);
   const wasteNeedsReason = wasteQty > 0 && !wasteReason.trim();
@@ -193,7 +194,7 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
               placeholder="حواف صاج، بات، مكسور…"
               className={`w-full h-[60px] bg-panel2 rounded-[16px] px-5 text-[18px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/50 placeholder:text-faint ${wasteNeedsReason ? "ring-[3px] ring-danger/60" : ""}`} />
           </label>
-          <button onClick={() => needsManager ? setManagerOpen(true) : setPinOpen(true)} disabled={pending || actualQtyMilli <= 0 || shortage.length > 0 || wasteNeedsReason}
+          <button onClick={() => needsManager ? setManagerOpen(true) : setPinOpen(true)} disabled={pending || (actual !== null && !qtyOk(actual)) || actualQtyMilli <= 0 || shortage.length > 0 || wasteNeedsReason}
             className="h-[60px] px-9 w-full sm:w-auto shrink-0 bg-accent text-onaccent text-[19px] font-bold rounded-[16px] ds-press hover:bg-accentlight active:translate-y-px disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none whitespace-nowrap">
             {pending ? "بيسجّل…" : shortage.length ? "خامة ناقصة" : wasteNeedsReason ? "اكتب سبب الهالك" : "تسجيل التشغيلة"}
           </button>

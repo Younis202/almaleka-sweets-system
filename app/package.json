@@ -26,7 +26,8 @@
     "backup": "node scripts/backup.mjs",
     "restore": "node scripts/restore.mjs",
     "env:check": "node scripts/env-check.mjs",
-    "qa:smoke": "node scripts/smoke.mjs"
+    "qa:smoke": "node scripts/smoke.mjs",
+    "qa:e2e": "node scripts/qa-e2e.mjs"
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans": "^5.3.1",
@@ -45,11 +46,13 @@
     "typescript": "^5.9.0"
   },
   "devDependencies": {
+    "@e2e-dev/web": "0.17.2",
     "@tailwindcss/postcss": "^4.0.0",
     "@types/node": "^24.0.0",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "e2e": "0.26.1",
     "playwright": "^1.55.0",
     "tailwindcss": "^4.0.0",
     "vitest": "^4.1.12"

@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   LayoutGrid, Receipt, ChefHat, Store, CakeSlice, ChartColumn,
-  Search, Settings, Share, Package, Clock3, LogOut, Sun,
+  Search, Settings, Share, Package, Clock3, LogOut, Sun, Moon,
   Crown, Mic as MicIcon, Landmark, Users,
 } from "lucide-react";
 import type { Snapshot } from "@/lib/types";
@@ -229,7 +229,7 @@ export default function Shell({ data }: { data: Snapshot }) {
         <VoiceControl data={data} dark={theme==="dark"} go={(x)=>{ if (nav.some((n)=>n.id===x)) { setScreen(x as Screen); setEntry("full"); } else notify("الشاشة دي مش من صلاحياتك", true); }} posAdd={(productId,qtyMilli)=>{ setVoiceAdd({productId,qtyMilli,nonce:Date.now()}); setScreen("pos"); setEntry("full"); }} posAction={(a)=>{ posAction(a); setScreen("pos"); setEntry("full"); }} notify={notify} refresh={()=>router.refresh()} />
         <LanguageToggle />
         <button title={theme==="dark"?"الوضع الفاتح":"الوضع الغامق"} aria-label="تبديل الثيم" onClick={toggleTheme}
-          className="h-[54px] w-[54px] rounded-full grid place-items-center bg-panel text-grey ds-elev-card hover:text-ink"><Sun size={24}/></button>
+          className="h-[54px] w-[54px] rounded-full grid place-items-center bg-panel text-grey ds-elev-card hover:text-ink">{theme==="dark"?<Sun size={24}/>:<Moon size={24}/>}</button>
         <button title="خروج" aria-label="خروج" onClick={() => void logout()}
           className="h-[54px] w-[54px] rounded-full grid place-items-center bg-panel text-grey ds-elev-card hover:text-danger"><LogOut size={24}/></button>
       </div>
@@ -291,7 +291,7 @@ export default function Shell({ data }: { data: Snapshot }) {
           <VoiceControl data={data} dark={theme==="dark"} go={(x)=>{ if (nav.some((n)=>n.id===x)) { setScreen(x as Screen); setEntry("full"); } else notify("الشاشة دي مش من صلاحياتك", true); }} posAdd={(productId,qtyMilli)=>{ setVoiceAdd({productId,qtyMilli,nonce:Date.now()}); setScreen("pos"); setEntry("full"); }} posAction={(a)=>{ posAction(a); setScreen("pos"); setEntry("full"); }} notify={notify} refresh={()=>router.refresh()} />
           <LanguageToggle />
           <button title={theme==="dark"?"الوضع الفاتح":"الوضع الغامق"} aria-label="تبديل الثيم" onClick={toggleTheme}
-            className="h-[54px] w-[54px] rounded-full grid place-items-center bg-panel text-grey ds-elev-card hover:text-ink"><Sun size={24}/></button>
+            className="h-[54px] w-[54px] rounded-full grid place-items-center bg-panel text-grey ds-elev-card hover:text-ink">{theme==="dark"?<Sun size={24}/>:<Moon size={24}/>}</button>
           <button title="خروج" aria-label="خروج" onClick={() => void logout()}
             className="h-[54px] w-[54px] rounded-full grid place-items-center bg-panel text-grey ds-elev-card hover:text-danger"><LogOut size={24}/></button>
         </>} />
@@ -318,7 +318,7 @@ export default function Shell({ data }: { data: Snapshot }) {
           <LanguageToggle rail />
           <button title={theme==="dark"?"الوضع الفاتح":"الوضع الغامق"} aria-label="تبديل الثيم" onClick={toggleTheme}
             className="w-[52px] h-[52px] sm:w-[58px] sm:h-[58px] xl:w-[58px] xl:h-[58px] rounded-[20px] grid place-items-center bg-panel2 text-grey hover:text-ink shrink-0">
-            <Sun size={29}/></button>
+            {theme==="dark"?<Sun size={29}/>:<Moon size={29}/>}</button>
           <button title="خروج" aria-label="خروج" onClick={() => void logout()}
             className="w-[52px] h-[52px] sm:w-[58px] sm:h-[58px] xl:w-[58px] xl:h-[58px] rounded-[20px] grid place-items-center bg-panel2 text-grey hover:text-danger shrink-0">
             <LogOut size={29}/></button>
@@ -329,7 +329,7 @@ export default function Shell({ data }: { data: Snapshot }) {
         <h1 className="text-[clamp(28px,2.1vw,36px)] font-bold leading-tight">{title}</h1>
         {data.demoData && <span className="hidden sm:inline text-[17px] font-semibold text-grey whitespace-nowrap">بيانات تجريبية للعرض</span>}
         {Object.entries(data.meta?.truncated ?? {}).filter(([, v]) => v).length > 0 && (
-          <span className="hidden md:inline text-[16px] font-semibold text-warn whitespace-nowrap"
+          <span className="hidden min-[1500px]:inline text-[16px] font-semibold text-warn whitespace-nowrap"
             title={Object.entries(data.meta.truncated).filter(([, v]) => v).map(([k]) => `${k}: ${ar(data.meta.caps[k] ?? 0)}`).join(" · ")}>
             بيعرض الأحدث بس
           </span>)}

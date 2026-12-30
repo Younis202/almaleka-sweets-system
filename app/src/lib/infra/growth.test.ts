@@ -159,7 +159,7 @@ describe("ETA: طابور صادق", () => {
 
     // بيانات كاملة + إعادة تجهيز = READY، ولسه مش SUBMITTED
     for (const [key, value] of [["eta.taxId", "123456789"], ["eta.branchCode", "0"],
-      ["eta.activityCode", "1071"], ["eta.cert", "1"]] as const)
+      ["eta.activityCode", "1071"], ["eta.cert", "1"], ["eta.itemCodes", "1"]] as const)
       await db.setting.create({ data: { key, value } });
     const retried = await svc.retryEtaDocument(db, owner, r.document.id);
     expect(retried.status).toBe("READY");

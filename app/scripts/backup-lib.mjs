@@ -21,7 +21,9 @@ export async function encryptFile(src, dst, pass) {
   const cipher = createCipheriv("aes-256-gcm", keyFor(pass, salt), iv);
   const out = createWriteStream(dst, { mode: 0o600, flags: "wx" });
   out.write(Buffer.concat([MAGIC, salt, iv]));
-  await pipeline(createReadStream(src), cipher, out, { end: false });
+  try {
+    await pipeline(createReadStream(src), cipher, out, { end: false });
+  } catch (e) { out.destroy(); throw e; }
   out.end(cipher.getAuthTag());
   await new Promise((res, rej) => { out.on("finish", res); out.on("error", rej); });
 }

@@ -20,7 +20,9 @@ else {
     await page.getByRole("button", { name: d, exact: true }).click();
 }
 await page.locator("button").filter({ hasText: /^(دخول|Login|Sign in)$/ }).first().click();
-await page.waitForTimeout(3500);
+// انتظار شرط مش نوم ثابت: الدخول + تحميل الشاشة الرئيسية بياخدوا أكتر
+// من ٣٫٥ ثانية تحت الحمل، فالنوم الثابت كان بيوقع السموك وهو سليم.
+await page.waitForURL((u) => !u.pathname.includes("/login"), { timeout: 30000 }).catch(() => {});
 if (page.url().includes("/login")) { console.error("الدخول فشل — القاعدة مزروعة ديمو؟"); await b.close(); process.exit(1); }
 console.log("login ok ->", page.url());
 await b.close();

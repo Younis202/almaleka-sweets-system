@@ -123,6 +123,9 @@ export interface EtaConfig {
   branchCode: string | null;
   activityCode: string | null;
   certificateReady: boolean;
+  /** أكواد الأصناف معتمدة فعلًا على بوابة المصلحة (EGS مسجلة/GS1 حقيقية) —
+   *  تركيب صيغة الكود هنا ما بيخليهوش معتمد. */
+  itemCodesRegistered?: boolean;
 }
 export interface EtaLineInput {
   description: string;
@@ -145,14 +148,35 @@ export interface EtaDocumentInput {
 }
 const egp = (piasters: number) => Math.round(piasters) / 100;
 
+
+/** نوع كود الصنف بصدق (مواصفة ETA: itemType لازم GS1 أو EGS):
+ *  GS1 = رقم GTIN حقيقي (٨/١٢/١٣/١٤ رقم برقم تحقق سليم) مطبوع على
+ *  منتج مغلف، وEGS = كود مصري بصيغة EG-<رقم التسجيل>-<كود داخلي>
+ *  لأي حاجة تانية (منتج بيتصنع هنا، بيع بالوزن، خدمة توصيل).
+ *  الكود الداخلي بتاع المحل عمره ما يتسمى GS1 — بيتركب EGS، واعتماده
+ *  على البوابة خطوة تسجيل منفصلة (itemCodesRegistered). */
+export function etaItemCode(cfg: EtaConfig, internalCode: string):
+  { itemType: "GS1" | "EGS"; itemCode: string } {
+  const code = internalCode.trim();
+  if (/^EG-\d{9}-.+$/.test(code)) return { itemType: "EGS", itemCode: code };
+  if (/^\d{8}$|^\d{12}$|^\d{13}$|^\d{14}$/.test(code)) {
+    const digits = code.split("").map(Number);
+    const check = digits.pop()!;
+    const sum = digits.reverse().reduce((a, d, i) => a + d * (i % 2 === 0 ? 3 : 1), 0);
+    if ((10 - (sum % 10)) % 10 === check) return { itemType: "GS1", itemCode: code };
+  }
+  const internal = code.replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "item";
+  return { itemType: "EGS",
+    itemCode: cfg.taxId ? `EG-${cfg.taxId}-${internal}` : internal };
+}
+
 /** جسم مستند ETA (فاتورة/إيصال إلكتروني) من بيانات البيع الحقيقية.
  *  ده تحضير محلي بصيغة المصلحة — مش إرسال ومش اعتماد. */
 export function buildEtaPayload(cfg: EtaConfig, doc: EtaDocumentInput) {
   const isReceipt = doc.kind === "RECEIPT";
   const lines = doc.lines.map((l) => ({
     description: l.description,
-    itemType: "GS1",
-    itemCode: l.itemCode,
+    ...etaItemCode(cfg, l.itemCode),
     unitType: l.unitType,
     quantity: l.qtyMilli / 1000,
     unitValue: { currencySold: "EGP", amountEGP: egp(l.unitPricePiasters) },
@@ -166,7 +190,7 @@ export function buildEtaPayload(cfg: EtaConfig, doc: EtaDocumentInput) {
   }));
   if ((doc.deliveryFeePiasters ?? 0) > 0)
     lines.push({
-      description: "رسوم توصيل", itemType: "GS1", itemCode: "delivery-fee", unitType: "EA",
+      description: "رسوم توصيل", ...etaItemCode(cfg, "delivery-fee"), unitType: "EA",
       quantity: 1,
       unitValue: { currencySold: "EGP", amountEGP: egp(doc.deliveryFeePiasters!) },
       salesTotal: egp(doc.deliveryFeePiasters!), total: egp(doc.deliveryFeePiasters!),
@@ -247,6 +271,7 @@ export function validateEtaDocument(cfg: EtaConfig, doc: EtaDocumentInput): EtaV
   if (!cfg.branchCode) missing.push("كود الفرع");
   if (!cfg.activityCode) missing.push("كود النشاط");
   if (!cfg.certificateReady) missing.push("شهادة التوقيع");
+  if (!cfg.itemCodesRegistered) missing.push("اعتماد أكواد الأصناف EGS/GS1 على بوابة المصلحة");
   if (missing.length)
     return { status: "QUEUED", error: `مستني بيانات ETA: ${missing.join("، ")}` };
   return { status: "READY", error: null };

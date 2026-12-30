@@ -8,7 +8,7 @@ import {
 } from "@/lib/domain/core";
 import { serializeLedger, writeAudit, type Tx } from "./audit";
 import { queueHashOf, queueHashMatches, saleSignatureVersion, verifySaleSignature } from "./offline";
-import { saleJournal, splitSaleJournal, returnJournal, depositJournal, cakeDeliveryJournal, cakeCancelJournal, supplierPaymentJournal, productionJournal, adjustJournal, wasteJournal, purchaseJournal, expenseJournal, payrollPaymentJournal, deliveryDispatchJournal, deliveryDeliveredJournal, deliveryCancelJournal, loyaltyEarnJournal, loyaltyRedeemJournal, payrollAdvanceJournal, balanced, type JournalEntry,
+import { saleJournal, splitSaleJournal, returnJournal, depositJournal, cakeDeliveryJournal, cakeCancelJournal, supplierPaymentJournal, supplierRefundJournal, productionJournal, adjustJournal, wasteJournal, purchaseJournal, expenseJournal, payrollPaymentJournal, deliveryDispatchJournal, deliveryDeliveredJournal, deliveryCancelJournal, loyaltyEarnJournal, loyaltyRedeemJournal, payrollAdvanceJournal, balanced, type JournalEntry,
   openingCashJournal, closingCashJournal, drawerDepositJournal, drawerDrawingJournal, shiftVarianceJournal, adjustJournal2,
   conversionSettlementJournal, cakeDeliveryJournal2, cakeDepositJournal2, cakeCancelJournal2,
   purchaseReturnJournal, purchaseCancelJournal, ACC } from "@/lib/domain/accounting";
@@ -159,14 +159,23 @@ async function reservedQty(tx: Tx, branchId: string, productId: string,
     where: { productId, order: { branchId, status: { in: ["NEW", "PREPARING"] },
       ...(excludeOrderId ? { id: { not: excludeOrderId } } : {}) } },
     select: { qtyMilli: true } });
-  return lines.reduce((a, l) => a + l.qtyMilli, 0);
+  const cakeAgg = await tx.cakeOrder.aggregate({
+    where: { branchId, productId, status: { in: ["NEW", "PREP", "READY"] } },
+    _sum: { qtyMilli: true } });
+  return lines.reduce((a, l) => a + l.qtyMilli, 0) + (cakeAgg._sum.qtyMilli ?? 0);
 }
 async function availableQty(tx: Tx, branchId: string, productId: string): Promise<number> {
   const agg = await tx.inventoryBatch.aggregate({
     where: { branchId, productId, qtyMilli: { gt: 0 },
       OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
     _sum: { qtyMilli: true } });
+  // reservedQty شاملة تورت مفتوحة مربوطة بصنف جاهز — متوعّد بيها لزبون.
   return (agg._sum.qtyMilli ?? 0) - await reservedQty(tx, branchId, productId);
+}
+/** فرع لازم يكون موجود ونشط قبل أي حركة مخزون/فلوس عليه. */
+async function assertActiveBranch(tx: Tx, branchId: string) {
+  const branch = await tx.branch.findUnique({ where: { id: branchId } });
+  if (!branch || !branch.active) throw new Error("الفرع مش موجود أو متوقف");
 }
 
 /** كود تسلسلي ما يتصادمش مع أكواد مزروعة بإزاحة (seed بيبدأ من رقم مش
@@ -225,7 +234,8 @@ async function deductFefoAlloc(tx: Tx, input: {
       data: {
         branchId: input.branchId, inventoryBatchId: a.batchId,
         productId: input.productId ?? null, ingredientId: input.ingredientId ?? null,
-        kind: input.kind, qtyMilli: -a.qtyMilli, refType: input.refType, refId: input.refId,
+        kind: input.kind, qtyMilli: -a.qtyMilli, costPiasters: allocCost,
+        refType: input.refType, refId: input.refId,
         reason: input.reason ?? null, actorId: input.actorId,
       },
     });
@@ -241,7 +251,9 @@ async function deductFefo(tx: Tx, input: Parameters<typeof deductFefoAlloc>[1]):
 }
 
 /* ================= البيع (أونلاين وأوفلاين بنفس الطريق) ================= */
-export interface CreateSaleInput extends QueuedSale { offline?: boolean; heldInvoiceId?: string }
+export interface CreateSaleInput extends QueuedSale { offline?: boolean; heldInvoiceId?: string;
+  /** تصريح موافقة مدير على الخصم: بيُستهلك جوه transaction البيع نفسه،
+   *  فلو البيع وقع (مخزون/رصيد) الموافقة ما بتتحرقش. */ discountGrantId?: string }
 
 export async function createSale(client: PrismaClient, actor: Actor, input: CreateSaleInput) {
   guard(actor, "sale.create");
@@ -323,7 +335,7 @@ export async function createSale(client: PrismaClient, actor: Actor, input: Crea
         const ct = input.clientCreatedAt ? new Date(input.clientCreatedAt) : new Date();
         const hist = await t.productPriceHistory.findFirst({
           where: { productId: l.productId, effectiveAt: { lte: ct } },
-          orderBy: { effectiveAt: "desc" } });
+          orderBy: [{ effectiveAt: "desc" }, { id: "desc" }] });
         if (hist) {
           if (snap !== hist.pricePiasters)
             throw new Error("سعر أوفلاين مش مطابق لسعر وقت البيع — مراجعة بشرية قبل المزامنة");
@@ -338,6 +350,7 @@ export async function createSale(client: PrismaClient, actor: Actor, input: Crea
       input.lines.map((l) => ({ ...l, unitPricePiasters: priceOf.get(l.productId)! })),
       input.paidPiasters,
     );
+    if (gross.totalPiasters > MAX_MONEY_PIASTERS) throw new Error("إجمالي الفاتورة أكبر من حد العملية الواحدة");
     const disc = discountFor(gross.totalPiasters, input.discountBps ?? 0);
     const totals = { ...gross, subtotalPiasters: gross.totalPiasters, discountPiasters: disc.discountPiasters, totalPiasters: disc.totalPiasters };
     const payments = input.payments?.length ? input.payments : [{ method: input.paymentMethod === "SPLIT" ? "CASH" : input.paymentMethod, amountPiasters: totals.totalPiasters }];
@@ -438,6 +451,15 @@ export async function createSale(client: PrismaClient, actor: Actor, input: Crea
         where: { id: input.heldInvoiceId, status: "HELD", branchId: input.branchId },
         data: { status: "RECALLED", recalledAt: new Date() } });
       if (heldClaim.count !== 1) throw new Error("الفاتورة المعلقة اتستهلكت أو مش في الفرع ده");
+    }
+    if (input.discountGrantId) {
+      const claim = await t.stepUpGrant.updateMany({
+        where: { id: input.discountGrantId, userId: actor.id, action: "sale-discount",
+          usedAt: null, expiresAt: { gt: new Date() },
+          ...(input.discountManagerId ? { approvedById: input.discountManagerId } : {}) },
+        data: { usedAt: new Date() } });
+      if (claim.count !== 1)
+        throw new Error("موافقة المدير انتهت — دخّل رقمه تاني");
     }
     const cashIn = payments.find((x) => x.method === "CASH")?.amountPiasters ?? 0;
     await recordCash(t, { branchId: input.branchId, shiftId: shift?.id ?? null,
@@ -603,10 +625,12 @@ export async function createProductionBatch(client: PrismaClient, actor: Actor, 
   if (input.wasteReason && input.wasteReason.length > 300) throw new Error("سبب الهالك طويل زيادة");
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const dupId = await claimIdempotency(t, actor, "production.create", input.idempotencyKey,
       { recipeId: input.recipeId, branchId: input.branchId, batchCount: input.batchCount,
         actualQtyMilli: input.actualQtyMilli });
     if (dupId) return t.productionBatch.findUniqueOrThrow({ where: { id: dupId } });
+    await assertActiveBranch(t, input.branchId);
     const recipe = await t.recipe.findUnique({
       where: { id: input.recipeId },
       include: { product: true, lines: { include: { ingredient: true } } },
@@ -658,6 +682,7 @@ export async function createProductionBatch(client: PrismaClient, actor: Actor, 
       });
     }
     const actualTotalCost = actualIngredientCost + (recipe.labourPiasters + recipe.packagingPiasters + recipe.overheadPiasters) * input.batchCount;
+    if (actualTotalCost > MAX_MONEY_PIASTERS) throw new Error("تكلفة التشغيلة أكبر من حد العملية الواحدة");
     const actualUnitCost = Math.round((actualTotalCost * 1000) / input.actualQtyMilli);
     await t.productionBatch.update({ where: { id: batch.id }, data: {
       ingredientCostPiasters: actualIngredientCost, totalCostPiasters: actualTotalCost, unitCostPiasters: actualUnitCost,
@@ -742,6 +767,7 @@ export async function createTransfer(client: PrismaClient, actor: Actor, input: 
   if (!input.lines.length) throw new Error("التحويل فاضي");
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const dupId = await claimIdempotency(t, actor, "transfer.create", input.idempotencyKey,
       { fromBranchId: input.fromBranchId, toBranchId: input.toBranchId, lines: input.lines });
     if (dupId) return t.transfer.findUniqueOrThrow({ where: { id: dupId } });
@@ -770,10 +796,16 @@ export async function approveTransfer(client: PrismaClient, actor: Actor, transf
   guard(actor, "transfer.approve");
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const transfer = await t.transfer.findUnique({ where: { id: transferId }, include: { lines: true } });
     if (!transfer || transfer.status !== "PENDING") throw new Error("التحويل مش مستني اعتماد");
     assertBranch(actor, transfer.fromBranchId);
     if (transfer.createdById === actor.id && actor.role !== "OWNER") throw new Error("اللي عمل التحويل ما يعتمدوش بنفسه");
+    await assertActiveBranch(t, transfer.fromBranchId);
+    await assertActiveBranch(t, transfer.toBranchId);
+    for (const l of transfer.lines)
+      if (await availableQty(t, transfer.fromBranchId, l.productId) < l.qtyMilli)
+        throw new Error("المخزون المتاح أقل من التحويل — فيه محجوز لتوصيل/تورت");
     // انتقال حالة مشروط: اعتمادين في نفس اللحظة واحد بس يعدي، والتاني يقع
     // قبل ما يخصم مخزون تاني.
     const claim = await t.transfer.updateMany({
@@ -788,7 +820,7 @@ export async function approveTransfer(client: PrismaClient, actor: Actor, transf
       });
       for (const a of ded.allocations)
         await t.transferLineAllocation.create({ data: {
-          transferLineId: l.id, qtyMilli: a.qtyMilli,
+          transferLineId: l.id, qtyMilli: a.qtyMilli, costPiasters: a.costPiasters,
           unitCostPiasters: a.unitCostPiasters, expiresAt: a.expiresAt } });
       const expiries = ded.allocations.map((a) => a.expiresAt).filter(Boolean) as Date[];
       await t.transferLine.update({
@@ -810,10 +842,18 @@ export async function receiveTransfer(client: PrismaClient, actor: Actor, transf
   guard(actor, "transfer.receive");
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const transfer = await t.transfer.findUnique({ where: { id: transferId },
       include: { lines: { include: { allocations: { orderBy: [{ expiresAt: "asc" }, { id: "asc" }] } } } } });
     if (!transfer || transfer.status !== "IN_TRANSIT") throw new Error("التحويل مش في الطريق");
     assertBranch(actor, transfer.toBranchId);
+    await assertActiveBranch(t, transfer.toBranchId);
+    if (received) {
+      const ids = received.map((r) => r.lineId);
+      if (new Set(ids).size !== ids.length
+          || ids.some((id) => !transfer.lines.some((l) => l.id === id)))
+        throw new Error("سطور الاستلام مش مطابقة لسطور التحويل");
+    }
     let diff = false;
     const plan = transfer.lines.map((l) => {
       const got = received?.find((r) => r.lineId === l.id)?.receivedQtyMilli ?? l.qtyMilli;
@@ -831,14 +871,19 @@ export async function receiveTransfer(client: PrismaClient, actor: Actor, transf
       // الاستلام بيتملى من تخصيصات FEFO بالترتيب: كل تشغيلة وجهة بصلاحية
       // وتكلفة تشغيلة المصدر نفسها — مفيش صلاحية واحدة مخلوطة للسطر كله.
       const allocs = l.allocations.length ? l.allocations
-        : [{ id: "", qtyMilli: l.qtyMilli, unitCostPiasters: l.unitCostPiasters, expiresAt: l.expiresAt }];
+        : [{ id: "", qtyMilli: l.qtyMilli, unitCostPiasters: l.unitCostPiasters, costPiasters: 0, expiresAt: l.expiresAt }];
       let left = got;
       for (const a of allocs) {
         if (left <= 0) break;
         const take = Math.min(left, a.qtyMilli);
         left -= take;
         if (a.id) await t.transferLineAllocation.update({ where: { id: a.id }, data: { receivedQtyMilli: take } });
-        const takeCost = lineCostPiasters(take, a.unitCostPiasters);
+        // التكلفة الفعلية المخصومة من المصدر — الاستلام الكامل بيردها
+        // بالقرش، والجزئي بنسبة تراكمية، مش تقريب سعر وحدة مخترع.
+        const takeCost = a.costPiasters > 0
+          ? (take === a.qtyMilli ? a.costPiasters
+            : Math.round((a.costPiasters * take) / a.qtyMilli))
+          : lineCostPiasters(take, a.unitCostPiasters);
         if (a.expiresAt && a.expiresAt.getTime() <= Date.now()) {
           // وصل منتهي: هالك متسجل بقيد، مش مخزون قابل للبيع
           await t.stockMovement.create({ data: {
@@ -876,6 +921,7 @@ export async function resolveTransferDiff(client: PrismaClient, actor: Actor, tr
   guard(actor, "transfer.approve");
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const transfer = await t.transfer.findUnique({ where: { id: transferId },
       include: { lines: { include: { allocations: true } } } });
     if (!transfer || transfer.status !== "RECEIVED_DIFF") throw new Error("التحويل ده مش واصل بفرق");
@@ -887,6 +933,9 @@ export async function resolveTransferDiff(client: PrismaClient, actor: Actor, tr
         return a + Math.round(Math.max(0, l.qtyMilli - (l.receivedQtyMilli ?? l.qtyMilli)) / 1000 * l.unitCostPiasters);
       return a + l.allocations.reduce((x, al) => {
         const missing = Math.max(0, al.qtyMilli - (al.receivedQtyMilli ?? 0));
+        if (al.costPiasters > 0)
+          return x + (missing === al.qtyMilli ? al.costPiasters
+            : al.costPiasters - Math.round((al.costPiasters * (al.receivedQtyMilli ?? 0)) / al.qtyMilli));
         return x + (missing === al.qtyMilli
           ? lineCostPiasters(al.qtyMilli, al.unitCostPiasters)
           : lineCostPiasters(al.qtyMilli, al.unitCostPiasters)
@@ -929,6 +978,7 @@ export async function createCakeOrder(client: PrismaClient, actor: Actor, input:
   if (input.pickupAt.getTime() > Date.now() + 365 * 86400_000) throw new Error("ميعاد الاستلام بعيد زيادة");
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const dupId = await claimIdempotency(t, actor, "cake.create", input.idempotencyKey,
       { branchId: input.branchId, customerPhone: input.customerPhone,
         totalPiasters: input.totalPiasters, depositPiasters: input.depositPiasters,
@@ -972,6 +1022,7 @@ export async function advanceCakeOrder(client: PrismaClient, actor: Actor, order
   guard(actor, "cake.advance");
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const order = await t.cakeOrder.findUnique({ where: { id: orderId } });
     if (!order) throw new Error("الطلب مش موجود");
     // المصنع بيحضّر تورت كل الفروع — عزل الفرع للكاشير بس هنا، والتسليم وقبض الباقي للفرع.
@@ -992,6 +1043,7 @@ export async function collectCakeBalance(client: PrismaClient, actor: Actor, ord
   guard(actor, "cake.collect");
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const order = await t.cakeOrder.findUnique({ where: { id: orderId } });
     if (!order) throw new Error("الطلب لازم يكون جاهز قبل التسليم وقبض الباقي");
     assertBranch(actor, order.branchId);
@@ -1115,6 +1167,7 @@ export async function closeShift(client: PrismaClient, actor: Actor, input: { sh
   guard(actor, "shift.close");
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const shift = await t.shift.findUnique({ where: { id: input.shiftId } });
     if (!shift || shift.status !== "OPEN") throw new Error("الوردية مش مفتوحة");
     if (shift.userId !== actor.id && actor.role !== "OWNER" && actor.role !== "ADMIN") throw new Error("دي وردية حد تاني");
@@ -1204,11 +1257,21 @@ export async function wasteInventory(client: PrismaClient, actor: Actor, input: 
   if (!input.productId === !input.ingredientId) throw new Error("اختار صنف أو خامة واحدة للهالك");
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const dupId = await claimIdempotency(t, actor, "inventory.waste", input.idempotencyKey,
       { branchId: input.branchId, productId: input.productId ?? null,
         ingredientId: input.ingredientId ?? null, qtyMilli: input.qtyMilli });
     if (dupId) return { costPiasters: 0, duplicate: true };
+    await assertActiveBranch(t, input.branchId);
     if (input.productId) {
+      // الهالك ما ياكلش محجوز توصيل/تورت؛ المنتهي بس هو اللي يتهلك فوق المتاح.
+      const expiredAgg = await t.inventoryBatch.aggregate({
+        where: { branchId: input.branchId, productId: input.productId,
+          qtyMilli: { gt: 0 }, expiresAt: { lte: new Date() } },
+        _sum: { qtyMilli: true } });
+      if (input.qtyMilli > (await availableQty(t, input.branchId, input.productId))
+          + (expiredAgg._sum.qtyMilli ?? 0))
+        throw new Error("الهالك هياكل مخزون محجوز لتوصيل/تورت — راجع الكمية");
       const prod = await t.product.findUnique({ where: { id: input.productId } });
       if (!prod) throw new Error("الصنف مش موجود");
       assertWholeUnits(prod.sellBy, input.qtyMilli, prod.name);
@@ -1261,9 +1324,20 @@ export async function adjustInventory(client: PrismaClient, actor: Actor, input:
   const itemId = input.productId ?? input.ingredientId!;
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const dupId = await claimIdempotency(t, actor, "inventory.adjust", input.idempotencyKey,
       { branchId: input.branchId, itemId, deltaQtyMilli: input.deltaQtyMilli });
     if (dupId) return { ok: true, duplicate: true };
+    await assertActiveBranch(t, input.branchId);
+    if (input.deltaQtyMilli < 0 && input.productId) {
+      const expiredAgg = await t.inventoryBatch.aggregate({
+        where: { branchId: input.branchId, productId: input.productId,
+          qtyMilli: { gt: 0 }, expiresAt: { lte: new Date() } },
+        _sum: { qtyMilli: true } });
+      if (-input.deltaQtyMilli > (await availableQty(t, input.branchId, input.productId))
+          + (expiredAgg._sum.qtyMilli ?? 0))
+        throw new Error("التسوية هتاكل مخزون محجوز لتوصيل/تورت — راجع الكمية");
+    }
     if (input.productId) {
       const prod = await t.product.findUnique({ where: { id: input.productId } });
       if (!prod) throw new Error("الصنف مش موجود");
@@ -1324,6 +1398,7 @@ export async function adjustInventory(client: PrismaClient, actor: Actor, input:
       });
       // الزيادة ليها قيد زي النقص بالظبط: مخزون مدين قصاد تسوية دائنة.
       const adjValue = lineCostPiasters(input.deltaQtyMilli, unitCostPiasters);
+      if (adjValue > MAX_MONEY_PIASTERS) throw new Error("قيمة التسوية أكبر من حد العملية الواحدة");
       await verifyApprover(t, actor, adjValue, roleCap(actor.role, "adjustValuePiasters"),
         input.managerApproved, input.managerId, input.branchId);
       await postJournal(t, actor.id, itemId, adjustJournal2(adjValue, !!input.ingredientId));
@@ -1353,6 +1428,7 @@ export async function createExpense(client: PrismaClient, actor: Actor, input: {
   const method = payMethod(input.method);
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const dupId = await claimIdempotency(t, actor, "expense.create", input.idempotencyKey,
       { branchId, category: input.category, amountPiasters: input.amountPiasters, method });
     if (dupId) return t.expense.findUniqueOrThrow({ where: { id: dupId } });
@@ -1390,7 +1466,9 @@ export async function createPurchase(client: PrismaClient, actor: Actor, input: 
         throw new Error("صلاحية الخامة لازم تكون في المستقبل"); } }
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const total = input.lines.reduce((a, l) => a + lineCostPiasters(l.qtyMilli, l.unitCostPiasters), 0);
+    if (total > MAX_MONEY_PIASTERS) throw new Error("إجمالي الشراء أكبر من حد العملية الواحدة");
     const dupId = await claimIdempotency(t, actor, "purchase.create", input.idempotencyKey,
       { supplierId: input.supplierId, branchId: input.branchId, lines: input.lines });
     if (dupId) return t.purchase.findUniqueOrThrow({ where: { id: dupId } });
@@ -1480,16 +1558,23 @@ export async function returnPurchase(client: PrismaClient, actor: Actor, input: 
       _sum: { qtyMilli: true } });
     const returnedQtyOf = (ingredientId: string) => Math.abs(
       priorReturned.find((x) => x.ingredientId === ingredientId)?._sum.qtyMilli ?? 0);
-    let amount = 0;
+    let amount = 0, fefoCost = 0;
     for (const [ingredientId, qtyMilli] of merged) {
       const l = { ingredientId, qtyMilli };
-      const bought = purchase.lines.filter((x) => x.ingredientId === l.ingredientId)
-        .reduce((a, x) => a + x.qtyMilli, 0);
+      const boughtLines = purchase.lines.filter((x) => x.ingredientId === l.ingredientId);
+      const bought = boughtLines.reduce((a, x) => a + x.qtyMilli, 0);
       if (!bought || l.qtyMilli > bought - returnedQtyOf(l.ingredientId))
         throw new Error("مرتجع أكبر من اللي اتشرى ولسه ما اترجعش");
-      amount += await deductFefo(t, { branchId, ingredientId: l.ingredientId,
+      fefoCost += await deductFefo(t, { branchId, ingredientId: l.ingredientId,
         qtyMilli: l.qtyMilli, kind: "PURCHASE_RETURN", refType: "Purchase",
         refId: purchase.id, actorId: actor.id, reason: input.reason?.slice(0, 200) });
+      // المستحق بيقل بسعر الشراء نفسه تراكميًا — مش بتكلفة تشغيلة تانية
+      // أغلى/أرخص طلعت FEFO، وإلا المورد يتحاسب على سعر ما باعش بيه.
+      const boughtValue = boughtLines.reduce((a, x) => a + x.lineTotalPiasters, 0);
+      const priorQty = returnedQtyOf(l.ingredientId);
+      const cumAmount = (q: number) => q >= bought ? boughtValue
+        : Math.round((boughtValue * q) / bought);
+      amount += cumAmount(priorQty + l.qtyMilli) - cumAmount(priorQty);
     }
     if (purchase.returnedPiasters + amount > purchase.totalPiasters)
       throw new Error("مرتجعات الشراء عدت إجماليه");
@@ -1497,11 +1582,21 @@ export async function returnPurchase(client: PrismaClient, actor: Actor, input: 
     const updated = await t.purchase.update({ where: { id: purchase.id }, data: {
       returnedPiasters,
       status: returnedPiasters >= purchase.totalPiasters ? "RETURNED" : purchase.status } });
-    if (amount > 0) await postJournal(t, actor.id, purchase.id, purchaseReturnJournal(amount));
+    if (amount > 0 || fefoCost > 0)
+      await postJournal(t, actor.id, purchase.id, purchaseReturnJournal(amount, fefoCost));
     await bindIdempotency(t, actor, "purchase.return", input.idempotencyKey, purchase.id);
+    // اتدفع تمنه قبل المرتجع؟ المستحق بيقلب سالب = لينا فلوس عند المورد،
+    // وده بيتقال صراحة وبيتسترد من شاشة دفع المورد مش بيتدفن.
+    const [supPurchased, supPaid] = await Promise.all([
+      t.purchase.aggregate({ where: { supplierId: purchase.supplierId, status: { not: "CANCELLED" } },
+        _sum: { totalPiasters: true, returnedPiasters: true } }),
+      t.supplierPayment.aggregate({ where: { supplierId: purchase.supplierId },
+        _sum: { amountPiasters: true } })]);
+    const supDue = (supPurchased._sum.totalPiasters ?? 0)
+      - (supPurchased._sum.returnedPiasters ?? 0) - (supPaid._sum.amountPiasters ?? 0);
     await writeAudit(t, { actorId: actor.id, action: "purchase.return", entity: "Purchase",
       entityId: purchase.id,
-      summary: `مرتجع شراء ${purchase.code} بقيمة ${amount / 100} ج — المستحق قل` });
+      summary: `مرتجع شراء ${purchase.code} بقيمة ${amount / 100} ج — المستحق قل${supDue < 0 ? ` وبقى لينا ${-supDue / 100} ج عند المورد تتسترد` : ""}` });
     return updated;
   });
 }
@@ -1642,7 +1737,7 @@ export async function createSaleReturn(client: PrismaClient, actor: Actor, input
       const retLine = await t.saleReturnLine.create({ data: { returnId: ret.id, saleLineId: line.id,
         productId: line.productId, qtyMilli, amountPiasters: amount, costPiasters: cost,
         restockedQtyMilli: 0 } });
-      let left = qtyMilli, restockedQty = 0, restockedLineCost = 0;
+      let left = qtyMilli, restockedQty = 0, restockedLineCost = 0, cumTake = 0, cumCost = 0;
       for (const [batchId, soldQty] of soldByBatch) {
         if (left <= 0) break;
         const available = soldQty - (priorByBatch.get(batchId) ?? 0);
@@ -1653,15 +1748,18 @@ export async function createSaleReturn(client: PrismaClient, actor: Actor, input
         await t.saleReturnAllocation.create({ data: {
           returnLineId: retLine.id, inventoryBatchId: batchId, qtyMilli: take,
           restocked: !expired, unitCostPiasters: batch?.unitCostPiasters ?? 0 } });
+        cumTake += take;
+        const takeCost = Math.round((cost * cumTake) / qtyMilli) - cumCost;
+        cumCost += takeCost;
         if (!expired && batch) {
           await t.inventoryBatch.update({ where: { id: batch.id }, data: {
             qtyMilli: { increment: take },
-            consumedCostPiasters: { decrement: Math.round(cost * take / qtyMilli) } } });
+            consumedCostPiasters: { decrement: takeCost } } });
           await t.stockMovement.create({ data: { branchId: sale.branchId, inventoryBatchId: batch.id,
             productId: line.productId, kind: "RETURN_IN", qtyMilli: take,
             refType: "SaleReturn", refId: ret.id, reason: input.reason, actorId: actor.id } });
           restockedQty += take;
-          restockedLineCost += Math.round(cost * take / qtyMilli);
+          restockedLineCost += takeCost;
         }
         left -= take;
       }
@@ -1687,6 +1785,8 @@ export async function createSaleReturn(client: PrismaClient, actor: Actor, input
       await t.customer.update({ where: { id: sale.customerId },
         data: { creditPiasters: { increment: total } } });
     if (sale.customerId) {
+      await t.customer.update({ where: { id: sale.customerId },
+        data: { spentPiasters: { decrement: total } } });
       // استرجاع نقاط الولاء المكتسبة على الجزء المرتجع تراكميًا
       const earnTxns = await t.loyaltyTransaction.findMany({
         where: { customerId: sale.customerId, kind: "EARN", refType: "Sale", refId: sale.id } });
@@ -1697,15 +1797,9 @@ export async function createSaleReturn(client: PrismaClient, actor: Actor, input
         const cumBefore = Math.floor(earned * (priorReturns._sum.totalPiasters ?? 0) / sale.totalPiasters);
         const cumAfter = Math.floor(earned * ((priorReturns._sum.totalPiasters ?? 0) + total) / sale.totalPiasters);
         const claw = Math.max(0, cumAfter - cumBefore);
-        if (claw > 0) {
-          await t.customer.update({ where: { id: sale.customerId },
-            data: { spentPiasters: { decrement: total } } });
+        if (claw > 0)
           await clawbackLoyalty(t, { customerId: sale.customerId, points: claw,
             refType: "SaleReturn", refId: ret.id, actorId: actor.id });
-        } else {
-          await t.customer.update({ where: { id: sale.customerId },
-            data: { spentPiasters: { decrement: total } } });
-        }
       }
     }
     // لو الفاتورة ليها مستند ETA، المرتجع بيولّد إشعار دائن في الطابور في
@@ -1728,9 +1822,11 @@ export async function holdInvoice(client: PrismaClient, actor: Actor, input: { b
   for (const [, q] of entries) qtyInt(q, "كمية معلقة مش سليمة");
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const dupId = await claimIdempotency(t, actor, "invoice.hold", input.idempotencyKey,
       { branchId: input.branchId, cart: input.cart, discountBps: input.discountBps ?? 0 });
     if (dupId) return t.heldInvoice.findUniqueOrThrow({ where: { id: dupId } });
+    await assertActiveBranch(t, input.branchId);
     const prods = await t.product.findMany({
       where: { id: { in: entries.map(([id]) => id) }, active: true } });
     if (prods.length !== entries.length) throw new Error("في صنف مش موجود في المعلقة");
@@ -1750,16 +1846,25 @@ export async function holdInvoice(client: PrismaClient, actor: Actor, input: { b
 }
 export async function recallInvoice(client: PrismaClient, actor: Actor, id: string) {
   guard(actor, "invoice.hold");
+  const pre = await client.heldInvoice.findUnique({ where: { id } });
+  if (pre && pre.status === "HELD" && pre.expiresAt && pre.expiresAt.getTime() < Date.now()) {
+    assertBranch(actor, pre.branchId);
+    if (pre.userId !== actor.id && actor.role !== "OWNER" && actor.role !== "ADMIN")
+      throw new Error("دي فاتورة معلقة بتاعة كاشير تاني");
+    // بره الـtransaction: التحديث لو جوه واترمى خطأ بعده بيتلغي معاها
+    // والمنتهية بتفضل HELD للأبد.
+    await client.heldInvoice.updateMany({ where: { id, status: "HELD" }, data: { status: "EXPIRED" } });
+    throw new Error("الفاتورة المعلقة انتهت — اعمل فاتورة جديدة بالأسعار الحالية");
+  }
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const held = await t.heldInvoice.findUnique({ where: { id } });
     if (!held || held.status !== "HELD") throw new Error("الفاتورة المعلقة مش موجودة");
     assertBranch(actor, held.branchId);
     if (held.userId !== actor.id && actor.role !== "OWNER" && actor.role !== "ADMIN") throw new Error("دي فاتورة معلقة بتاعة كاشير تاني");
-    if (held.expiresAt && held.expiresAt.getTime() < Date.now()) {
-      await t.heldInvoice.updateMany({ where: { id, status: "HELD" }, data: { status: "EXPIRED" } });
+    if (held.expiresAt && held.expiresAt.getTime() < Date.now())
       throw new Error("الفاتورة المعلقة انتهت — اعمل فاتورة جديدة بالأسعار الحالية");
-    }
     // الاستدعاء ما بيستهلكش: الاستهلاك بيحصل بنجاح البيع (heldInvoiceId)
     const snapshot = held.priceSnapshotJson
       ? JSON.parse(held.priceSnapshotJson) as Record<string, number> : {};
@@ -1777,9 +1882,15 @@ export async function cancelHeldInvoice(client: PrismaClient, actor: Actor, id: 
   if (!held || held.status !== "HELD") throw new Error("الفاتورة المعلقة مش موجودة");
   assertBranch(actor, held.branchId);
   if (held.userId !== actor.id && actor.role !== "OWNER" && actor.role !== "ADMIN") throw new Error("دي فاتورة معلقة بتاعة كاشير تاني");
-  const claim = await client.heldInvoice.updateMany({ where: { id, status: "HELD" }, data: { status: "CANCELLED" } });
-  if (claim.count !== 1) throw new Error("المعلقة اتغيّرت في نفس اللحظة");
-  return client.heldInvoice.findUniqueOrThrow({ where: { id } });
+  return client.$transaction(async (tx) => {
+    const t = tx as unknown as Tx;
+    await serializeLedger(t);
+    const claim = await t.heldInvoice.updateMany({ where: { id, status: "HELD" }, data: { status: "CANCELLED" } });
+    if (claim.count !== 1) throw new Error("المعلقة اتغيّرت في نفس اللحظة");
+    await writeAudit(t, { actorId: actor.id, action: "invoice.cancelHeld", entity: "HeldInvoice",
+      entityId: id, summary: `${held.code} المعلقة اتلغت` });
+    return t.heldInvoice.findUniqueOrThrow({ where: { id } });
+  });
 }
 
 /* ================= إلغاء تورتة برد العربون ================= */
@@ -1792,6 +1903,7 @@ export async function cancelCakeOrder(client: PrismaClient, actor: Actor, orderI
   if (!input.reason?.trim() || input.reason.length > 200) throw new Error("اكتب سبب الإلغاء");
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const order = await t.cakeOrder.findUnique({ where: { id: orderId } });
     if (!order) throw new Error("الطلب مش موجود");
     assertBranch(actor, order.branchId);
@@ -1857,6 +1969,9 @@ export async function paySupplier(client: PrismaClient, actor: Actor, input: {
     ]);
     const due = (purchased._sum.totalPiasters ?? 0) - (returned._sum.returnedPiasters ?? 0)
       - (paid._sum.amountPiasters ?? 0);
+    if (due <= 0) throw new Error(due < 0
+      ? `مفيش مستحق للمورد — لينا عنده ${-due / 100} ج تتسترد`
+      : "مفيش مستحق للمورد دلوقتي — أي مبلغ أكبر من المستحق");
     if (input.amountPiasters > due) throw new Error(`المبلغ أكبر من المستحق (${due / 100} ج)`);
     const payment = await t.supplierPayment.create({ data: {
       supplierId: input.supplierId, amountPiasters: input.amountPiasters, method: input.method,
@@ -1870,6 +1985,60 @@ export async function paySupplier(client: PrismaClient, actor: Actor, input: {
     await bindIdempotency(t, actor, "supplier.pay", input.idempotencyKey, payment.id);
     await writeAudit(t, { actorId: actor.id, action: "supplier.pay", entity: "Supplier", entityId: input.supplierId,
       summary: `اتدفع ${input.amountPiasters / 100} ج لـ${supplier.name} — باقي مستحق ${(due - input.amountPiasters) / 100} ج` });
+    return payment;
+  });
+}
+
+/** استرداد فلوس من مورد: مرتجع شراء كان اتدفع تمنه فبقى لينا رصيد
+ *  عنده (مستحق سالب). الاسترداد حركة عكسية موثقة بقيد ودرج وتدقيق،
+ *  بسقف الرصيد اللي لينا بالظبط — مش دفعة سالبة مخفية. */
+export async function refundSupplier(client: PrismaClient, actor: Actor, input: {
+  supplierId: string; amountPiasters: number; method: string; note?: string;
+  branchId?: string; idempotencyKey?: string; managerApproved?: boolean; managerId?: string;
+}) {
+  guard(actor, "supplier.pay");
+  assertMoney(input.amountPiasters, "المبلغ لازم يكون أكبر من صفر");
+  if (!["CASH", "BANK"].includes(input.method)) throw new Error("طريقة الاسترداد مش سليمة");
+  if (input.note && input.note.length > 300) throw new Error("ملحوظة الاسترداد طويلة زيادة");
+  const branchId = actor.branchId && actor.role !== "OWNER" ? actor.branchId : (input.branchId ?? null);
+  if (branchId) assertBranch(actor, branchId);
+  return client.$transaction(async (tx) => {
+    const t = tx as unknown as Tx;
+    await serializeLedger(t);
+    const dupId = await claimIdempotency(t, actor, "supplier.refund", input.idempotencyKey,
+      { supplierId: input.supplierId, amountPiasters: input.amountPiasters, method: input.method });
+    if (dupId) return t.supplierPayment.findUniqueOrThrow({ where: { id: dupId } });
+    const supplier = await t.supplier.findUnique({ where: { id: input.supplierId } });
+    if (!supplier) throw new Error("المورد مش موجود");
+    await verifyApprover(t, actor, input.amountPiasters, roleCap(actor.role, "purchaseTotalPiasters"),
+      input.managerApproved, input.managerId, branchId);
+    const [purchased, paid] = await Promise.all([
+      t.purchase.aggregate({ where: { supplierId: input.supplierId, status: { not: "CANCELLED" } },
+        _sum: { totalPiasters: true, returnedPiasters: true } }),
+      t.supplierPayment.aggregate({ where: { supplierId: input.supplierId },
+        _sum: { amountPiasters: true } }),
+    ]);
+    const receivable = (paid._sum.amountPiasters ?? 0)
+      - ((purchased._sum.totalPiasters ?? 0) - (purchased._sum.returnedPiasters ?? 0));
+    if (receivable <= 0) throw new Error("مفيش فلوس لينا عند المورد ده تتسترد");
+    if (input.amountPiasters > receivable)
+      throw new Error(`الاسترداد أكبر من اللي لينا عند المورد (${receivable / 100} ج)`);
+    const payment = await t.supplierPayment.create({ data: {
+      supplierId: input.supplierId, amountPiasters: -input.amountPiasters, method: input.method,
+      note: input.note?.slice(0, 200) ?? "استرداد بعد مرتجع شراء مدفوع",
+      createdById: actor.id } });
+    await postJournal(t, actor.id, payment.id,
+      supplierRefundJournal(input.amountPiasters, input.method));
+    if (branchId && input.method === "CASH") {
+      const shift = await drawerShift(t, actor, branchId, false);
+      await recordCash(t, { branchId, shiftId: shift?.id ?? null, kind: "SUPPLIER_REFUND",
+        amountPiasters: input.amountPiasters, refType: "SupplierPayment",
+        refId: payment.id, actorId: actor.id });
+    }
+    await bindIdempotency(t, actor, "supplier.refund", input.idempotencyKey, payment.id);
+    await writeAudit(t, { actorId: actor.id, action: "supplier.refund", entity: "Supplier",
+      entityId: input.supplierId,
+      summary: `اتسترد ${input.amountPiasters / 100} ج من ${supplier.name} — باقي لينا عنده ${(receivable - input.amountPiasters) / 100} ج` });
     return payment;
   });
 }
@@ -1892,6 +2061,7 @@ export async function createProduct(client: PrismaClient, actor: Actor, input: {
   if (!Number.isInteger(input.minStockQtyMilli) || input.minStockQtyMilli < 0 || input.minStockQtyMilli > MAX_QTY_MILLI) throw new Error("الحد الأدنى مش سليم");
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const dupId = await claimIdempotency(t, actor, "product.create", input.idempotencyKey,
       { name, sellBy: input.sellBy, pricePiasters: input.pricePiasters });
     if (dupId) return t.product.findUniqueOrThrow({ where: { id: dupId } });
@@ -1918,6 +2088,7 @@ export async function createSupplier(client: PrismaClient, actor: Actor, input: 
   if (input.phone && !/^[+0-9٠-٩\s-]{4,20}$/.test(input.phone)) throw new Error("رقم التليفون مش سليم");
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const dupId = await claimIdempotency(t, actor, "supplier.create", input.idempotencyKey, { name });
     if (dupId) return t.supplier.findUniqueOrThrow({ where: { id: dupId } });
     if ((await t.supplier.findMany({ select: { name: true, normalizedName: true } }))
@@ -1935,6 +2106,7 @@ export async function createBranch(client: PrismaClient, actor: Actor, input: { 
   nonNegInt(input.dailyTargetPiasters, "الهدف مش سليم");
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const dupId = await claimIdempotency(t, actor, "branch.create", input.idempotencyKey, { name });
     if (dupId) return t.branch.findUniqueOrThrow({ where: { id: dupId } });
     if ((await t.branch.findMany({ select: { name: true, normalizedName: true } }))
@@ -1962,6 +2134,7 @@ export async function createRecipe(client: PrismaClient, actor: Actor, input: {
   for (const l of input.lines) { qtyInt(l.qtyMilli, "كمية مكون مش سليمة"); if (seen.has(l.ingredientId)) throw new Error("مكون مكرر في الوصفة"); seen.add(l.ingredientId); }
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const dupId = await claimIdempotency(t, actor, "recipe.create", input.idempotencyKey,
       { productId: input.productId, batchLabel: input.batchLabel, yieldQtyMilli: input.yieldQtyMilli, lines: input.lines });
     if (dupId) return t.recipe.findUniqueOrThrow({ where: { id: dupId } });
@@ -2004,6 +2177,7 @@ export async function updateProduct(client: PrismaClient, actor: Actor, id: stri
   const name = input.name !== undefined ? cleanName(input.name, "اسم الصنف") : undefined;
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const product = await t.product.findUnique({ where: { id } });
     if (!product) throw new Error("الصنف مش موجود");
     if (name && (await t.product.findMany({ where: { id: { not: id } },
@@ -2038,9 +2212,13 @@ export async function updateIngredient(client: PrismaClient, actor: Actor, id: s
 }) {
   guard(actor, "ingredient.manage"); assertGlobalScope(actor);
   if (input.costPiastersPerUnit !== undefined) posInt(input.costPiastersPerUnit, "التكلفة مش سليمة");
+  if (input.minStockQtyMilli !== undefined
+      && (!Number.isInteger(input.minStockQtyMilli) || input.minStockQtyMilli < 0
+        || input.minStockQtyMilli > MAX_QTY_MILLI)) throw new Error("الحد الأدنى مش سليم");
   const name = input.name !== undefined ? cleanName(input.name, "اسم الخامة") : undefined;
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const ing = await t.ingredient.findUnique({ where: { id } });
     if (!ing) throw new Error("الخامة مش موجودة");
     if (name && (await t.ingredient.findMany({ where: { id: { not: id } },
@@ -2066,6 +2244,7 @@ export async function updateSupplier(client: PrismaClient, actor: Actor, id: str
   const name = input.name !== undefined ? cleanName(input.name, "اسم المورد") : undefined;
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const supplier = await t.supplier.findUnique({ where: { id } });
     if (!supplier) throw new Error("المورد مش موجود");
     if (name && (await t.supplier.findMany({ where: { id: { not: id } },
@@ -2103,9 +2282,12 @@ export async function updateRecipe(client: PrismaClient, actor: Actor, recipeId:
   }
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const recipe = await t.recipe.findUnique({
       where: { id: recipeId }, include: { product: true, lines: true } });
     if (!recipe) throw new Error("الوصفة مش موجودة");
+    if (input.yieldQtyMilli !== undefined)
+      assertWholeUnits(recipe.product.sellBy, input.yieldQtyMilli, recipe.product.name);
     if (input.lines) {
       const ings = await t.ingredient.findMany({
         where: { id: { in: input.lines.map((l) => l.ingredientId) }, active: true } });
@@ -2154,9 +2336,12 @@ export async function createEmployee(client: PrismaClient, actor: Actor, input: 
   if (!Number.isInteger(restWeekday) || restWeekday < 0 || restWeekday > 6)
     throw new Error("يوم الراحة الأسبوعي مش سليم");
   const phone = input.phone ? cleanPhone(input.phone) : null;
+  if (actor.role === "ADMIN" && actor.branchId && !input.branchId)
+    input = { ...input, branchId: actor.branchId };
   if (input.branchId) assertBranch(actor, input.branchId);
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const dupId = await claimIdempotency(t, actor, "employee.create", input.idempotencyKey,
       { name, branchId: input.branchId ?? null, monthlyPiasters: input.monthlyPiasters });
     if (dupId) return t.employee.findUniqueOrThrow({ where: { id: dupId } });
@@ -2185,6 +2370,26 @@ export async function createEmployee(client: PrismaClient, actor: Actor, input: 
       entityId: employee.id,
       summary: `موظف جديد: ${name} (${role}) مرتب ${input.monthlyPiasters / 100} ج` });
     return employee;
+  });
+}
+
+/** إنهاء خدمة موظف: بيوقف الحضور والسلف، بس مرتبه الأخير المستحق
+ *  بيضل باين وقابل للصرف (payPayroll) لحد ما يخلص — مش بيضيع. */
+export async function terminateEmployee(client: PrismaClient, actor: Actor, employeeId: string) {
+  guard(actor, "employee.manage");
+  return client.$transaction(async (tx) => {
+    const t = tx as unknown as Tx;
+    await serializeLedger(t);
+    const employee = await t.employee.findUnique({ where: { id: employeeId } });
+    if (!employee) throw new Error("الموظف مش موجود");
+    assertBranch(actor, employee.branchId);
+    if (!employee.active) return employee;
+    const updated = await t.employee.update({ where: { id: employeeId },
+      data: { active: false } });
+    await writeAudit(t, { actorId: actor.id, action: "employee.terminate",
+      entity: "Employee", entityId: employeeId,
+      summary: `انتهت خدمة ${employee.name} — المرتب الأخير المستحق بيتصرف عادي` });
+    return updated;
   });
 }
 
@@ -2244,13 +2449,14 @@ export async function createIngredient(client: PrismaClient, actor: Actor, input
   name: string; baseUnit: string; costPiastersPerUnit: number; minStockQtyMilli?: number;
   idempotencyKey?: string;
 }) {
-  guard(actor, "ingredient.manage");
+  guard(actor, "ingredient.manage"); assertGlobalScope(actor);
   const name = cleanName(input.name, "اسم الخامة");
   if (!["KG", "LITER", "PIECE"].includes(input.baseUnit)) throw new Error("وحدة الخامة مش سليمة");
   posInt(input.costPiastersPerUnit, "تكلفة الخامة لازم تكون أكبر من صفر");
   nonNegInt(input.minStockQtyMilli ?? 0, "الحد الأدنى مش سليم");
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const dupId = await claimIdempotency(t, actor, "ingredient.create", input.idempotencyKey,
       { name, baseUnit: input.baseUnit });
     if (dupId) return t.ingredient.findUniqueOrThrow({ where: { id: dupId } });
@@ -2283,6 +2489,7 @@ export async function createCustomer(client: PrismaClient, actor: Actor, input: 
   if (branchId) assertBranch(actor, branchId);
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const dupId = await claimIdempotency(t, actor, "customer.create", input.idempotencyKey,
       { phone, branchId });
     if (dupId) return t.customer.findUniqueOrThrow({ where: { id: dupId } });
@@ -2331,6 +2538,7 @@ export async function markAttendance(client: PrismaClient, actor: Actor, input: 
     if (!Number.isInteger(v) || v < 0 || v > 720) throw new Error(`${msg} مش سليمة`);
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const employee = await t.employee.findUnique({ where: { id: input.employeeId } });
     if (!employee || !employee.active) throw new Error("الموظف مش موجود أو متوقف");
     assertBranch(actor, employee.branchId);
@@ -2394,7 +2602,8 @@ export async function payPayroll(client: PrismaClient, actor: Actor, input: {
       return { payment, netPiasters: 0, remainingPiasters: 0, duplicate: true };
     }
     const employee = await t.employee.findUnique({ where: { id: input.employeeId } });
-    if (!employee || !employee.active) throw new Error("الموظف مش موجود أو متوقف");
+    if (!employee) throw new Error("الموظف مش موجود");
+    // منتهي الخدمة: مرتبه الأخير بيتصرف، الحضور والسلف بس اللي وقفوا.
     assertBranch(actor, employee.branchId);
     const sum = await payrollSummary(t, employee, periodKey);
     if (sum.remainingPiasters <= 0) throw new Error("صافي مرتب الفترة دي اتدفع كله");
@@ -2414,7 +2623,7 @@ export async function payPayroll(client: PrismaClient, actor: Actor, input: {
     }
     await bindIdempotency(t, actor, "payroll.pay", input.idempotencyKey, payment.id);
     await writeAudit(t, { actorId: actor.id, action: "payroll.pay", entity: "Employee", entityId: employee.id,
-      summary: `مرتب ${employee.name} ${periodKey}: اتدفع ${amount / 100} ج — باقي ${(sum.remainingPiasters - amount) / 100} ج` });
+      summary: `مرتب ${employee.name} ${periodKey}${employee.active ? "" : " (أخير — منتهية خدمته)"}: اتدفع ${amount / 100} ج — باقي ${(sum.remainingPiasters - amount) / 100} ج` });
     return { payment, netPiasters: sum.netPiasters, remainingPiasters: sum.remainingPiasters - amount };
   });
 }
@@ -2492,6 +2701,8 @@ export async function createDeliveryOrder(client: PrismaClient, actor: Actor, in
         : null;
     const subtotalPiasters = products.reduce((a, p) =>
       a + Math.round((merged.get(p.id)! / 1000) * p.pricePiasters), 0);
+    if (subtotalPiasters + deliveryFeePiasters > MAX_MONEY_PIASTERS)
+      throw new Error("إجمالي طلب التوصيل أكبر من حد العملية الواحدة");
     const code = await nextCode(t, "توصيل", t.deliveryOrder);
     const order = await t.deliveryOrder.create({ data: {
       code, customerId: customer?.id ?? null, customerName, phone, address,
@@ -2513,6 +2724,7 @@ export async function advanceDeliveryOrder(client: PrismaClient, actor: Actor, o
   guard(actor, "delivery.advance");
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const order = await t.deliveryOrder.findUnique({ where: { id: orderId }, include: { lines: true } });
     if (!order) throw new Error("طلب التوصيل مش موجود");
     assertBranch(actor, order.branchId);
@@ -2595,6 +2807,7 @@ export async function cancelDeliveryOrder(client: PrismaClient, actor: Actor, or
   const cleanReason = reason?.trim().slice(0, 300) || null;
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const order = await t.deliveryOrder.findUnique({ where: { id: orderId }, include: { lines: true } });
     if (!order) throw new Error("طلب التوصيل مش موجود");
     assertBranch(actor, order.branchId);
@@ -2615,7 +2828,8 @@ export async function cancelDeliveryOrder(client: PrismaClient, actor: Actor, or
         if (!m.inventoryBatchId) continue;
         const qty = -m.qtyMilli;
         const batch = await t.inventoryBatch.findUnique({ where: { id: m.inventoryBatchId } });
-        const moveCost = batch ? lineCostPiasters(qty, batch.unitCostPiasters) : 0;
+        const moveCost = m.costPiasters > 0 ? m.costPiasters
+          : batch ? lineCostPiasters(qty, batch.unitCostPiasters) : 0;
         if (batch?.expiresAt && batch.expiresAt.getTime() <= Date.now()) {
           // رجع منتهي: هالك مش مخزون بيع
           wastedCost += moveCost;
@@ -2658,21 +2872,26 @@ export async function returnDeliveryOrder(client: PrismaClient, actor: Actor, or
   input?: { reason?: string; refundMethod?: string; idempotencyKey?: string;
     managerApproved?: boolean; managerId?: string }) {
   guard(actor, "delivery.cancel");
-  const refundMethod = payMethod(input?.refundMethod, "CASH");
+  const refundMethod = input?.refundMethod ? payMethod(input.refundMethod) : null;
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const order = await t.deliveryOrder.findUnique({
       where: { id: orderId }, include: { lines: true } });
     if (!order) throw new Error("طلب التوصيل مش موجود");
     assertBranch(actor, order.branchId);
     // إعادة نفس المفتاح بعد المرتجع بترجع الطلب نفسه، مش خطأ حالة.
     const dupId = await claimIdempotency(t, actor, "delivery.return", input?.idempotencyKey,
-      { orderId, refundMethod });
+      { orderId, refundMethod: refundMethod ?? null });
     if (dupId) return t.deliveryOrder.findUniqueOrThrow({ where: { id: dupId } });
     if (order.status !== "DELIVERED") throw new Error("مرتجع التوصيل للطلبات المتسلّمة بس");
+    // الرد بنفس طريقة القبض الأصلية — كاش ما يطلعش من الدرج قصاد كارت.
+    const refund = refundMethod ?? order.paymentMethod;
+    if (refund !== order.paymentMethod)
+      throw new Error("رد مرتجع التوصيل لازم يكون بنفس طريقة الدفع الأصلية");
     await verifyApprover(t, actor, order.totalPiasters, roleCap(actor.role, "returnTotalPiasters"),
       input?.managerApproved, input?.managerId, order.branchId);
-    const shift = refundMethod === "CASH" ? await drawerShift(t, actor, order.branchId) : null;
+    const shift = refund === "CASH" ? await drawerShift(t, actor, order.branchId) : null;
     const claim = await t.deliveryOrder.updateMany({
       where: { id: order.id, status: "DELIVERED" },
       data: { status: "RETURNED", cancelledAt: new Date(), cancelledById: actor.id,
@@ -2687,7 +2906,8 @@ export async function returnDeliveryOrder(client: PrismaClient, actor: Actor, or
       const qty = -m.qtyMilli;
       const batch = await t.inventoryBatch.findUnique({ where: { id: m.inventoryBatchId } });
       const expired = !batch || (!!batch.expiresAt && batch.expiresAt.getTime() <= Date.now());
-      const moveCost = batch ? lineCostPiasters(qty, batch.unitCostPiasters) : 0;
+      const moveCost = m.costPiasters > 0 ? m.costPiasters
+        : batch ? lineCostPiasters(qty, batch.unitCostPiasters) : 0;
       if (!expired && batch) {
         restockedCost += moveCost;
         await t.inventoryBatch.update({ where: { id: batch.id }, data: {
@@ -2699,9 +2919,9 @@ export async function returnDeliveryOrder(client: PrismaClient, actor: Actor, or
       }
     }
     await postJournal(t, actor.id, order.id,
-      returnJournal(order.totalPiasters, restockedCost, order.costPiasters, refundMethod));
+      returnJournal(order.totalPiasters, restockedCost, order.costPiasters, refund));
     await recordCash(t, { branchId: order.branchId, shiftId: shift?.id ?? null, kind: "RETURN",
-      amountPiasters: -order.totalPiasters, method: refundMethod,
+      amountPiasters: -order.totalPiasters, method: refund,
       refType: "DeliveryOrder", refId: order.id, actorId: actor.id });
     if (order.customerId) {
       const points = pointsForSpend(order.totalPiasters);
@@ -2730,6 +2950,7 @@ export async function redeemLoyalty(client: PrismaClient, actor: Actor, input: {
     throw new Error("عدد النقاط مش سليم");
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const dupId = await claimIdempotency(t, actor, "loyalty.redeem", input.idempotencyKey,
       { customerId: input.customerId, points: input.points });
     const customer = await t.customer.findUnique({ where: { id: input.customerId } });
@@ -2766,7 +2987,8 @@ async function etaConfig(t: Tx, branchId?: string | null): Promise<EtaConfig> {
   // كود فرع ETA لكل فرع لوحده (eta.branchCode.<branchId>) ويرجع للعام
   return { taxId: get("eta.taxId"),
     branchCode: (branchId ? get(`eta.branchCode.${branchId}`) : null) ?? get("eta.branchCode"),
-    activityCode: get("eta.activityCode"), certificateReady: get("eta.cert") === "1" };
+    activityCode: get("eta.activityCode"), certificateReady: get("eta.cert") === "1",
+    itemCodesRegistered: get("eta.itemCodes") === "1" };
 }
 const unitTypeOf = (sellBy: string) => (sellBy === "WEIGHT" ? "KGM" : "EA");
 
@@ -2840,9 +3062,14 @@ export async function queueEtaDocument(client: PrismaClient, actor: Actor, input
   const existing = await client.etaDocument.findFirst({
     where: input.saleId ? { saleId: input.saleId, kind: { not: "CREDIT_NOTE" } }
       : { deliveryOrderId: input.deliveryOrderId, kind: { not: "CREDIT_NOTE" } } });
-  if (existing) return { document: existing, duplicate: true };
+  if (existing) {
+    if (actor.role === "ADMIN" && actor.branchId && existing.branchId
+        && existing.branchId !== actor.branchId) throw new Error("المستند ده من فرع تاني");
+    return { document: existing, duplicate: true };
+  }
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const dup = await t.etaDocument.findFirst({
       where: input.saleId ? { saleId: input.saleId, kind: { not: "CREDIT_NOTE" } }
         : { deliveryOrderId: input.deliveryOrderId, kind: { not: "CREDIT_NOTE" } } });
@@ -2966,6 +3193,7 @@ export async function retryEtaDocument(client: PrismaClient, actor: Actor, id: s
     throw new Error("رقم تسجيل المستلم ٩ أرقام");
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const doc = await t.etaDocument.findUnique({ where: { id } });
     if (!doc) throw new Error("مستند ETA مش موجود");
     if (actor.role === "ADMIN" && actor.branchId && doc.branchId
@@ -3022,6 +3250,7 @@ export const SETTING_LABELS: Record<string, string> = {
   wasteLimitBps: "حد الهالك", "eta.taxId": "رقم التسجيل الضريبي",
   "eta.branchCode": "كود فرع الفاتورة الإلكترونية",
   "eta.activityCode": "كود نشاط الفاتورة الإلكترونية", "eta.cert": "حالة الشهادة الرقمية",
+  "eta.itemCodes": "اعتماد أكواد أصناف ETA",
   "ops.leadDays": "مهلة توريد الخامات", "ops.leadSigmaDays": "تذبذب مهلة التوريد",
   "ops.serviceLevel": "مستوى خدمة المخزون", "ops.orderCostPiasters": "تكلفة طلب الشراء",
   "ops.holdingRateBpsPerYear": "تكلفة الاحتفاظ بالمخزون",
@@ -3042,7 +3271,7 @@ export function validateSetting(actor: Actor, key: string, value: string): void 
   if (actor.role === "ADMIN" && actor.branchId && key !== `eta.branchCode.${actor.branchId}`)
     throw new Error("المدير المربوط بفرع يعدّل كود فرعه بس");
   if (typeof value !== "string" || value.length > 64) throw new Error("قيمة الإعداد طويلة");
-  if (key === "eta.cert" && !["0", "1"].includes(value)) throw new Error("قيمة الشهادة غلط");
+  if ((key === "eta.cert" || key === "eta.itemCodes") && !["0", "1"].includes(value)) throw new Error("قيمة الشهادة/الأكواد غلط");
   if (key === "wasteLimitBps" && (!/^\d{1,5}$/.test(value) || Number(value) > 10000))
     throw new Error("حد الهالك نسبة من صفر لمية في المية");
   if (key === "eta.taxId" && value && !/^\d{9}$/.test(value)) throw new Error("رقم التسجيل الضريبي ٩ أرقام");
@@ -3070,6 +3299,7 @@ export async function updateSettingsBatch(client: PrismaClient, actor: Actor,
   }
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     for (const e of entries) {
       if (e.value === "" && e.key.startsWith("ops."))
         await t.setting.deleteMany({ where: { key: e.key } });
@@ -3108,6 +3338,7 @@ export async function updateCatalogSettings(client: PrismaClient, actor: Actor, 
     validateSetting(actor, "wasteLimitBps", String(input.wasteLimitBps));
   return client.$transaction(async (tx) => {
     const t = tx as unknown as Tx;
+    await serializeLedger(t);
     const changed: string[] = [];
     for (const p of prices) {
       const product = await t.product.findUnique({ where: { id: p.id } });

@@ -718,6 +718,13 @@ export async function supplierPayAction(input: { supplierId: string; amountPiast
     const approval = await managerApproval(a.id, input.managerToken, binding);
     await svc.paySupplier(db, a, { ...input, ...approval }); return "اتسجل دفع المورد"; });
 }
+export async function supplierRefundAction(input: { supplierId: string; amountPiasters: number; method: string; note?: string ; idempotencyKey?: string; stepUpToken?: string; managerToken?: string }) {
+  return run(async (a) => { requireKey(input.idempotencyKey);
+    const binding = { sessionId: a.sessionId, amountPiasters: input.amountPiasters, entityId: input.supplierId };
+    await requireStepUp(a.id, "supplier-pay", input.stepUpToken, binding);
+    const approval = await managerApproval(a.id, input.managerToken, binding);
+    await svc.refundSupplier(db, a, { ...input, ...approval }); return "اتسجل استرداد المورد"; });
+}
 export async function productCreateAction(input: { name: string; category: string; sellBy: string; pricePiasters: number; shelfLifeDays: number; minStockQtyMilli: number; idempotencyKey?: string; stepUpToken?: string }) {
   return run(async (a) => { requireKey(input.idempotencyKey);
     await requireStepUp(a.id, "catalog", input.stepUpToken, { sessionId: a.sessionId });
@@ -841,6 +848,12 @@ export async function employeeCreateAction(input: {
     const { stepUpToken: _t, ...rest } = input;
     const e = await svc.createEmployee(db, a, rest);
     return `اتعمل موظف ${e.name} (${e.code})`; });
+}
+export async function employeeTerminateAction(id: string, stepUpToken?: string) {
+  return run(async (a) => {
+    await requireStepUp(a.id, "users", stepUpToken, { sessionId: a.sessionId, entityId: id });
+    const e = await svc.terminateEmployee(db, a, id);
+    return `انتهت خدمة ${e.name} — مرتبه الأخير المستحق بيتصرف عادي`; });
 }
 export async function payrollAdvanceAction(input: {
   employeeId: string; amountPiasters: number; periodKey?: string; note?: string;

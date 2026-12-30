@@ -213,7 +213,7 @@ describe("ETA: إشعار دائن وطابور أقدم أولًا", () => {
       expect(await db.etaDocument.count({ where: { saleId: oldestSale!.id } })).toBeGreaterThan(0);
     // بيانات ETA كاملة: الطابور QUEUED بيتحول READY جماعيًا
     for (const [k, v] of [["eta.taxId", "123456789"], ["eta.branchCode", "0"],
-      ["eta.activityCode", "1071"], ["eta.cert", "1"]] as const)
+      ["eta.activityCode", "1071"], ["eta.cert", "1"], ["eta.itemCodes", "1"]] as const)
       await db.setting.upsert({ where: { key: k }, create: { key: k, value: v }, update: { value: v } });
     const queuedBefore = await db.etaDocument.count({ where: { status: "QUEUED" } });
     const r = await svc.retryEtaQueue(db, owner, 200, true); // إعادة يدوية فورية

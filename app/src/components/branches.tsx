@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, pct, qtyLabel } from "@/lib/format";
 import { Panel, PinGate, bigInputOnSoft as inputCls, daysLabel, useIdempotencyKey } from "./shared";
+import { milliOf, qtyOk } from "./money-input";
 import { transferApproveAction, transferCreateAction, transferReceiveAction, transferResolveDiffAction } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
 
@@ -222,11 +223,11 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                 </label>
               </div>
               <div className="flex gap-3 pt-5">
-                <button disabled={pending || !qty}
+                <button disabled={pending || !qtyOk(qty) || milliOf(qty) <= 0}
                   onClick={() => run(
                     () => transferCreateAction({
                       fromBranchId: from, toBranchId: to,
-                      lines: [{ productId, qtyMilli: Math.round(parseNum(qty) * 1000) }], idempotencyKey: transferKey.key,
+                      lines: [{ productId, qtyMilli: milliOf(qty) }], idempotencyKey: transferKey.key,
                     }),
                     () => { setFormOpen(false); setQty(""); transferKey.rotate(); },
                   )}

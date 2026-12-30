@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db, dbReady } from "@/lib/infra/db";
-import { currentUser, pinGateBlocked, consumeStepUpGrantApprover, safeErrorMessage } from "@/lib/infra/auth";
+import { currentUser, pinGateBlocked, peekStepUpGrant, safeErrorMessage } from "@/lib/infra/auth";
 import { createSale } from "@/lib/infra/services";
 import { canonicalSaleText, type QueuedSale } from "@/lib/domain/core";
 import { createHash } from "node:crypto";
@@ -87,12 +87,15 @@ export async function POST(req: Request) {
         lines: rawLines as QueuedSale["lines"],
       });
       const payloadHash = createHash("sha256").update(canonical).digest("hex");
-      const approver = await consumeStepUpGrantApprover(user.id, "sale-discount",
+      // فحص من غير استهلاك: التصريح بيُستهلك جوه transaction البيع
+      // نفسه، ففشل البيع (مخزون مثلًا) ما يحرقش موافقة المدير.
+      const grant = await peekStepUpGrant(user.id, "sale-discount",
         body.discountToken, { sessionId: user.sessionId, payloadHash });
-      if (!approver || approver === user.id)
+      if (!grant || !grant.approverId || grant.approverId === user.id)
         return NextResponse.json({ ok: false, error: "موافقة المدير انتهت — دخّل رقمه تاني" }, { status: 403 });
       input.discountApproved = true;
-      input.discountManagerId = approver;
+      input.discountManagerId = grant.approverId;
+      input.discountGrantId = grant.grantId;
     }
     const r = await createSale(db, user, input as never);
     return NextResponse.json({ ok: true, duplicate: r.duplicate, code: r.sale.code, totalPiasters: r.sale.totalPiasters });

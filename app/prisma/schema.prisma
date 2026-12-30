@@ -242,6 +242,7 @@ model StockMovement {
   ingredientId     String?
   kind             String // SALE | PRODUCTION_IN | PRODUCTION_CONSUME | TRANSFER_OUT | TRANSFER_IN | WASTE | ADJUST | PURCHASE_IN | CAKE
   qtyMilli         Int // موقّع: + دخول، − خروج
+  costPiasters     Int       @default(0) // تكلفة الحركة الفعلية من التشغيلة — الرجوع بيردها بالظبط مش بتقريب وحدة
   refType          String?
   refId            String?
   reason           String?
@@ -292,6 +293,7 @@ model TransferLineAllocation {
   qtyMilli         Int
   receivedQtyMilli Int?
   unitCostPiasters Int          @default(0)
+  costPiasters     Int          @default(0) // تكلفة التخصيص الفعلية المخصومة من المصدر بالظبط
   expiresAt        DateTime?
   @@index([transferLineId])
 }

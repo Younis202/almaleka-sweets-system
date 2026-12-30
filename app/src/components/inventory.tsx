@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, qtyLabel } from "@/lib/format";
 import { Panel, PinGate, bigInput, daysLabel, useIdempotencyKey } from "./shared";
+import { milliOf, moneyOk, piastersOf, qtyOk, qtyOkOrEmpty } from "./money-input";
 import { adjustAction, expenseAction, purchaseAction, purchaseCancelAction,
   purchaseReturnAction, wasteAction } from "@/app/actions";
 import { roleCap } from "@/lib/domain/core";
@@ -85,7 +86,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
   const ingredients = data.ingredients.filter((x) => x.active);
   const product = data.products.find((p) => p.id === productId);
   const ingredient = ingredients.find((l) => l.id === ingredientId) ?? ingredients[0];
-  const buyTotal = Math.round(parseNum(buyQty) * parseNum(unitCost));
+  const buyTotal = Math.round((milliOf(buyQty) * piastersOf(unitCost)) / 1000);
 
   const submitWasteAdjust = () => {
     const binding = { entityId: productId };
@@ -100,7 +101,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
   // برقمك السري دايمًا؛ ولو القيمة فوق حدك الخادم بيرد، فبنفتح بوابة
   // المدير وبعدها رقمك تاني (التوكن الأول اتستهلك) ونعيد بنفس المفتاح.
   const doWaste = async (stepUpToken: string, managerToken?: string) => {
-    const qtyMilli = Math.round(parseNum(qty) * 1000);
+    const qtyMilli = milliOf(qty);
     setWasteBusy(true);
     const r = await wasteAction({ branchId, productId, qtyMilli, reason, stepUpToken, managerToken, idempotencyKey: wasteKey.key });
     setWasteBusy(false);
@@ -116,7 +117,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
   };
   const doAdjust = async (stepUpToken: string, managerToken?: string) => {
     const sign = /^\s*[-−]/.test(qty) ? -1 : 1;
-    const qtyMilli = sign * Math.round(parseNum(qty) * 1000);
+    const qtyMilli = sign * milliOf(qty.replace(/^\s*[-−]/, ""));
     setWasteBusy(true);
     const r = await adjustAction({ branchId, productId, deltaQtyMilli: qtyMilli, reason,
       stepUpToken, managerToken, idempotencyKey: wasteKey.key });
@@ -249,13 +250,13 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
           {(ingredient || buyTotal > 0) && (
             <div className="facts on-panel shrink-0">
               {ingredient && <div className="fact"><span>سعر {ingredient.name} في الوصفات</span><b>{egp(ingredient.costPiastersPerUnit)} ج</b></div>}
-              {buyTotal > 0 && <div className="fact"><span>إجمالي الشراء</span><b>{ar(buyTotal)} ج</b></div>}
+              {buyTotal > 0 && <div className="fact"><span>إجمالي الشراء</span><b>{egp(buyTotal)} ج</b></div>}
             </div>
           )}
-          <button disabled={pending || !buyQty || !unitCost || !supplierId || !ingredient}
+          <button disabled={pending || !qtyOk(buyQty) || milliOf(buyQty) <= 0 || !moneyOk(unitCost) || piastersOf(unitCost) <= 0 || !supplierId || !ingredient}
             onClick={() => {
-              const qtyMilli = Math.round(parseNum(buyQty) * 1000);
-              const unitCostPiasters = Math.round(parseNum(unitCost) * 100);
+              const qtyMilli = milliOf(buyQty);
+              const unitCostPiasters = piastersOf(unitCost);
               const amountPiasters = Math.round((qtyMilli / 1000) * unitCostPiasters);
               moneyGate("تسجيل شراء خامات", "purchase",
                 { entityId: supplierId, amountPiasters }, "purchaseTotalPiasters",
@@ -302,7 +303,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
               <BigField label="السبب (إلزامي)">
                 <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="بايت، مكسور، جرد…" className={bigInput} />
               </BigField>
-              <button onClick={submitWasteAdjust} disabled={pending || wasteBusy || !qty || !reason}
+              <button onClick={submitWasteAdjust} disabled={pending || wasteBusy || !(form === "adjust" ? qtyOk(qty.replace(/^\s*[-−]/, "")) : qtyOk(qty)) || milliOf(qty.replace(/^\s*[-−]/, "")) <= 0 || !reason}
                 className="h-[64px] rounded-[18px] bg-panel2 text-accent text-[20px] font-bold hover:bg-pinksoft disabled:opacity-45 shrink-0">
                 {pending ? "بيسجّل…" : form === "waste" ? "تسجيل الهالك" : "تنفيذ التسوية"}
               </button>
@@ -348,13 +349,13 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
                 placeholder="جودة، زيادة، غلطة طلب…" className={bigInput} />
             </BigField>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <button disabled={pending || !Object.values(returnQty).some((v) => parseNum(v) > 0)}
+              <button disabled={pending || !Object.values(returnQty).every((v) => qtyOkOrEmpty(v)) || !Object.values(returnQty).some((v) => milliOf(v) > 0)}
                 onClick={() => setGate({ title: "تسجيل مرتجع شراء", action: "purchase",
                   binding: { entityId: purchase.id },
                   exec: (token) => run(() => purchaseReturnAction({ purchaseId: purchase.id,
-                    lines: purchase.lines.filter((l) => parseNum(returnQty[l.ingredientId]) > 0)
+                    lines: purchase.lines.filter((l) => milliOf(returnQty[l.ingredientId] ?? "") > 0)
                       .map((l) => ({ ingredientId: l.ingredientId,
-                        qtyMilli: Math.round(parseNum(returnQty[l.ingredientId]) * 1000) })),
+                        qtyMilli: milliOf(returnQty[l.ingredientId]) })),
                     reason: returnReason || undefined, idempotencyKey: returnKey.key, stepUpToken: token }),
                     () => { returnKey.rotate(); setReturnQty({}); setReturnReason(""); }) })}
                 className="h-[64px] rounded-[18px] bg-panel2 text-accent text-[20px] font-bold hover:bg-pinksoft disabled:opacity-45 shrink-0">
@@ -390,9 +391,9 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
           <BigField label="ملحوظة">
             <input value={expNote} onChange={(e) => setExpNote(e.target.value)} placeholder="اتصرف في إيه؟" className={bigInput} />
           </BigField>
-          <button disabled={pending || !expAmount}
+          <button disabled={pending || !moneyOk(expAmount) || piastersOf(expAmount) <= 0}
             onClick={() => {
-              const amountPiasters = Math.round(parseNum(expAmount) * 100);
+              const amountPiasters = piastersOf(expAmount);
               moneyGate("تسجيل مصروف المصنع", "expense",
                 { entityId: factory.id, amountPiasters }, "expensePiasters",
                 (stepToken, managerToken) => run(
