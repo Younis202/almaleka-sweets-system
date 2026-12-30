@@ -10,6 +10,7 @@ import {
   Crown, Mic as MicIcon, Landmark, Users,
 } from "lucide-react";
 import type { Snapshot } from "@/lib/types";
+import { erxActions } from "@/lib/domain/erx";
 import { ar, egp, pct, qtyLabel } from "@/lib/format";
 import { Sparkline, daysLabel } from "./shared";
 import Pos from "./pos";
@@ -240,13 +241,7 @@ export default function Shell({ data }: { data: Snapshot }) {
   if (entry === "gate") {
     const inv = data.branchDay.reduce((a,b)=>a+b.invoices,0);
     const todaySales = data.branchDay.reduce((a,b)=>a+b.salesPiasters,0);
-    const decisions = data.transfers.filter(x=>x.status==="PENDING"||x.status==="RECEIVED_DIFF").length
-      + (data.cakes.some(c=>c.status!=="DELIVERED"&&c.status!=="CANCELLED"&&new Date(c.pickupAt).getTime()<Date.now())?1:0)
-      + (data.owner.wastePct>data.wasteLimitBps/100?1:0)
-      + (data.inventory.some(i=>i.expiresAt&&new Date(i.expiresAt).getTime()<Date.now()+18*3600_000&&!i.isIngredient)?1:0)
-      + (data.messages.some(m=>m.status!=="DONE"&&m.priority==="URGENT")?1:0)
-      + (data.ops.forecast.some(f=>f.suggestedBatches!==null&&f.suggestedBatches>0)?1:0)
-      + (data.ops.reorder[0]&&data.ops.reorder[0].coverDays<5?1:0);
+    const decisions = erxActions(data).length;
     const openMsgs = data.messages.filter(m=>m.status!=="DONE").length;
     const best = [...data.owner.rows].sort((a,b)=>b.salesPiasters-a.salesPiasters)[0];
     const targetSum = shops.reduce((a,b)=>a+(b.targetPiasters||0),0);

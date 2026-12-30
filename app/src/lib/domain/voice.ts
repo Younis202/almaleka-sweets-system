@@ -7,7 +7,7 @@ export type VoiceTopic =
   | "messages" | "forecast" | "price" | "transfers" | "reorder"
   | "best-branch" | "target" | "decisions" | "briefing" | "expenses"
   | "weakest-branch" | "yesterday" | "suppliers" | "branch-needs"
-  | "held" | "discount" | "returns" | "net-profit" | "month-sales";
+  | "held" | "discount" | "returns" | "net-profit" | "month-sales" | "next-action";
 export interface VoiceItem { productQuery: string; qtyMilli: number; unit: "kg" | "g" | "piece" | "box" | null; explicitQty: boolean }
 export type VoiceIntent =
   | { kind: "navigate"; screen: string; readback: string }
@@ -407,6 +407,8 @@ export function parseVoice(rawInput: string, ctx: VoiceContext = {}): VoiceInten
   }
 
   /* ---- أسئلة الشغل التقيل ---- */
+  if (/اهم حاجه|اعمل ايه دلوقتي|ايه الاهم|تميز التشغيل|what matters most|next action|operations excellence|excellence score/.test(body))
+    return { kind: "query", topic: "next-action", readback: "أهم حاجة دلوقتي" };
   if (/مستني قراري|مستنيه قراري|قراراتي|محتاج قراري|قرارات مستنيه|مستني تصرفي|محتاج تصرفي|تصرفي دلوقتي|what needs my decision|my decisions|decisions waiting|what needs my action/.test(body))
     return { kind: "query", topic: "decisions", readback: "اللي مستني قرارك" };
   if (/كلمني عن النهارده|ملخص النهارده|ملخص اليوم|ايه اخبار النهارده|اخبار الشغل|briefing|summary of today|how is today/.test(body))
@@ -542,8 +544,8 @@ export function roleCan(role: string, intent: VoiceIntent): boolean {
     case "message-send": return intent.scope === "all" ? owner : true;
     case "query": {
       if (owner) return true;
-      if (role === "FACTORY") return ["waste", "stock", "cakes", "expiry", "messages", "forecast", "transfers", "reorder", "price", "branch-needs", "briefing", "decisions"].includes(intent.topic);
-      if (role === "CASHIER") return ["sales", "waste", "stock", "cakes", "shift", "expiry", "messages", "forecast", "price", "transfers", "branch-needs", "briefing", "decisions", "target", "yesterday", "held", "discount", "returns"].includes(intent.topic);
+      if (role === "FACTORY") return ["waste", "stock", "cakes", "expiry", "messages", "forecast", "transfers", "reorder", "price", "branch-needs", "briefing", "decisions", "next-action"].includes(intent.topic);
+      if (role === "CASHIER") return ["sales", "waste", "stock", "cakes", "shift", "expiry", "messages", "forecast", "price", "transfers", "branch-needs", "briefing", "decisions", "next-action", "target", "yesterday", "held", "discount", "returns"].includes(intent.topic);
       return false;
     }
     default: return false;

@@ -574,7 +574,7 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
   /* ===== بحوث العمليات: من بيع ٢٨ يوم كامل + إنتاج فعلي + مخزون حي ===== */
   const opsTruncated: Record<string, boolean> = {};
   const ops = await (async (): Promise<Snapshot["ops"]> => {
-    const { forecastTomorrow, backtestMape, learnedWasteDetail, suggestedBatches, reorderPlan, coverDays, stockoutRisk, batchExpiryRisk, transferVsProduce } =
+    const { forecastTomorrow, backtestMape, learnedWasteDetail, suggestedBatches, reorderPlan, coverDays, stockoutRisk, batchExpiryRisk, transferVsProduce, usablePlanStockQtyMilli } =
       await import("@/lib/domain/ops");
     const DAYS = 28;
     const from = startOfDay(-DAYS);
@@ -587,7 +587,7 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
     // في يوم الرد، وتورتة مربوطة بصنف في يوم تسليمها. تجميع في
     // القاعدة (يوم×صنف×فرع) بدل سحب كل سطر.
     const isPg = (process.env.DATABASE_URL ?? "").startsWith("postgres");
-    type AggRow = { productId: string; branchId: string; d: string | Date; qty: number | bigint; rev: number | bigint };
+    type AggRow = { productId: string; branchId: string; d: string | Date; qty: number | bigint; rev: number | bigint; kind?: string };
     // SQLite ما يعرفش مناطق زمنية: بنقسم النافذة عند لحظة تغيّر توقيت
     // القاهرة (صيفي/شتوي) وكل جزء بإزاحته التاريخية الصح — إزاحة
     // النهاردة على الشهر اللي فات كانت بتحط بيع نص الليل في يوم غلط.
@@ -647,12 +647,13 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
           `"CakeOrder" c`, `c."deliveredAt"`,
           `AND c."status" = 'DELIVERED' AND c."productId" IS NOT NULL AND c."qtyMilli" > 0`),
       ]);
-      return [...sales, ...returns, ...delivery, ...deliveryReturns, ...cakes];
+      return [...sales, ...returns, ...delivery, ...deliveryReturns,
+        ...cakes.map((c) => ({ ...c, kind: "cake" }))];
     };
     // نطاق OR من أول الاستعلام: كاشير/مدير مربوط ما توصلهوش تشغيلات
     // ولا تحويلات ولا تشغيلات مخزون فروع تانية أصلًا.
     const myBranch = user.role === "CASHIER" ? branchScope : adminBranch;
-    const [aggRows, prodRuns, purchases, payments, allIngredients, openTransferLines, productBatches, onOrderLines] = await Promise.all([
+    const [aggRows, prodRuns, purchases, payments, allIngredients, openTransferLines, productBatches, onOrderLines, tomorrowCakes, ingredientBatches] = await Promise.all([
       demandRows(),
 
       db.productionBatch.findMany({
@@ -681,14 +682,28 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
         _sum: { qtyMilli: true } }),
       db.purchaseLine.groupBy({ by: ["ingredientId"],
         where: { purchase: { status: "ORDERED" } }, _sum: { qtyMilli: true } }),
+      // طلبات تورتة معروفة مستحقة بكرة بصنف جاهز: طلب مؤكد مش توقّع —
+      // تجاهلها كان بيقترح إنتاج أقل من التزام متباع أصلًا.
+      db.cakeOrder.groupBy({ by: ["productId", "branchId"],
+        where: { status: { in: ["NEW", "PREP", "READY"] },
+          pickupAt: { gte: tomorrow, lt: startOfDay(2) },
+          productId: { not: null }, qtyMilli: { gt: 0 },
+          ...(myBranch ? { branchId: myBranch } : {}) },
+        _sum: { qtyMilli: true } }),
+      // تشغيلات خامات بانتهائها لحساب المركز الفعّال FEFO في إعادة الطلب
+      db.inventoryBatch.groupBy({ by: ["ingredientId", "branchId", "expiresAt"],
+        where: { qtyMilli: { gt: 0 }, ingredientId: { not: null },
+          ...(myBranch ? { branchId: myBranch } : {}) },
+        _sum: { qtyMilli: true } }),
     ]);
     const scopedLines = (myBranch ? aggRows.filter((l) => l.branchId === myBranch) : aggRows)
-      .map((l) => ({ productId: l.productId, branchId: l.branchId,
+      .map((l) => ({ productId: l.productId, branchId: l.branchId, kind: l.kind,
         createdAt: new Date(l.d), netQty: Number(l.qty), netRev: Math.round(Number(l.rev)) }));
     // سلسلة فلوس يومية (للتوقّع والـbacktest) — المصنع مالوش فلوس مبيعات
     const moneySeries = Array(DAYS).fill(0) as number[];
     const qtyByProduct = new Map<string, number[]>();
     const qtyByProductBranch = new Map<string, number[]>();
+    const cakeQtyByProductBranch = new Map<string, number[]>();
     const rev14 = new Map<string, { qty: number; rev: number }>();
     for (const l of scopedLines) {
       const i = dayIdx(l.createdAt); if (i < 0 || i >= DAYS) continue;
@@ -699,6 +714,10 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
       const bk = `${l.productId}:${l.branchId}`;
       if (!qtyByProductBranch.has(bk)) qtyByProductBranch.set(bk, Array(DAYS).fill(0));
       qtyByProductBranch.get(bk)![i] += netQty;
+      if (l.kind === "cake") {
+        if (!cakeQtyByProductBranch.has(bk)) cakeQtyByProductBranch.set(bk, Array(DAYS).fill(0));
+        cakeQtyByProductBranch.get(bk)![i] += netQty;
+      }
       if (i >= DAYS - 14) {
         const cur = rev14.get(l.productId) ?? { qty: 0, rev: 0 };
         cur.qty += netQty; cur.rev += netRev; rev14.set(l.productId, cur);
@@ -741,7 +760,37 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
       });
     }
 
+    // مخزون صالح لبكرة: تشغيلة بتنتهي النهاردة (قبل بداية بكرة) مش
+    // تغطية لبكرة مهما كانت لسه حية دلوقتي — احتياج/تحويل/إنتاج/
+    // نفاد كانوا بيتحسبوا عليها فيختفي الاحتياج الحقيقي.
+    const usableTomorrowByProductBranch = new Map<string, number>();
+    for (const b of productBatches) {
+      if (!b.productId) continue;
+      if (b.expiresAt && b.expiresAt.getTime() < tomorrow.getTime()) continue;
+      const k = `${b.productId}:${b.branchId}`;
+      usableTomorrowByProductBranch.set(k,
+        (usableTomorrowByProductBranch.get(k) ?? 0) + (b._sum.qtyMilli ?? 0));
+    }
+    const knownCakeByProductBranch = new Map<string, number>();
+    for (const c of tomorrowCakes) {
+      if (!c.productId) continue;
+      knownCakeByProductBranch.set(`${c.productId}:${c.branchId}`, c._sum.qtyMilli ?? 0);
+    }
+    const branchTargetByProductBranch = new Map<string, number>();
+    const cakeExcessByProduct = new Map<string, number>();
+    const deterministicFloorByProduct = new Map<string, number>();
+    const ingredientBatchesById = new Map<string, { qtyMilli: number; daysToExpiry: number }[]>();
+    for (const b of ingredientBatches) {
+      if (!b.ingredientId) continue;
+      if (!ingredientBatchesById.has(b.ingredientId)) ingredientBatchesById.set(b.ingredientId, []);
+      ingredientBatchesById.get(b.ingredientId)!.push({
+        qtyMilli: b._sum.qtyMilli ?? 0,
+        daysToExpiry: b.expiresAt ? (b.expiresAt.getTime() - nowMs) / 86400_000
+          : Number.POSITIVE_INFINITY });
+    }
+
     const forecast: Snapshot["ops"]["forecast"] = [];
+    const transferPlanByProduct = new Map<string, ReturnType<typeof transferVsProduce>>();
     const branchSigma = new Map<string, number | null>();
     const branchForecast = new Map<string, number | null>();
     const expiryRowsCalc: Snapshot["ops"]["expiryRisk"] = [];
@@ -760,16 +809,38 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
           const incoming = incomingPlanned.get(`${p.id}:${b.id}`) ?? 0;
           const outgoing = outgoingPending.get(`${p.id}:${b.id}`) ?? 0;
           // الاحتياج صافي بعد اللي جاي معلّق/في الطريق وبعد اللي وعدنا
-          // بيه فرع تاني معلّق، وبحد أدنى المخزون — صنف تحت الحد من
+          // بيه فرع تاني معلّق، وبحد أدنى المخزون وطلبات تورتة بكرة
+          // المعروفة، وعلى المخزون الصالح لبكرة بس — صنف تحت الحد من
           // غير توقّع لسه احتياج حقيقي، والموقوف مالوش احتياج أصلًا.
-          const target = p.active ? Math.max(fq, p.minStockQtyMilli) : 0;
+          const usable = usableTomorrowByProductBranch.get(`${p.id}:${b.id}`) ?? 0;
+          // تورتة بكرة المعروفة طلب مؤكد فوق البيع العادي، مش بديل
+          // عنه: max(توقّع، تورتة) كان بيخلي فرع بيبيع ١٠٠٠٠ وعنده
+          // تورتة ١٠٠٠٠ بكرة احتياجه ١٠٠٠٠ بس. التوقّع شايل متوسط
+          // مكوّن التورت التاريخي، فاللي يزود هو فائض المعروف عن
+          // المتوقع من التورت (من غير تاريخ تورت = المعروف كله زيادة).
+          const cakeSeries = cakeQtyByProductBranch.get(`${p.id}:${b.id}`);
+          const expectedCake = cakeSeries
+            ? (forecastTomorrow(cakeSeries, weekdays, tomorrowWd)?.qty
+              ?? Math.round(cakeSeries.reduce((a, v) => a + v, 0) / DAYS)) : 0;
+          const knownCake = knownCakeByProductBranch.get(`${p.id}:${b.id}`) ?? 0;
+          const cakeExcess = Math.max(0, knownCake - expectedCake);
+          cakeExcessByProduct.set(p.id, (cakeExcessByProduct.get(p.id) ?? 0) + cakeExcess);
+          deterministicFloorByProduct.set(p.id, (deterministicFloorByProduct.get(p.id) ?? 0)
+            + (p.active ? Math.max(p.minStockQtyMilli, knownCake) : 0));
+          const target = p.active ? Math.max(fq + cakeExcess, p.minStockQtyMilli, knownCake) : 0;
+          branchTargetByProductBranch.set(`${p.id}:${b.id}`, target);
           return { branchId: b.id, branchName: b.name, forecastQtyMilli: fq, stockQtyMilli: stock,
-            needQtyMilli: Math.max(0, target - (stock - outgoing) - incoming) };
+            needQtyMilli: Math.max(0, target - (usable - outgoing) - incoming) };
         });
       const stockTotal = myBranch
         ? (stockByProductBranch.get(`${p.id}:${myBranch}`) ?? 0)
         : branches.reduce((a, b) => a + (stockByProductBranch.get(`${p.id}:${b.id}`) ?? 0), 0);
       const totalNeed = branchNeed.reduce((a, b) => a + b.needQtyMilli, 0);
+      const usableTotal = myBranch
+        ? (usableTomorrowByProductBranch.get(`${p.id}:${myBranch}`) ?? 0)
+        : branches.reduce((a, b) => a + (usableTomorrowByProductBranch.get(`${p.id}:${b.id}`) ?? 0), 0);
+      const branchTargetSum = branchNeed.reduce((a, b) =>
+        a + (branchTargetByProductBranch.get(`${p.id}:${b.branchId}`) ?? 0), 0);
       // انتهاء من التشغيلات لكل فرع بطلب الفرع نفسه
       let expectedExpired = 0, batchTotal = 0;
       for (const b of branchNeed) {
@@ -804,36 +875,75 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
         recipe ? { priorBps: recipe.expectedWasteBps } : undefined);
       const learned = learnedDetail?.bps ?? null;
       const wasteBps = learned ?? recipe?.expectedWasteBps ?? 300;
-      const recipeUnitCost = recipe && recipe.yieldQtyMilli > 0 ? Math.round(
+      // تكلفة الوحدة القابلة للبيع صافية بعد الهالك: تكلفة التشغيلة
+      // على العائد الإجمالي كانت بتقلل Co في newsvendor، وصنف هالكه
+      // ٩٠٪ يبان رابح وهو بيخسر على كل وحدة صالحة.
+      const recipeUnitCost = recipe && recipe.yieldQtyMilli > 0 && wasteBps < 10000 ? Math.round(
         (recipe.lines.reduce((a, l) => a + (l.qtyMilli / 1000) * l.ingredient.costPiastersPerUnit, 0)
           + recipe.labourPiasters + recipe.packagingPiasters + recipe.overheadPiasters)
-        / (recipe.yieldQtyMilli / 1000)) : undefined;
+        / ((recipe.yieldQtyMilli / 1000) * (1 - wasteBps / 10000))) : undefined;
+      // تحويل مقابل إنتاج الأول: الخطة لازم تعرف اللي التحويل هيغطيه
+      // قبل ما تقترح تشغيلات — وإلا نفس العجز بيتحل مرتين.
+      if (!myBranch) transferPlanByProduct.set(p.id, transferVsProduce({
+        branches: branchNeed.map((b) => ({
+          branchId: b.branchId,
+          forecastQtyMilli: branchTargetByProductBranch.get(`${p.id}:${b.branchId}`) ?? b.forecastQtyMilli,
+          // σ على الجزء العشوائي بس: هدف الفرع شايل تورتة معروفة/
+          // حد أدنى حتمي، ورفع خدمي عليه كان بيضخّم الاحتفاظ والعجز.
+          sigmaQtyMilli: (() => { const sg = branchSigma.get(`${p.id}:${b.branchId}`);
+            const tgt = branchTargetByProductBranch.get(`${p.id}:${b.branchId}`) ?? 0;
+            return sg === null || sg === undefined ? undefined
+              : Math.round(sg * Math.min(1, b.forecastQtyMilli / Math.max(1, tgt))); })(),
+          stockQtyMilli: usableTomorrowByProductBranch.get(`${p.id}:${b.branchId}`) ?? 0,
+          pendingOutQtyMilli: outgoingPending.get(`${p.id}:${b.branchId}`) ?? 0,
+          pendingInQtyMilli: incomingPlanned.get(`${p.id}:${b.branchId}`) ?? 0,
+          shelfLifeDays: p.shelfLifeDays, serviceLevel: 0.85 })),
+        minTransferQtyMilli: Math.max(2000, (f?.qty ?? 0) * 0.15) }));
       // مركز فعلي بالمعلّق: فرع ناقص اللي وعد بيه وزايد اللي جايله،
-      // والمصنع ناقص معلّقه الصادر — المعلّق بيتحسب مرة واحدة بس.
-      const plan = (myBranch || !recipe || !f || !p.active) ? null : suggestedBatches({
-        forecastQtyMilli: f.qty,
-        stockQtyMilli: branchNeed.reduce((a, b) => a + Math.min(
-            Math.max(0, b.stockQtyMilli
+      // والمصنع ناقص معلّقه الصادر وزايد اللي جايله — مرة واحدة بس،
+      // زائد اللي التحويل المقترح هينقله من فائض لعجز.
+      // خطة حتى من غير توقّع لو فيه هدف صريح (حد أدنى/تورتة معروفة):
+      // غياب التوقّع كان بيخفي تشغيلات لازمة لالتزام معروف.
+      // اقتصاديات كاملة = هدف newsvendor يحكم فعلًا: أرضية مجموع
+      // أهداف الفروع كانت بتلغي أي قرار اقتصادي بالنقصان — منتج
+      // خاسر (هدف NV صفر) كان بيتنتج له تشغيلات عشان أرضية التوقّع،
+      // والاقتصاديات ما تعرفش غير تزود. الأرضية مع اقتصاديات =
+      // التزامات حتمية بس (حد أدنى/تورتة معروفة)، وفائض التورتة
+      // المعروف بيتحرك مع μ نفسه. من غير اقتصاديات الأرضية زي ما هي.
+      const econComplete = p.pricePiasters > 0 && (recipeUnitCost ?? 0) > 0;
+      const plan = (myBranch || !recipe || !p.active || (!f && branchTargetSum <= 0)) ? null : suggestedBatches({
+        forecastQtyMilli: (f?.qty ?? 0) + (cakeExcessByProduct.get(p.id) ?? 0),
+        minTargetQtyMilli: econComplete
+          ? (deterministicFloorByProduct.get(p.id) ?? 0) : branchTargetSum,
+        stockQtyMilli: usablePlanStockQtyMilli({
+          branches: branchNeed.map((b) => ({
+            effectiveQtyMilli: (usableTomorrowByProductBranch.get(`${p.id}:${b.branchId}`) ?? 0)
               - (outgoingPending.get(`${p.id}:${b.branchId}`) ?? 0)
-              + (incomingPlanned.get(`${p.id}:${b.branchId}`) ?? 0)),
-            Math.max(b.forecastQtyMilli, p.minStockQtyMilli)), 0)
-          + branches.filter((b) => b.kind === "FACTORY")
-              .reduce((a, b) => a + Math.max(0,
-                (stockByProductBranch.get(`${p.id}:${b.id}`) ?? 0)
-                - (outgoingPending.get(`${p.id}:${b.id}`) ?? 0)), 0),
+              + (incomingPlanned.get(`${p.id}:${b.branchId}`) ?? 0),
+            capQtyMilli: branchTargetByProductBranch.get(`${p.id}:${b.branchId}`) ?? 0 })),
+          transferAllocationsQtyMilli: (transferPlanByProduct.get(p.id)?.allocations ?? [])
+            .reduce((a, x) => a + x.qtyMilli, 0),
+          factoryEffectiveQtyMilli: branches.filter((b) => b.kind === "FACTORY")
+            .reduce((a, b) => a + Math.max(0,
+              (usableTomorrowByProductBranch.get(`${p.id}:${b.id}`) ?? 0)
+              - (outgoingPending.get(`${p.id}:${b.id}`) ?? 0)
+              + (incomingPlanned.get(`${p.id}:${b.id}`) ?? 0)), 0) }),
         inTransitQtyMilli: 0, yieldQtyMilli: recipe.yieldQtyMilli, wasteBps,
-        sigmaQtyMilli: f.sigmaQty ?? undefined,
+        // σ مش متاحة = غياب صادق: صفر كان يقين كاذب بيخلي
+        // newsvendor ينتج للمتوسط بثقة ١٠٠٪. من غيرها الهدف
+        // متوسط خام وeconomicsIncomplete بيبان.
+        sigmaQtyMilli: f?.sigmaQty ?? undefined,
         pricePiasters: p.pricePiasters, unitCostPiasters: recipeUnitCost,
         shelfLifeDays: p.shelfLifeDays });
-      const soRisk = f && f.qty > 0
-        ? stockoutRisk({ stockQtyMilli: stockTotal + (inTransit.get(p.id) ?? 0),
-            forecastQtyMilli: f.qty, sigmaQtyMilli: f.sigmaQty ?? 0 }) : null;
+      const soRisk = f && f.qty > 0 && f.sigmaQty !== null
+        ? stockoutRisk({ stockQtyMilli: usableTotal + (inTransit.get(p.id) ?? 0),
+            forecastQtyMilli: f.qty, sigmaQtyMilli: f.sigmaQty }) : null;
       forecast.push({
         productId: p.id, productName: p.name, sellBy: p.sellBy, shelfLifeDays: p.shelfLifeDays,
         forecastQtyMilli: f?.qty ?? 0, dailyAvgQtyMilli: f?.dailyAvg ?? 0,
         trendPct: f ? Math.round(f.trendPct * 10) / 10 : 0,
         stockQtyMilli: stockTotal,
-        coverDays: f ? coverDays(stockTotal, f.qty, p.shelfLifeDays) : null,
+        coverDays: f ? coverDays(usableTotal, f.qty, p.shelfLifeDays) : null,
         recipeId: recipe?.id ?? null,
         suggestedBatches: plan ? plan.batches : null,
         learnedWasteBps: myBranch ? null : learned,
@@ -906,15 +1016,19 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
     const reorderAll = (myBranch ? [] : allIngredients.flatMap((ing) => {
       const plan = reorderPlan({ stockQtyMilli: ingredientStock.get(ing.id) ?? 0,
         usedQtyMilli28d: usedByIngredient.get(ing.id) ?? 0, minStockQtyMilli: ing.minStockQtyMilli,
-        dailyUseSeriesQtyMilli: dailyUseByIngredient.get(ing.id),
+        // خامة اتعملت جوه النافذة: أيام قبل وجودها مش استهلاك صفري
+        dailyUseSeriesQtyMilli: (() => { const series = dailyUseByIngredient.get(ing.id);
+          if (!series || ing.createdAt <= from) return series;
+          return series.slice(Math.max(0, Math.min(DAYS, dayIdx(ing.createdAt)))); })(),
         leadDays: numSetting("ops.leadDays"), leadSigmaDays: numSetting("ops.leadSigmaDays"),
-        serviceLevel: numSetting("ops.serviceLevel"),
+        serviceLevel: (() => { const v = numSetting("ops.serviceLevel"); return v !== undefined && v > 1 && v <= 100 ? v / 100 : v; })(),
         onOrderQtyMilli: onOrderByIngredient.get(ing.id) ?? 0,
         orderCostPiasters: numSetting("ops.orderCostPiasters"),
         unitCostPiasters: ing.costPiastersPerUnit > 0 ? ing.costPiastersPerUnit : undefined,
         holdingRateBpsPerYear: numSetting("ops.holdingRateBpsPerYear"),
         shelfLifeDays: numSetting("ops.ingredientShelfLifeDays"),
-        packQtyMilli: numSetting("ops.packQtyMilli") });
+        packQtyMilli: numSetting("ops.packQtyMilli"),
+        stockBatches: ingredientBatchesById.get(ing.id) });
       if (!plan || plan.reorderQtyMilli <= 0) return [];
       return [{ ingredientId: ing.id, name: ing.name, baseUnit: ing.baseUnit,
         stockQtyMilli: ingredientStock.get(ing.id) ?? 0, dailyUseQtyMilli: plan.dailyUseQtyMilli,
@@ -932,23 +1046,15 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
     const transferSuggestions: Snapshot["ops"]["transferSuggestions"] = [];
     let transferTotal = 0;
     if (!myBranch) for (const f of forecast) {
-      const tp = transferVsProduce({
-        branches: f.branchNeed.map((b) => ({
-          branchId: b.branchId, forecastQtyMilli: Math.max(b.forecastQtyMilli,
-            products.find((p) => p.id === f.productId)?.minStockQtyMilli ?? 0),
-          sigmaQtyMilli: branchSigma.get(`${f.productId}:${b.branchId}`) ?? undefined,
-          stockQtyMilli: b.stockQtyMilli,
-          pendingOutQtyMilli: outgoingPending.get(`${f.productId}:${b.branchId}`) ?? 0,
-          pendingInQtyMilli: incomingPlanned.get(`${f.productId}:${b.branchId}`) ?? 0,
-          shelfLifeDays: f.shelfLifeDays, serviceLevel: 0.85 })),
-        minTransferQtyMilli: Math.max(2000, f.forecastQtyMilli * 0.15) });
+      const tp = transferPlanByProduct.get(f.productId);
+      if (!tp) continue;
       transferTotal += tp.allocations.length;
       for (const a of tp.allocations) {
         if (transferSuggestions.length >= 4) break;
         transferSuggestions.push({ productName: f.productName, sellBy: f.sellBy,
           fromBranchName: shops.find((b) => b.id === a.fromBranchId)?.name ?? "",
           toBranchName: shops.find((b) => b.id === a.toBranchId)?.name ?? "",
-          qtyMilli: a.qtyMilli, expiryAvoidedQtyMilli: tp.expiryAvoidedQtyMilli,
+          qtyMilli: a.qtyMilli, expiryAvoidedQtyMilli: a.expiryAvoidedQtyMilli,
           residualNeedQtyMilli: tp.residualNeedQtyMilli });
       }
     }
@@ -976,6 +1082,7 @@ export async function loadSnapshot(user: SessionUser): Promise<Snapshot> {
       tomorrowLabel: startOfDay(1).toLocaleDateString("ar-EG", { weekday: "long", timeZone: CAIRO }),
       tomorrowSalesPiasters: moneyForecast?.qty ?? null,
       mapePct: bt ? Math.round(bt.mapePct * 10) / 10 : null, mapeDays: bt?.days ?? 0,
+      mapeBasis: bt?.mapeBasis ?? null,
       wapePct: bt ? Math.round(bt.wapePct * 10) / 10 : null,
       biasPct: bt ? Math.round(bt.biasPct * 10) / 10 : null,
       coverage80Pct: bt?.coverage80Pct ?? null,

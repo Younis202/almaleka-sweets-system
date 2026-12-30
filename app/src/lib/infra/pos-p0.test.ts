@@ -12,7 +12,7 @@ const owner = { id: "", role: "OWNER" };
 const cashier = { id: "", role: "CASHIER", branchId: "" };
 
 beforeAll(async () => {
-  rmSync(DB_PATH, { force: true });
+  for (const suf of ["", "-wal", "-shm"]) rmSync(DB_PATH + suf, { force: true });
   execSync(`"${process.execPath}" node_modules/prisma/build/index.js db push`, { cwd: process.cwd(), env: { ...process.env, DATABASE_URL: `file:${DB_PATH}`, CHECKPOINT_DISABLE: "1" }, stdio: "pipe" });
   db = makeClient(`file:${DB_PATH}`);
   const branch = await db.branch.create({ data: { code: "matafi", name: "ميدان المطافي" } });
@@ -26,7 +26,7 @@ beforeAll(async () => {
   await db.inventoryBatch.create({ data: { branchId, productId, qtyMilli: 10000, unitCostPiasters: 12000, expiresAt: new Date(Date.now() + 86400_000) } });
   await svc.openShift(db, cashier, { branchId, openingCashPiasters: 10000 });
 });
-afterAll(async () => { await db.$disconnect(); rmSync(DB_PATH, { force: true }); });
+afterAll(async () => { await db.$disconnect(); for (const suf of ["", "-wal", "-shm"]) rmSync(DB_PATH + suf, { force: true }); });
 
 describe("P0 الكاشير", () => {
   it("خصم فوق حد الكاشير من غير موافقة مدير بيترفض، وبموافقة بيعدي", async () => {

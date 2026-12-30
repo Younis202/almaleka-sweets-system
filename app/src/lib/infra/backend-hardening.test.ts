@@ -8,7 +8,7 @@ import { cairoPeriodKey, cairoDateKey } from "@/lib/domain/growth";
 
 /** تصليب الباك إند: حدود أدوار، عدم تكرار عام، حجز توصيل، سعر أوفلاين
  *  بتاريخ الأسعار، درج، مرتجع تراكمي، شراء WAC/مرتجع، ETA، حضور، كتالوج. */
-const DB_PATH = "/tmp/almaleka-hardening-test.db";
+const DB_PATH = `${process.env.TMPDIR ?? process.env.TEMP ?? "/tmp"}/almaleka-hardening-test-${process.pid}.db`;
 process.env.DATABASE_URL = `file:${DB_PATH}`;
 let db: PrismaClient;
 let svc: typeof import("./services");
@@ -23,7 +23,7 @@ let seq = 0;
 const key = (p: string) => `${p}-${++seq}-hardening`;
 
 beforeAll(async () => {
-  rmSync(DB_PATH, { force: true });
+  for (const suf of ["", "-wal", "-shm"]) rmSync(DB_PATH + suf, { force: true });
   execSync("npx prisma db push", { cwd: process.cwd(),
     env: { ...process.env, DATABASE_URL: `file:${DB_PATH}`, CHECKPOINT_DISABLE: "1" }, stdio: "pipe" });
   const { makeClient } = await import("./db");
@@ -64,7 +64,7 @@ beforeAll(async () => {
   ] });
   await svc.openShift(db, cashier, { branchId, openingCashPiasters: 50000 });
 });
-afterAll(async () => { await db.$disconnect(); rmSync(DB_PATH, { force: true }); });
+afterAll(async () => { await db.$disconnect(); for (const suf of ["", "-wal", "-shm"]) rmSync(DB_PATH + suf, { force: true }); });
 
 describe("عدم تكرار عام وحدود أدوار", () => {
   it("مصروف بنفس المفتاح ما يتكررش، وبمحتوى مختلف بيترفض", async () => {

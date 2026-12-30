@@ -8,7 +8,7 @@ import { customerSafe } from "@/lib/domain/voice";
 
 /** تدقيق أعمق: تكلفة تحويل بالقرش، مرتجع شراء بسعر الشراء، حجز تورت،
  *  رد توصيل بنفس الطريقة، نطاق مدير مربوط، معلقة منتهية، OR. */
-const DB_PATH = "/tmp/almaleka-deeper-test.db";
+const DB_PATH = `${process.env.TMPDIR ?? process.env.TEMP ?? "/tmp"}/almaleka-deeper-test-${process.pid}.db`;
 process.env.DATABASE_URL = `file:${DB_PATH}`;
 let db: PrismaClient;
 let svc: typeof import("./services");
@@ -22,7 +22,7 @@ let seq = 0;
 const key = (p: string) => `${p}-${++seq}-deeper`;
 
 beforeAll(async () => {
-  rmSync(DB_PATH, { force: true });
+  for (const suf of ["", "-wal", "-shm"]) rmSync(DB_PATH + suf, { force: true });
   execSync(`"${process.execPath}" node_modules/prisma/build/index.js db push`,
     { cwd: process.cwd(), env: { ...process.env, DATABASE_URL: `file:${DB_PATH}`, CHECKPOINT_DISABLE: "1" }, stdio: "pipe" });
   const { makeClient } = await import("./db");
@@ -50,7 +50,7 @@ beforeAll(async () => {
   await svc.openShift(db, cashier, { branchId, openingCashPiasters: 100000 });
   await svc.openShift(db, otherCashier, { branchId: otherId, openingCashPiasters: 100000 });
 });
-afterAll(async () => { await db.$disconnect(); rmSync(DB_PATH, { force: true }); });
+afterAll(async () => { await db.$disconnect(); for (const suf of ["", "-wal", "-shm"]) rmSync(DB_PATH + suf, { force: true }); });
 
 describe("تكلفة ومرتجعات بالقرش", () => {
   it("تحويل كامل بيرد تكلفة التشغيلة الفعلية مش تقريب سعر الوحدة", async () => {

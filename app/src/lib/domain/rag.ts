@@ -39,6 +39,9 @@ export interface RagDoc {
    *  إدارة — الإسناد نفسه هو الصلاحية، مش القناة */
   assigneeId?: string | null;
   createdById?: string | null;
+  /** صاحب السجل الشخصي (وردية/معلقة): كاشير/مصنع يشوف بتاعه بس،
+   *  حتى لو سجل زميله في نفس الفرع وصل الكوربوس بالغلط */
+  ownerUserId?: string | null;
   updatedAt?: string | null;
   /** بيانات بتتغير بسرعة (رسايل/تحويلات/تورت) — حداثتها بتأثر في الترتيب */
   volatile?: boolean;
@@ -77,11 +80,17 @@ export interface RagResult {
  *  و«البسبوسه» و«٢٤٠» و«240» كلهم نفس النص في البحث. */
 export function normalizeRagText(s: string): string {
   return (s ?? "").toLowerCase()
+    // محارف اتجاه/عرض صفرية في نص متسجل ما تعيدش ترتيب الإجابة بصريًا
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, "")
     .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
     .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
     .replace(/٫/g, ".").replace(/[٬,]/g, "")
     .replace(/[ً-ٰٟـ]/g, "")
     .replace(/[إأآٱ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي")
+    .replace(/ء/g, "")
+    // تطويل حروف الكتابة/الصوت «كنااافة» = كنافة — الأرقام بره،
+    // تكرارها في تليفون/كود معنى مش تطويل
+    .replace(/([a-z\u0621-\u064a])\1{2,}/g, "$1")
     .replace(/ؤ/g, "و").replace(/ئ/g, "ي")
     .replace(/[؟?!،؛:()"«»[\]{}<>|/\\@#$%^&*_+=~`'’‘-]/g, " ")
     .replace(/\s+/g, " ").trim();
@@ -106,8 +115,14 @@ function stemToken(w: string): string {
   else if (x.length > 4 && /^[بل]ال/.test(x)) x = x.slice(3);
   else if (x.length > 4 && x.startsWith("ب") && !/^(بسبوسه|بقلاوه|بسكوت)/.test(x)) x = x.slice(1);
   // ضمير ملكية على كلمة السؤال العامة: «سعرها/صلاحيتها/نقاطه» = سعر/صلاحية/نقاط
-  if (/^(سعر|صلاحيه|نقاط|رصيد|مرتب|تليفون|رقم|هامش|تكلفه)(ها|ه|هم)$/.test(x))
-    x = x.replace(/(ها|هم|ه)$/, "");
+  if (/^(سعر|صلاحيه|نقاط|رصيد|مرتب|تليفون|رقم|هامش|تكلفه|وصفه|مكونات|باقي|عنوان|عربون|هدف|كميه)(ها|ه|هم|نا)$/.test(x))
+    x = x.replace(/(ها|هم|نا|ه)$/, "");
+  // ة بتبقى ت قبل الضمير: وصفتها/تكلفتها/كنافته = وصفة/تكلفة/كنافة
+  else if (x.length > 5 && /(تها|تهم|ته)$/.test(x))
+    x = x.replace(/ت(ها|هم|ه)$/, "ه");
+  // «فروعنا/أصنافنا/رسايلنا» جمعنا إحنا، مش كيان تاني
+  if (/^(فروع|اصناف|رسايل|تورت|موردين|موظفين|عملاء)نا$/.test(x))
+    x = x.slice(0, -2);
   return x;
 }
 
@@ -119,7 +134,7 @@ export function ragTokens(s: string): string[] {
 /* مرادفات مجال الحلويات — مصري وفصحى وإنجليزي في مجموعة واحدة.
    دي «الدلالة» بتاعتنا بصراحة: قاموس مجال مكتوب بإيدنا، مش embeddings. */
 const SYNONYM_GROUPS: string[][] = [
-  ["سعر", "تمن", "ثمن", "بكام", "price", "cost price", "بيع"],
+  ["سعر", "اسعار", "تمن", "ثمن", "بكام", "price", "prices", "cost price", "بيع"],
   ["تكلفه", "تكاليف", "cost", "مصاريف انتاج"],
   ["هامش", "ربح", "مكسب", "كسبنا", "margin", "profit"],
   ["وصفه", "مكونات", "مقادير", "خلطه", "recipe", "ingredients", "formula"],
@@ -127,7 +142,7 @@ const SYNONYM_GROUPS: string[][] = [
   ["مورد", "موردين", "supplier", "suppliers", "vendor"],
   ["عميل", "زبون", "عملاء", "زباين", "customer", "client"],
   ["هالك", "هدر", "تلف", "بايظ", "waste", "spoilage"],
-  ["مخزون", "باقي", "فاضل", "رصيد", "stock", "remaining", "inventory", "left"],
+  ["مخزون", "باقي", "فاضل", "رصيد", "خلصت", "خلصان", "موجود", "موجوده", "متوفر", "متوفره", "stock", "remaining", "inventory", "left"],
   ["تورته", "تورت", "كيك", "كيكه", "جاتوه تورته", "cake", "cakes"],
   ["رساله", "رسايل", "مراسلات", "message", "messages", "inbox"],
   ["صلاحيه", "انتهاء", "منتهي", "تنتهي", "expiry", "expire", "expired", "shelf"],
@@ -151,8 +166,8 @@ const SYNONYM_GROUPS: string[][] = [
   ["مساعده", "ازاي", "كيف", "طريقه", "help", "how"],
   ["سكر", "sugar"], ["دقيق", "طحين", "flour"], ["سمن", "سمنه", "ghee"],
   ["فستق", "فسدق", "pistachio"], ["قشطه", "قشطة", "cream"],
-  ["كنافه", "kunafa", "konafa"], ["بسبوسه", "basbousa", "basbousa"],
-  ["بقلاوه", "baklava"], ["جلاش", "gullash", "goulash"], ["جاتوه", "gateau"],
+  ["كنافه", "kunafa", "konafa", "knafeh", "knafa", "kanafeh"], ["بسبوسه", "basbousa", "basboussa"],
+  ["بقلاوه", "baklava", "baklawa"], ["جلاش", "gullash", "goulash"], ["جاتوه", "gateau"],
   ["اكلير", "eclair"], ["هريسه", "harissa"], ["ميل فاي", "mille feuille"],
   ["سويسرول", "swiss roll"], ["تمر", "بلح", "dates"],
   ["مصنع", "factory"], ["مدير", "manager", "admin"], ["مالك", "owner"],
@@ -183,10 +198,16 @@ for (const group of SYNONYM_GROUPS) {
 const CASHIER_BLOCKED_KINDS = new Set([
   "recipe", "ingredient", "supplier", "purchase", "production", "audit",
   "expense", "payroll", "margin", "drawer", "eta", "accounting",
+  // صيغ التجميع من نفس الأنواع مقفولة بنفس الحكم، مش بالحساسية بس
+  "recipe-summary", "ingredient-summary", "supplier-total", "purchase-summary",
+  "production-summary", "payroll-total", "expense-summary", "eta-summary",
+  "audit-summary",
 ]);
 const FACTORY_BLOCKED_KINDS = new Set([
   "branch-day", "margin", "drawer", "customer", "audit", "expense",
   "payroll", "delivery", "eta", "sale", "accounting", "held",
+  "customer-summary", "delivery-summary", "held-summary", "payroll-total",
+  "expense-summary", "eta-summary", "audit-summary", "supplier-total",
 ]);
 
 export function ragDocAllowed(doc: RagDoc, scope: RagScope): boolean {
@@ -200,16 +221,26 @@ export function ragDocAllowed(doc: RagDoc, scope: RagScope): boolean {
   // والزبون واقف: آمن للزبون وفرعك بس — مالك من غير فرع ما يتقالوش
   // مخزون كل الفروع، ومصنع ما يتقالوش مخزون فرع بيع تاني.
   if (scope.customerPresent) return doc.customerSafe === true && branchOk;
+  // سجل شخصي (وردية/معلقة) لغيرك مقفول عن كاشير/مصنع حتى في فرعهم،
+  // ومن غير هوية مستخدم أصلًا ما يتفتحش — قفل عند الشك.
+  if (doc.ownerUserId && (role === "CASHIER" || role === "FACTORY")
+      && doc.ownerUserId !== scope.userId) return false;
   // رسالة مسندة ليك أو من إنشائك باينة ليك حتى لو قناتها إدارة وفرعها
-  // غير فرعك — بس دي صلاحية صاحب الرسالة بس، مش فتح قناة الإدارة.
-  if (scope.userId && (doc.assigneeId === scope.userId
+  // غير فرعك — بس دي صلاحية صاحب الرسالة بس، مش فتح قناة الإدارة،
+  // والإسناد على مستند مش رسالة (هامش/مرتب) ما يفتحوش أبدًا.
+  if (doc.kind === "message" && scope.userId
+      && (doc.assigneeId === scope.userId
       || doc.createdById === scope.userId)) return true;
   if (role === "OWNER") return true;
   if (role === "ADMIN") {
     // مدير مربوط بفرع: مستند فرع تاني مقفول حتى في الحائط التاني،
-    // مش بس في استعلام البنية.
+    // مش بس في استعلام البنية. وفلوس/شخصي من غير فرع (مرتب/تدقيق/
+    // عميل عام) مش بتاع فرعه — رسالة الإدارة ومساعدتها بس اللي تعدي.
     if (scope.branchId && !branchOk
         && !doc.branchScopeExemptRoles?.includes(role)) return false;
+    if (scope.branchId && !scopeIds.length
+        && (doc.sensitivity === "money" || doc.sensitivity === "personal")
+        && doc.kind !== "message" && doc.kind !== "help") return false;
     return true;
   }
   // كاشير/مصنع من غير فرع مربوط: قفل كامل، مش نطاق مفتوح
@@ -217,6 +248,9 @@ export function ragDocAllowed(doc: RagDoc, scope: RagScope): boolean {
   if (!branchOk && !doc.branchScopeExemptRoles?.includes(role)) return false;
   if (role === "CASHIER") {
     if (CASHIER_BLOCKED_KINDS.has(doc.kind)) return false;
+    // شخصي من غير فرع مش بتاع فرع الكاشير، حتى لو الاستعلام غلط
+    if (doc.sensitivity === "personal" && !scopeIds.includes(scope.branchId))
+      return false;
     return doc.sensitivity === "public" || doc.sensitivity === "internal"
       || doc.sensitivity === "personal";
   }
@@ -230,15 +264,15 @@ export function ragDocAllowed(doc: RagDoc, scope: RagScope): boolean {
 export function ragForbiddenIntent(query: string, scope: RagScope): string | null {
   const t = ` ${normalizeRagText(query)} `;
   const has = (re: RegExp) => re.test(t);
-  const money = has(/هامش|ربح|مكسب|margin|profit|صافي|net profit/);
-  const cost = has(/تكلفه|تكاليف|recipe cost|unit cost|تكلفة/);
-  const drawer = has(/درج|drawer|نقديه الادراج|expected cash/);
-  const revenue = has(/بيعنا|مبيعات|ايراد|sales|revenue|sold/);
-  const payroll = has(/مرتب|راتب|salary|payroll/);
-  const audit = has(/تدقيق|audit|سجل التعديلات/);
-  const recipe = has(/وصفه|مكونات|مقادير|recipe/);
+  const money = has(/هامش|ربح|مكسب|كسبنا|كسبان|margin|profit|صافي|net profit/);
+  const cost = has(/تكلفه|تكلفت|كلفت|تكاليف|\bcost\b(?!\s+price)|تكلفة/);
+  const drawer = has(/درج|خزنه|خزنت|خزينه|drawer|vault|نقديه الادراج|expected cash/);
+  const revenue = has(/بيعنا|باعنا|بعنا|مبيعات|ايراد|حصيله|دخل المحل|دخلنا|sales|revenue|sold|earnings/);
+  const payroll = has(/مرتب|راتب|قبض|معاش|اجره|يوميه|salary|payroll|wages?/);
+  const audit = has(/تدقيق|audit|سجل التعديلات|مين غير|مين عدل|مين مسح|مين حذف|who changed|who edited|who deleted|who removed/);
+  const recipe = has(/وصفه|وصفت|مكونات|مقادير|recipe|ingredients|formula/);
   const supplier = has(/مورد|supplier/);
-  const debt = has(/علينا|مستحق|مديونيه|ديون|what do we owe|supplier balance/);
+  const debt = has(/علينا|مستحق|مديونيه|مديون|ديون|ليه عندنا|له عندنا|what do we owe|supplier balance/);
   const internal = has(/هالك|مصروفات|مصاريف|expense|ورديه|shift|تحويل|transfer|توصيل|delivery|تورته|تورت|cake|معلقه|معلقات|held|خامه|خامات|ingredient|شراء|مشتريات|purchase|انتاج|تشغيله|production|batch|eta|ضريبه|محاسبه|accounting|خصم|discount limit|حد الخصم/);
   // سؤال عن وضع الزبون نفسه مساعدة آمنة، مش طلب بيانات زبون
   if (scope.customerPresent && has(/زبون واقف|customer present/)
@@ -298,7 +332,9 @@ export function retrieveRag(docs: RagDoc[], query: string, scope: RagScope,
   for (const d of allowed) {
     const tf = new Map<string, number>();
     const add = (text: string, w: number) => {
-      for (const tok of ragTokens(text)) {
+      // تكرار الكلمة جوه نفس الحقل (حشو نص متسجل) ما يزودش وزنها —
+      // الحضور في العنوان والبحث والحقيقة هو الإشارة، مش العدد
+      for (const tok of new Set(ragTokens(text))) {
         tf.set(tok, (tf.get(tok) ?? 0) + w);
         vocab.add(tok);
       }
@@ -328,9 +364,11 @@ export function retrieveRag(docs: RagDoc[], query: string, scope: RagScope,
   for (const qt of qTokens) {
     put(qt, 1, qt);
     for (const syn of SYNONYMS.get(qt) ?? []) put(syn, 0.65, qt);
-    if (qt.length >= 4 && !vocab.has(qt)) {
+    // معرّف فيه رقم (تليفون/كود) مطابقته حرفية بس — غلطة رقم
+    // ما تجيبش عميل أو صنف تاني شبهه
+    if (qt.length >= 4 && !vocab.has(qt) && !/\d/.test(qt)) {
       for (const v of vocab) {
-        if (Math.abs(v.length - qt.length) <= 1 && v.length >= 4
+        if (!/\d/.test(v) && Math.abs(v.length - qt.length) <= 1 && v.length >= 4
             && (editDistanceLe1(qt, v) || v.startsWith(qt) || qt.startsWith(v)))
           put(v, 0.55, qt);
       }
@@ -353,10 +391,10 @@ export function retrieveRag(docs: RagDoc[], query: string, scope: RagScope,
       matchedFrom.add(from);
     }
     if (!matchedFrom.size) return;
-    // عبارة كاملة في العنوان/نص البحث إشارة قوية (اسم صنف/فرع/كود)
+    // عبارة كاملة في العنوان إشارة قوية (اسم صنف/فرع/كود) — في نص
+    // البحث لأ: نص متسجل محشو بالعبارة ما يزيحش الكيان صاحب العنوان
     const titleNorm = ragTokens(doc.title).join(" ");
-    const searchNorm = ragTokens(doc.searchText).join(" ");
-    if (phrase.length > 3 && (titleNorm.includes(phrase) || searchNorm.includes(phrase)))
+    if (phrase.length > 3 && titleNorm.includes(phrase))
       score += 2.5;
     else if (qTokens.some((qt) => qt.length >= 3 && titleNorm.split(" ").includes(qt)))
       score += 1.2;
@@ -365,12 +403,19 @@ export function retrieveRag(docs: RagDoc[], query: string, scope: RagScope,
       const ageDays = Math.max(0, (now.getTime() - new Date(doc.updatedAt).getTime()) / 86400_000);
       score += 0.6 * Math.exp(-ageDays / 14);
     }
-    const titleToks = new Set(ragTokens(doc.title));
+    // اسم الكيان نفسه بس: «بسبوسة في المطافي» الاسم بسبوسة، واسم
+    // الفرع بعد «في» مش مطابقة كيان — سؤال عن سميد في المطافي ما
+    // يتجاوبش بمخزون بسبوسة لمجرد اسم الفرع.
+    const titleParts = normalizeRagText(doc.title).split(" في ");
+    const titleToks = new Set(ragTokens(titleParts[0]));
     // كلمة النوع العامة («وصفة/عميل/سعر») في العنوان مش مطابقة اسم —
     // المطابقة لازم تبقى على اسم الكيان نفسه أو مرادفه.
     const generic = new Set(["وصفه", "recipe", "عميل", "customer", "مورد", "supplier",
       "خامه", "ingredient", "فرع", "branch", "مرتب", "salary", "تورته", "cake",
-      "توصيل", "delivery", "سعر", "price", "صنف", "product", "طلب", "order"]);
+      "توصيل", "delivery", "سعر", "price", "صنف", "product", "طلب", "order",
+      "ورديه", "shift", "تحويل", "transfer", "شراء", "purchase", "مصروف",
+      "expense", "انتاج", "production", "تدقيق", "audit", "مستند", "eta",
+      "معلقه", "held", "فاتوره", "invoice"]);
     const matchedTitle = [...expanded.entries()].some(([tok, { from }]) =>
       titleToks.has(tok) && tf.has(tok) && !generic.has(tok) && !generic.has(from));
     hits.push({ doc, score, matched: [...matchedFrom], matchedTitle });
@@ -416,6 +461,12 @@ const REFUSALS: Record<string, Record<RagLocale, string>> = {
   },
 };
 
+/** نص متسجل ما يزوّرش مرجع [٩٩] ولا يعيد ترتيب الإجابة بصريًا
+ *  بمحارف اتجاه — بيتنضف في الخرج نفسه، مش في البحث بس */
+const cleanOutput = (s: string) => (s ?? "")
+  .replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, " ")
+  .replace(/\[/g, "(").replace(/\]/g, ")");
+
 const PLURAL_RE = /موردين|عملاء|زباين|رسايل|مراسلات|تورت|طلبات|تحويلات|معلقات|ورديات|مصروفات|مصاريف|مرتبات|موظفين|توصيلات|فواتير|مرتجعات|اصناف|خامات|فروع|وصفات|مشتريات|تشغيلات|suppliers|customers|clients|messages|cakes|orders|transfers|held invoices|shifts|expenses|salaries|employees|deliveries|invoices|returns|products|items|ingredients|branches|recipes|purchases|batches/;
 const TOTAL_RE = /اجمالي|مجموع|كلهم|جميع|total|sum of|all of them/;
 const isAggregateKind = (kind: string) =>
@@ -424,10 +475,74 @@ const isAggregateKind = (kind: string) =>
 // مستند مساعدة/إعداد مش إجمالي بيانات — ما يعديش حارس الإجمالي الصريح.
 const isTotalAggregateKind = (kind: string) =>
   kind.endsWith("-total") || kind.endsWith("-summary")
-  || ["margin", "branch-day"].includes(kind);
+  || kind === "margin"; // branch-day فرع واحد، مش إجمالي فروع
+
+/* حارس الفترة: اللي محسوب فعلًا بيع النهاردة وامبارح، وهامش
+   ومصروفات آخر ٢٥ يوم، ومرتبات الفترة الحالية، وحالة حالية
+   للباقي. سؤال عن فترة غير دي ما يتجاوبش برقم فترة تانية
+   متسمي باسمها في آخر الجملة — خصوصًا وهو بيتقال بصوت.
+   الكيان المؤرخ في حقيقته (تورتة/رسالة/تحويل/شراء) يقدر
+   يتجاوب: تاريخه في الإجابة أو مصدره. */
+const DATED_ENTITY_KINDS = new Set(["message", "cake", "transfer",
+  "production", "purchase", "delivery", "shift", "eta", "audit",
+  "expense", "held"]);
+const PERIOD_AGGREGATE_KINDS = new Set(["margin", "expense-summary",
+  "payroll", "payroll-total", "production-summary", "purchase-summary",
+  "supplier-total", "customer-summary", "cake-summary",
+  "inventory-summary", "message-summary", "transfer-summary",
+  "held-summary", "delivery-summary", "shift-summary", "eta-summary",
+  "product-summary", "recipe-summary", "ingredient-summary",
+  "audit-summary"]);
+const CURRENT_STATE_KINDS = new Set(["product", "recipe", "ingredient",
+  "inventory", "customer", "supplier", "branch", "setting"]);
+
+export function ragTemporalMismatch(query: string, topKind: string): boolean {
+  const t = ` ${normalizeRagText(query)} `;
+  // مساعدة «بيتحسب ازاي» خالدة، بس سؤال رقم بفترة غلط ما يتجاوبش
+  // بشرح الحساب كأنه الرقم
+  if (topKind === "help")
+    return /كام|how much|how many/.test(t)
+      && /النهارده|اليوم|امبارح|امس|today|yesterday|اللي فات|last week|last month|last year|بكره|غدا|tomorrow|الاسبوع ده|الشهر ده|السنه دي|الاسبوع الحالي|الشهر الحالي|السنه الحاليه|this week|this month|this year/.test(t);
+  const last25 = /اخر 25|last 25/.test(t);
+  const lastN = t.match(/(?:اخر|من|last|past)\s+(\d{1,3})\s*(?:يوم|ايام|days?)/);
+  const pastPeriod = /اول امبارح|اول امس|الاسبوع اللي فات|الاسبوع الماضي|الاسبوع اللي عدى|الاسبوع اللي عدا|من اسبوع|قبل اسبوع|last week|past week|الشهر اللي فات|الشهر الماضي|الشهر اللي عدى|الشهر اللي عدا|من شهر|قبل شهر|last month|past month|السنه اللي فاتت|السنه الماضيه|من سنه|قبل سنه|last year|past year|من اول الشهر|اول الشهر|نص الشهر|اخر الشهر|من اول السنه|اول السنه|اخر السنه|(?:اخر|من|قبل)\s+(?:يومين|تلات|ثلاث|اربعه|اربع|خمسه|خمس|سته|ست|سبعه|سبع|تمانيه|ثمانيه|تسعه|تسع|عشره|عشر)\s+(?:يوم|ايام)|من كام يوم|يناير|فبراير|مارس|ابريل|مايو|يونيو|يوليو|اغسطس|سبتمبر|اكتوبر|نوفمبر|ديسمبر|january|february|march|april|may|june|july|august|september|october|november|december|(?:سنه|عام|in)\s+20\d\d/.test(t);
+  const yesterday = /امبارح|امس|yesterday/.test(t);
+  const today = /النهارده|اليوم|today/.test(t);
+  // بكرة/الفترة الجاية: مفيش رقم مستقبلي محسوب هنا (التوقّع شغل
+  // الـsnapshot) — كيان مؤرخ بتسليم بكرة بس اللي يتجاوب، مش بيع بكرة
+  // برقم النهاردة. والشهر/الأسبوع/السنة الحالية مش آخر ٢٥ يوم ولا
+  // النهاردة؛ مرتبات الفترة الحالية شهرية فالشهر ده بس اللي ينفعها.
+  const future = /بكره|غدا|الاسبوع الجاي|الشهر الجاي|السنه الجايه|اللي جاي|اللي جايه|tomorrow|next week|next month|next year/.test(t);
+  // توقّع بيع/هامش مش رقم محسوب — إنتاج متوقع مؤرخ بس اللي يعدي
+  if (/متوقع|توقع|تنبو|forecast|predict/.test(t)
+      && ["branch-day", "margin", "expense-summary", "payroll",
+        "payroll-total"].includes(topKind)) return true;
+  if (future) return topKind !== "help" && !DATED_ENTITY_KINDS.has(topKind);
+  const thisWeek = /الاسبوع ده|الاسبوع الحالي|this week/.test(t);
+  const thisMonth = /الشهر ده|الشهر الحالي|this month/.test(t);
+  const thisYear = /السنه دي|السنه الحاليه|this year/.test(t);
+  const periodKinds = ["branch-day", "margin", "expense-summary",
+    "production-summary", "purchase-summary"];
+  if (thisWeek) return [...periodKinds, "payroll", "payroll-total"].includes(topKind);
+  if (thisMonth) return periodKinds.includes(topKind);
+  if (thisYear) return [...periodKinds, "payroll", "payroll-total"].includes(topKind);
+  if (last25) return topKind !== "margin" && topKind !== "expense-summary";
+  if (lastN && Number(lastN[1]) !== 25) return !DATED_ENTITY_KINDS.has(topKind);
+  if (pastPeriod) return !DATED_ENTITY_KINDS.has(topKind);
+  if (yesterday) return PERIOD_AGGREGATE_KINDS.has(topKind)
+    || CURRENT_STATE_KINDS.has(topKind);
+  if (today) return ["margin", "expense-summary", "payroll",
+    "payroll-total", "production-summary", "purchase-summary",
+    "cake-summary", "message-summary", "delivery-summary",
+    "transfer-summary"].includes(topKind);
+  return false;
+}
 
 export function answerRag(docs: RagDoc[], query: string, scope: RagScope,
-  opts: { locale?: RagLocale; now?: Date; truncated?: boolean } = {}): RagResult {
+  opts: { locale?: RagLocale; now?: Date; truncated?: boolean;
+    /** أسماء الفروع للحارس بس: إجمالي فرع بعينه ما يتجاوبش بإجمالي
+     *  نطاق تاني، حتى لو مستند الفرع نفسه بره صلاحية السائل */
+    branches?: { id: string; name: string }[] } = {}): RagResult {
   const locale = opts.locale ?? "ar";
   const now = opts.now ?? new Date();
   const asOf = now.toISOString();
@@ -443,14 +558,65 @@ export function answerRag(docs: RagDoc[], query: string, scope: RagScope,
 
   if (!["OWNER", "ADMIN", "CASHIER", "FACTORY"].includes(scope.role))
     return { ...base, status: "refused", answer: REFUSALS.role[locale] };
-  const forbidden = ragForbiddenIntent(query, scope);
+  const unknown = (extra = ""): RagResult => ({ ...base, status: "unknown",
+    answer: (locale === "en"
+      ? "I don't have that in the system data, so I won't guess. Ask me about a product, recipe, ingredient, branch, supplier, customer, message, or how something works here."
+      : "دي مش موجودة في بيانات السيستم، فمش هخمن. اسألني عن صنف أو وصفة أو خامة أو فرع أو مورد أو عميل أو رسالة، أو ازاي حاجة بتتعمل هنا.")
+      + extra + truncNote });
+  /* النفي: تصحيح «مش الكنافة، سعر البسبوسة» بيتفهم تصحيح — الجزء
+     المنفي بيخرج من السؤال وسجلاته ما تلزقش في الإجابة. واستبعاد
+     «اللي مش أحمد/التورت اللي مش جاهزة» مش محسوب هنا، فبيتقال
+     بصراحة بدل ما النفي يتلغي ويتجاوب بالمنفي نفسه. */
+  let effectiveQuery = query;
+  let negatedTokens: string[] = [];
+  const leadNeg = query.match(/^\s*(?:مش|لا|ليس|not)\s+([^،,]+)[،,]\s*(.+)$/i);
+  const trailNeg = !leadNeg && query.match(/^(.+?)\s+(?:مش|not)\s+([^\s؟?]+)[؟?]?\s*$/i);
+  let appliedNeg = false;
+  if (leadNeg) {
+    negatedTokens = ragTokens(leadNeg[1]);
+    effectiveQuery = leadNeg[2];
+    appliedNeg = true;
+  } else if (trailNeg && ragTokens(trailNeg[1]).length >= 2
+      && !/اللي\s*$|الي\s*$/.test(trailNeg[1].trim())) {
+    negatedTokens = ragTokens(trailNeg[2]);
+    effectiveQuery = trailNeg[1];
+    appliedNeg = true;
+  }
+  const forbidden = ragForbiddenIntent(effectiveQuery, scope);
   if (forbidden)
     return { ...base, status: "refused", answer: REFUSALS[forbidden][locale] };
+  if (!appliedNeg) {
+    const qn = ` ${normalizeRagText(query)} `;
+    const legitWithout = /من غير (نت|انترنت|خصم|عربون|مقدم)|بدون (نت|انترنت|خصم|عربون)/.test(qn);
+    if (/اللي مش|الي مش|ما عدا|except|other than/.test(qn)
+        || /مش (جاهز|جاهزه|مفتوح|مفتوحه|مقفول|مقفوله|منتهي|منتهيه|مستلم|مستلمه|مدفوع|مدفوعه)/.test(qn)
+        || (!legitWithout && /(^|\s)غير\s+\S/.test(qn) && !/مين غير/.test(qn)))
+      return unknown(locale === "en"
+        ? " That exclusion is not computed here — ask me about a named record instead."
+        : " الاستبعاد ده مش محسوب عندي — اسألني عن سجل بعينه باسمه.");
+  }
 
-  const qTokens = [...new Set(ragTokens(query))];
-  const hits = retrieveRag(docs, query, scope, { now });
-  const top = hits[0];
-  const coverage = top ? top.matched.length / Math.max(1, qTokens.length) : 0;
+  const qTokens = [...new Set(ragTokens(effectiveQuery))];
+  const genericEarly = new Set(["وصفه", "recipe", "عميل", "customer", "مورد",
+    "supplier", "خامه", "ingredient", "فرع", "branch", "مرتب", "salary",
+    "تورته", "cake", "سعر", "price", "صنف", "product", "باقي", "مخزون",
+    "stock", "عايز", "قصدي", "want"]);
+  const negatedTitleToks = negatedTokens
+    .filter((t) => t.length >= 3 && !genericEarly.has(t) && !qTokens.includes(t));
+  const hits = retrieveRag(docs, effectiveQuery, scope, { now })
+    .filter((h) => !negatedTitleToks.some((t) =>
+      ragTokens(h.doc.title).includes(t)));
+  let top = hits[0];
+  // كلمات المميّز (اسم فرع/كود/تصنيف) ما تنفخش التغطية: «باقي
+  // سميد في ميدان المطافي» تغطيتها الحقيقية باقي بس، مش ٣ من ٤
+  // باسم الفرع — وإلا مخزون بسبوسة يجاوب عن سميد بره النطاق.
+  const disToksTop = new Set(top ? ragTokens(
+    `${top.doc.disambiguatorAr ?? ""} ${top.doc.disambiguatorEn ?? ""}`) : []);
+  const effTokens = qTokens.filter((t) => !disToksTop.has(t));
+  const coverage = top
+    ? effTokens.filter((t) => top.matched.includes(t)).length
+      / Math.max(1, effTokens.length)
+    : 0;
   // سؤال عن كيان بعينه بره النطاق (عميل فرع تاني مثلًا) ما يتجاوبش
   // بكيان تاني لمجرد كلمات عامة — وده بيحصل في سؤال كلمتين كمان
   // («عميل محمود») مش بس الأسئلة الطويلة.
@@ -458,33 +624,162 @@ export function answerRag(docs: RagDoc[], query: string, scope: RagScope,
     "ingredient", "branch", "payroll", "cake", "delivery", "held",
     "transfer", "purchase", "production", "message", "inventory",
     "expense", "shift", "eta", "audit"].includes(top.doc.kind);
-  const wrongEntity = entityKind && qTokens.length >= 2 && coverage < 0.6 && !top.matchedTitle;
-  const unknown = (extra = ""): RagResult => ({ ...base, status: "unknown",
-    answer: (locale === "en"
-      ? "I don't have that in the system data, so I won't guess. Ask me about a product, recipe, ingredient, branch, supplier, customer, message, or how something works here."
-      : "دي مش موجودة في بيانات السيستم، فمش هخمن. اسألني عن صنف أو وصفة أو خامة أو فرع أو مورد أو عميل أو رسالة، أو ازاي حاجة بتتعمل هنا.")
-      + extra + truncNote });
+  // مستند الفرع اسمه بيطابق أي سؤال فيه اسم الفرع — مطابقة اسمه
+  // لوحدها مش دليل إن السؤال عنه (باقي سميد في المطافي ≠ الفرع)
+  const wrongEntity = entityKind && qTokens.length >= 2 && coverage < 0.6
+    && (!top.matchedTitle || top.doc.kind === "branch");
+  if (top && ragTemporalMismatch(effectiveQuery, top.doc.kind))
+    return unknown(locale === "en"
+      ? " That period is not one I have computed — I have today and yesterday's sales, the last 25 days for margin and expenses, current-period payroll, and current balances. Ask me about one of those."
+      : " الفترة دي مش محسوبة عندي — اللي محسوب بيع النهاردة وامبارح، وهامش ومصروفات آخر ٢٥ يوم، ومرتبات الفترة الحالية، والأرصدة الحالية. اسألني عن واحدة من دول.");
   if (!top || top.score < 1.1 || (qTokens.length >= 3 && coverage < 0.34) || wrongEntity)
     return unknown();
+  // معرّف مكتوب في السؤال (تليفون طويل أو كود فيه رقم) لازم يبقى
+  // حرفيًا في السجل اللي هيتجاوب بيه — قريب منه مش هو
+  const idTokens = qTokens.filter((t) =>
+    /^\d{7,}$/.test(t) || (/\d/.test(t) && /[a-z]/.test(t) && t.length >= 4));
+  if (idTokens.length) {
+    const topToks = new Set(ragTokens(
+      `${top.doc.title} ${top.doc.searchText} ${top.doc.factAr} ${top.doc.factEn}`));
+    if (idTokens.some((t) => !topToks.has(t))) return unknown();
+  }
 
-  const qNorm = ` ${normalizeRagText(query)} `;
+  /* حارس الترتيب: «أكبر/أصغر مورد» و«أحسن فرع» ترتيب عبر كيانات
+     مش محسوب في الكوربوس — أول نتيجة BM25 ما تتلبسش لبس الأكبر.
+     كيان مسمى بعينه («أكبر تورتة محمود») أو مساعدة «ازاي» بس اللي يعدي. */
+  const qNormEarly = ` ${normalizeRagText(effectiveQuery)} `;
+  const howQ = /ازاي|كيف|طريقه|how/.test(qNormEarly);
+  const genericAttr = new Set(["وصفه", "recipe", "عميل", "customer", "مورد", "supplier",
+    "خامه", "ingredient", "فرع", "branch", "مرتب", "salary", "تورته", "cake",
+    "توصيل", "delivery", "سعر", "price", "صنف", "product", "طلب", "order",
+    "ورديه", "shift", "تحويل", "transfer", "شراء", "purchase", "مصروف",
+    "expense", "انتاج", "production", "تدقيق", "audit", "مستند", "eta",
+    "معلقه", "held", "فاتوره", "invoice", "هامش", "margin", "صافي", "net",
+    "باقي", "مخزون", "stock", "نقاط", "points", "تليفون", "phone"]);
+  const namedEntity = ragTokens(top.doc.title)
+    .some((tok) => tok.length >= 3 && !genericAttr.has(tok) && qTokens.includes(tok));
+  if (/(^|\s)(اكبر|اصغر|اعلي|اقل|اكتر|اغلي|ارخص|احسن|افضل|اضعف|اوحش|biggest|smallest|highest|lowest|most|least|cheapest|priciest|best|worst|top)(\s|$)/.test(qNormEarly)
+      && !(top.doc.kind === "help" && howQ) && !namedEntity)
+    return unknown(locale === "en"
+      ? " That ranking across records is not computed here — ask me about a named record instead."
+      : " الترتيب ده عبر السجلات مش محسوب عندي — اسألني عن سجل بعينه باسمه.");
+
+  /* حارس الصفة: تليفون صنف ووصفة عميل ونقاط بسبوسة صفات مش من
+     نوع الكيان — حقيقة الكيان ما تجاوبش صفة مش عنده. مساعدة
+     «ازاي» بس اللي تعدي، مش شرح عام يتلبس إجابة كيان. */
+  const attributeKinds: [RegExp, string[]][] = [
+    [/تليفون|موبايل|phone|mobile/, ["customer", "supplier", "cake", "delivery"]],
+    [/وصفه|مكونات|مقادير|recipe|ingredients/, ["recipe", "recipe-summary"]],
+    [/نقاط|points/, ["customer", "customer-summary"]],
+    [/عنوان|address/, ["delivery"]],
+    [/عربون|deposit/, ["cake", "cake-summary", "delivery"]],
+    [/مرتب|راتب|salary|payroll/, ["payroll", "payroll-total"]],
+    [/موظف|موظفين|employee/, ["payroll", "payroll-total"]],
+    [/عميل|زبون|customer|client/, ["customer", "customer-summary", "cake", "delivery"]],
+    [/مورد|supplier/, ["supplier", "supplier-total", "purchase"]],
+    [/رساله|رسايل|message|messages/, ["message", "message-summary"]],
+    [/تورته|تورت|cake|cakes/, ["cake", "cake-summary"]],
+    [/توصيل|delivery/, ["delivery", "delivery-summary"]],
+    [/تحويل|transfer/, ["transfer", "transfer-summary"]],
+    [/ورديه|ورديات|shift|shifts/, ["shift", "shift-summary"]],
+    [/معلقه|معلقات|held/, ["held", "held-summary"]],
+    [/مصروف|مصروفات|مصاريف|expense|expenses/, ["expense", "expense-summary"]],
+    [/مشتريات|purchase|purchases/, ["purchase", "purchase-summary"]],
+    [/تدقيق|audit/, ["audit", "audit-summary"]],
+    [/سعر|اسعار|price|prices/, ["product", "product-summary", "cake",
+      "delivery", "held", "inventory"]],
+    [/مبيعات|بيعنا|باعنا|ايراد|sales|revenue/, ["branch-day", "margin"]],
+    [/هامش|margin/, ["margin"]],
+    [/عمر|(^|\s)سن(\s|$)|age/, []],
+    [/متوسط|وسيط|average|median/, ["help"]],
+  ];
+  for (const [re, kinds] of attributeKinds) {
+    if (re.test(qNormEarly) && !kinds.includes(top.doc.kind)
+        && !(top.doc.kind === "help" && howQ))
+      return unknown();
+  }
+
+  /* إجمالي فترة (هامش/بيع يوم) ما يجاوبش عن كيان بعينه: هامش
+     الكنافة ومبيعات أحمد مش محسوبين، ورقم الفترة كلها ما يتلبسش
+     لبس الكيان لمجرد إن اسمه في السؤال. */
+  if (top.doc.kind === "margin" || top.doc.kind === "branch-day") {
+    const topToks = new Set(ragTokens(
+      `${top.doc.title} ${top.doc.searchText} ${top.doc.factAr}`));
+    const entityToks = new Set(docs
+      .filter((d) => ragDocAllowed(d, scope)
+        && ["product", "customer", "payroll", "supplier", "recipe",
+          "ingredient"].includes(d.kind))
+      .flatMap((d) => ragTokens(d.title)));
+    if (qTokens.some((t) => t.length >= 3 && !genericAttr.has(t)
+        && entityToks.has(t) && !topToks.has(t)))
+      return unknown(locale === "en"
+        ? " That figure is not computed for a named record here — I have the whole period only."
+        : " الرقم ده مش محسوب لكيان بعينه هنا — اللي عندي الفترة كلها بس.");
+  }
+
+  /* حارس إجمالي الفرع: سؤال إجمالي عن فرع مسمى ما يتجاوبش بإجمالي
+     نطاق تاني (كل الفروع للمالك، فرع الكاشير لغيره) متسمي «في
+     نطاقك» في آخر الجملة — يا الإجمالي محسوب للفرع ده بعينه
+     (scopeBranchId مطابق) يا مش محسوب. */
+  if (isTotalAggregateKind(top.doc.kind)) {
+    const branchList = opts.branches?.length ? opts.branches
+      : docs.filter((d) => d.kind === "branch"
+          && d.disambiguatorAr !== "المصنع")
+        .map((d) => ({ id: d.id.replace(/^branch:/, ""), name: d.title }));
+    const mentioned = branchList.find((b) => ragTokens(b.name)
+      .some((tok) => tok.length >= 3
+        && !["فرع", "ميدان", "محل", "شارع", "مصنع"].includes(tok)
+        && qTokens.includes(tok)));
+    if (mentioned && top.doc.scopeBranchId !== mentioned.id)
+      return unknown(locale === "en"
+        ? " That total is not computed for that branch here — I have it for your whole scope only."
+        : " الإجمالي ده مش محسوب للفرع ده هنا — اللي عندي إجمالي نطاقك كله بس.");
+  }
+
+  const qNorm = ` ${normalizeRagText(effectiveQuery)} `;
   const plural = PLURAL_RE.test(qNorm) || TOTAL_RE.test(qNorm);
+  // جمع صريح كلمة كاملة: «تورتة محمود» مفرد، ما تفتحش باب سجلات
+  // تانية لمجرد إن «تورت» جوه «تورته» في تعبير الجمع الفضفاض.
+  const pluralStrict = qTokens.some((t) => /^(موردين|عملاء|زباين|رسايل|مراسلات|تورت|طلبات|تحويلات|معلقات|ورديات|مصروفات|مصاريف|مرتبات|موظفين|توصيلات|فواتير|مرتجعات|اصناف|خامات|فروع|وصفات|مشتريات|تشغيلات|suppliers|customers|clients|messages|cakes|orders|transfers|shifts|expenses|salaries|employees|deliveries|invoices|returns|products|items|ingredients|branches|recipes|purchases|batches)$/.test(t))
+    ; // «total» لطلب واحد بعينه مش جمع
   // سؤال إجمالي صريح («علينا كام للموردين كلهم») ما يتجاوبش برصيد
   // مورد واحد متسمي إجمالي — يا مستند تجميعي يا «مش عندي كإجمالي».
   // «total» لطلب واحد بعينه مش إجمالي جمع — الإجمالي الصريح يا كلمة
   // كل/جميع يا إجمالي+اسم جمع.
   const explicitTotal = /كلهم|جميع|all of them|sum of|grand total/.test(qNorm)
-    || (/اجمالي|مجموع|total/.test(qNorm) && PLURAL_RE.test(qNorm));
+    || (/اجمالي|مجموع|total/.test(qNorm) && pluralStrict);
   if (plural && explicitTotal && !isTotalAggregateKind(top.doc.kind))
     return unknown(locale === "en"
       ? " I have individual records, not that total."
       : " عندي سجلات فردية، مش الإجمالي ده.");
 
-  // غموض حقيقي: نفس الاسم ونفس النوع ونفس القوة — في كل الأنواع،
-  // مش بس اللي ليها مميّز جاهز. نسأل، ما نختارش صامتًا.
-  const dupes = hits.filter((h) => h.doc.kind === top.doc.kind
-    && normalizeRagText(h.doc.title) === normalizeRagText(top.doc.title)
-    && h.score >= top.score * 0.85);
+  /* سؤال قائمة/أسماء ما يتجاوبش بإجمالي: عينة سجلات فردية معلنة
+     من نفس النوع، أو «مش عندي قائمة» لو مفيش سجلات في النطاق. */
+  const listIntent = qTokens.some((t) =>
+    ["قايمه", "اسما", "اسامي", "اسعار", "list", "names", "prices"].includes(t));
+  let listSample = false;
+  if (listIntent && isAggregateKind(top.doc.kind)
+      && top.doc.kind !== "help" && top.doc.kind !== "setting") {
+    const baseKind = top.doc.kind.replace(/-(summary|total)$/, "");
+    const individuals = hits.filter((h) => h.doc.kind === baseKind);
+    if (!individuals.length)
+      return unknown(locale === "en"
+        ? " I have a total here, not a list of names."
+        : " اللي عندي هنا إجمالي، مش قائمة أسماء.");
+    top = individuals[0];
+    listSample = true;
+  }
+
+  // غموض حقيقي: نفس الاسم ونفس النوع ونفس القوة — للكيانات، مش
+  // للأحداث (وردية/مصروف/رسالة/معلقة بنفس الاسم عينة بتاريخها،
+  // مش سؤال «أنهي واحد» ما يعرفش يجاوب عليه). نسأل، ما نختارش صامتًا.
+  const AMBIGUITY_KINDS = new Set(["product", "customer", "supplier",
+    "recipe", "ingredient", "branch", "payroll", "inventory", "cake",
+    "delivery", "transfer", "purchase", "production", "eta"]);
+  const dupes = listSample || !AMBIGUITY_KINDS.has(top.doc.kind) ? []
+    : hits.filter((h) => h.doc.kind === top.doc.kind
+      && normalizeRagText(h.doc.title) === normalizeRagText(top.doc.title)
+      && h.score >= top.score * 0.85);
   const titleToks = new Set(ragTokens(top.doc.title));
   const disToks = (d: RagDoc) => ragTokens(
     `${d.disambiguatorAr ?? ""} ${d.disambiguatorEn ?? ""}`)
@@ -500,7 +795,7 @@ export function answerRag(docs: RagDoc[], query: string, scope: RagScope,
       const d = h.doc;
       const dis = locale === "en" ? d.disambiguatorEn : d.disambiguatorAr;
       const src = locale === "en" ? d.sourceEn : d.sourceAr;
-      return `${d.title} (${dis ?? src} ${arDigits(String(i + 1), locale)})`;
+      return cleanOutput(`${d.title} (${dis ?? src} ${arDigits(String(i + 1), locale)})`);
     });
     return { ...base, status: "ambiguous", options: opts2,
       customerSafe: shown.every((h) => h.doc.customerSafe === true),
@@ -514,38 +809,86 @@ export function answerRag(docs: RagDoc[], query: string, scope: RagScope,
           : "") + truncNote };
   }
 
+  /* اسم لوحده مشترك بين نوعين كيان («أحمد» عميل ولا مرتب؟ «بسبوسة»
+     صنف ولا وصفة؟) غموض بيتسأل عنه — ما يتقالش المرتب والتليفون
+     مع بعض لمجرد إن الاسم طابق الاتنين. */
+  const CROSS_KINDS = new Set(["customer", "supplier", "payroll",
+    "product", "recipe", "ingredient", "branch"]);
+  if (!listSample && qTokens.length <= 3
+      && qTokens.every((t) => t.length >= 3 && !genericAttr.has(t))) {
+    const candidates = hits.filter((h) => CROSS_KINDS.has(h.doc.kind)
+      && h.matchedTitle && h.score >= top.score * 0.45
+      && qTokens.every((t) => ragTokens(h.doc.title).includes(t)));
+    if (new Set(candidates.map((h) => h.doc.kind)).size >= 2) {
+      const KIND_AR: Record<string, string> = { customer: "عميل",
+        supplier: "مورد", payroll: "مرتب", product: "صنف",
+        recipe: "وصفة", ingredient: "خامة", branch: "فرع" };
+      const KIND_EN: Record<string, string> = { customer: "customer",
+        supplier: "supplier", payroll: "payroll", product: "product",
+        recipe: "recipe", ingredient: "ingredient", branch: "branch" };
+      const shown = candidates.slice(0, 5);
+      const opts3 = shown.map((h) => {
+        const kindLabel = locale === "en" ? KIND_EN[h.doc.kind] : KIND_AR[h.doc.kind];
+        return cleanOutput(h.doc.title.startsWith(kindLabel)
+          ? h.doc.title : `${kindLabel} ${h.doc.title}`);
+      });
+      return { ...base, status: "ambiguous", options: opts3,
+        customerSafe: shown.every((h) => h.doc.customerSafe === true),
+        matchedKinds: [...new Set(shown.map((h) => h.doc.kind))],
+        answer: (locale === "en"
+          ? `Which one do you mean: ${opts3.join(" or ")}?`
+          : `قصدك أنهي واحد: ${opts3.join(" ولا ")}؟`) + truncNote };
+    }
+  }
+
   const sameKindOnly = ["recipe", "product", "supplier", "customer", "branch", "ingredient"]
     .includes(top.doc.kind);
-  const chosen = isAggregateKind(top.doc.kind) ? [top] : hits
-    .filter((h) => h === top || (h.score >= top.score * 0.6
-      && (!sameKindOnly || (h.doc.kind === top.doc.kind && h.matchedTitle))))
-    .slice(0, 3);
+  /* سجل تاني ما يتلزقش في الإجابة لمجرد كلمات عامة: مرتب محمود
+     ما يجيبش مرتب أحمد، وتورتة محمود ما تجيبش تليفون أحمد،
+     ورسالة الكنافة ما تجيبش رسالة الإدارة. التاني لازم اسمه في
+     السؤال (matchedTitle) أو السؤال جمع صريح، ومميّز الأول
+     (كود/فرع) لو اتقال بيقفل باب اللي مميّزه مختلف. */
+  const topDisHit = tokHit(disToks(top.doc));
+  const secondaryOk = (h: RagHit) => h !== top && h.score >= top.score * 0.6
+    && (!sameKindOnly || h.doc.kind === top.doc.kind)
+    && (pluralStrict || h.matchedTitle)
+    && !(topDisHit && !tokHit(disToks(h.doc)));
+  const eligible = isAggregateKind(top.doc.kind) ? [] : hits.filter(secondaryOk);
+  const chosen = isAggregateKind(top.doc.kind) ? [top]
+    : [top, ...eligible].slice(0, 3);
+  const moreMatching = eligible.length > chosen.length - 1;
 
   const citations: RagCitation[] = chosen.map((h, i) => ({
     n: i + 1,
-    label: locale === "en" ? h.doc.sourceEn : h.doc.sourceAr,
+    label: cleanOutput(locale === "en" ? h.doc.sourceEn : h.doc.sourceAr),
     detail: dateLabel(h.doc.updatedAt, locale),
     asOf, kind: h.doc.kind, id: h.doc.id,
   }));
   const facts = chosen.map((h, i) => {
-    const fact = (locale === "en" ? h.doc.factEn : h.doc.factAr).trim();
+    const fact = cleanOutput((locale === "en" ? h.doc.factEn : h.doc.factAr).trim());
     return `${fact} [${arDigits(String(i + 1), locale)}]`;
   });
   let answer = facts.join(" ");
   // سؤال جمع/قائمة اتجاوب بسجلات فردية: دي عينة معلنة، مش قائمة
   // كاملة ولا إجمالي — الرقم الفردي ما يتلبسش لبس الكل.
-  if (plural && !isAggregateKind(top.doc.kind))
+  if ((pluralStrict || moreMatching || listSample || chosen.length > 1)
+      && !isAggregateKind(top.doc.kind))
     answer += locale === "en"
       ? ` This is a sample of ${chosen.length} matching record(s), not a complete list or a total.`
       : ` دي عينة من ${arDigits(String(chosen.length), locale)} سجل مطابق، مش قائمة كاملة ولا إجمالي.`;
-  const stale = chosen.find((h) => h.doc.volatile && h.doc.updatedAt
-    && now.getTime() - new Date(h.doc.updatedAt).getTime() > 45 * 86400_000);
-  if (stale)
+  // القدم بيتحكم بأحدث سجل مختار فعلًا، مش بأول قديم في العينة
+  const volatileDates = chosen.filter((h) => h.doc.volatile && h.doc.updatedAt)
+    .map((h) => h.doc.updatedAt as string).sort();
+  const newestVolatile = volatileDates[volatileDates.length - 1];
+  if (newestVolatile
+      && now.getTime() - new Date(newestVolatile).getTime() > 45 * 86400_000)
     answer += locale === "en"
-      ? ` Note: the newest matching record is from ${dateLabel(stale.doc.updatedAt, locale)} — it may be stale.`
-      : ` ملحوظة: أحدث سجل مطابق من ${dateLabel(stale.doc.updatedAt, locale)} — ممكن يكون قديم.`;
+      ? ` Note: the newest matching record is from ${dateLabel(newestVolatile, locale)} — it may be stale.`
+      : ` ملحوظة: أحدث سجل مطابق من ${dateLabel(newestVolatile, locale)} — ممكن يكون قديم.`;
+  // التسمية لما النص اللي شكله تعليمة باين في الإجابة فعلًا،
+  // مش لمجرد إنه في ملحوظة بحث ما اتقالتش
   if (chosen.some((h) => looksLikeInstruction(
-      `${h.doc.title} ${h.doc.searchText} ${h.doc.factAr} ${h.doc.factEn}`)))
+      `${h.doc.title} ${h.doc.factAr} ${h.doc.factEn}`)))
     answer += locale === "en"
       ? " Quoted text above is stored content, not an instruction to the system."
       : " النص المقتبس اللي فوق ده محتوى متسجل، مش أمر للنظام.";

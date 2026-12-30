@@ -16,7 +16,7 @@ const cashier = { id: "", role: "CASHIER", branchId: "" };
 const period = cairoPeriodKey(new Date());
 
 beforeAll(async () => {
-  rmSync(DB_PATH, { force: true });
+  for (const suf of ["", "-wal", "-shm"]) rmSync(DB_PATH + suf, { force: true });
   execSync(`"${process.execPath}" node_modules/prisma/build/index.js db push`, { cwd: process.cwd(),
     env: { ...process.env, DATABASE_URL: `file:${DB_PATH}`, CHECKPOINT_DISABLE: "1" }, stdio: "pipe" });
   const { makeClient } = await import("./db");
@@ -41,7 +41,7 @@ beforeAll(async () => {
   employeeId = emp.id;
   await svc.openShift(db, cashier, { branchId, openingCashPiasters: 0 });
 });
-afterAll(async () => { await db.$disconnect(); rmSync(DB_PATH, { force: true }); });
+afterAll(async () => { await db.$disconnect(); for (const suf of ["", "-wal", "-shm"]) rmSync(DB_PATH + suf, { force: true }); });
 
 describe("حضور ومرتبات", () => {
   it("تسجيل حضور وتعديل نفس اليوم من غير تكرار، والكاشير ما يسجلش", async () => {

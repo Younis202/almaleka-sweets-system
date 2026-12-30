@@ -46,7 +46,7 @@
 npm ci                      # تثبيت مطابق للـlockfile بالحرف (مش npm install)
 npm run db:setup                    # قاعدة + بيانات تجريبية (محروس ضد الإعادة)
 npm run dev:demo                    # ديمو مثبّت على prisma/dev.db — localhost:3123
-npm test                            # ٢٨٨ اختبار في ٢٣ ملف (دومين + تكامل + تدقيق + RAG)
+npm test                            # ٣٥٠ اختبار في ٢٤ ملف (دومين + تكامل + تدقيق + RAG)
 npm run db:verify-seed              # فحص سلامة البيانات المتراكمة
 npm run build
 ```

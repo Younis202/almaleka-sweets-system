@@ -29,7 +29,7 @@ const signedSale = (idempotencyKey: string, prevHash: string, qtyMilli: number,
 };
 
 beforeAll(async () => {
-  rmSync(DB_PATH, { force: true });
+  for (const suf of ["", "-wal", "-shm"]) rmSync(DB_PATH + suf, { force: true });
   execSync(`"${process.execPath}" node_modules/prisma/build/index.js db push`, { cwd: process.cwd(),
     env: { ...process.env, DATABASE_URL: `file:${DB_PATH}`, CHECKPOINT_DISABLE: "1" }, stdio: "pipe" });
   const { makeClient } = await import("./db");
@@ -54,7 +54,7 @@ beforeAll(async () => {
   keyId = key.id;
   await svc.openShift(db, cashier, { branchId, openingCashPiasters: 0 });
 });
-afterAll(async () => { await db.$disconnect(); rmSync(DB_PATH, { force: true }); });
+afterAll(async () => { await db.$disconnect(); for (const suf of ["", "-wal", "-shm"]) rmSync(DB_PATH + suf, { force: true }); });
 
 describe("dead-letter: المسمومة ما تقفلش السلسلة", () => {
   it("سعر ملعوب فيه يروح مراجعة، واللي بعدها يعدّي، والإعادة بعد إصلاح السعر تنجح", async () => {

@@ -13,6 +13,9 @@ export async function askRag(q: string, locale: "ar" | "en",
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ q, locale, customerPresent }),
+      // خادم واقف ما يعلّقش الصوت على busy للأبد — مهلة وصدق بعدها
+      signal: typeof AbortSignal !== "undefined" && "timeout" in AbortSignal
+        ? AbortSignal.timeout(20000) : undefined,
     });
     const data = await res.json().catch(() => null) as
       (AskResponse & { ok?: boolean }) | null;

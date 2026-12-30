@@ -1,6 +1,6 @@
 "use client";
 /** وضع المدير: متابعة سريعة (اسأل + قرارات + رسايل مستنية) أو كامل (قنوات ومراسلات بقواعد). */
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useI18n, translateText } from "@/lib/i18n";
 import { Mic, Send, Check, CheckCheck, Crown, ArrowLeft, LayoutGrid, MessageSquare } from "lucide-react";
 import type { Snapshot, WorkMessageDTO } from "@/lib/types";
@@ -10,6 +10,7 @@ import { parseVoice } from "@/lib/domain/voice";
 import { messageCreateAction, messageAckAction, messageDoneAction, verifyPinAction, transferApproveAction } from "@/app/actions";
 import { useAction } from "./use-action";
 import { askRag, looksLikeRagQuestion, RagCitations } from "./rag-client";
+import { erxActions, erxBrief, erxExcellence } from "@/lib/domain/erx";
 import type { RagCitation } from "@/lib/domain/rag";
 
 const KIND: Record<string,string> = { ANNOUNCE:"إعلان", TASK:"مهمة", REQUEST:"طلب", ALERT:"تنبيه", NOTE:"ملحوظة" };
@@ -45,24 +46,8 @@ function matchEntities<T extends { name: string }>(list: T[], q: string): T[] {
 
 /** اللي مستني قرار المالك — مصدر واحد للبسيط والسؤال، عشان العدد ما يختلفش */
 export function decisionLines(data: Snapshot): {text:string;meta:string;screen:string;action:string;transferId?:string}[] {
-  const out:{text:string;meta:string;screen:string;action:string;transferId?:string}[]=[
-    ...data.transfers.filter(t=>t.status==="PENDING").map(t=>({text:`تحويل ${t.code} مستني اعتمادك`,meta:`${t.fromName} ← ${t.toName}`,screen:"branches",action:"اعتمد",transferId:t.id})),
-    ...data.transfers.filter(t=>t.status==="RECEIVED_DIFF").map(t=>({text:`تحويل ${t.code} وصل بفرق`,meta:`${t.fromName} ← ${t.toName}`,screen:"branches",action:"راجع"})),
-  ];
-  const late=data.cakes.filter(c=>c.status!=="DELIVERED"&&c.status!=="CANCELLED"&&new Date(c.pickupAt).getTime()<Date.now());
-  if(late.length) out.push({text:`${ar(late.length)} طلب تورتة متأخر عن ميعاده`,meta:late[0].branchName,screen:"cakes",action:"افتح الطلبات"});
-  if(data.owner.wastePct>data.wasteLimitBps/100) out.push({text:`الهالك ${pct(data.owner.wastePct,1)} فوق الحد ${pct(data.wasteLimitBps/100)}`,meta:"آخر ٢٥ يوم إنتاج",screen:"production",action:"راجع الهالك"});
-  const expired=data.inventory.find(i=>i.expiresAt&&new Date(i.expiresAt).getTime()<=Date.now()&&!i.isIngredient);
-  const exp=expired??data.inventory.find(i=>i.expiresAt&&new Date(i.expiresAt).getTime()<Date.now()+18*3600_000&&!i.isIngredient);
-  if(exp) out.push({text:expired?`${exp.itemName} — صلاحيته انتهت، اعزله`:`${exp.itemName} — صلاحيته بتخلص الليلة`,meta:exp.branchName,screen:"inventory",action:"راجع المخزون"});
-  const plan=data.ops.forecast.filter(f=>f.suggestedBatches!==null&&f.suggestedBatches>0);
-  if(plan.length) out.push({text:`خطة بكرة: ${plan.slice(0,2).map(f=>`${ar(f.suggestedBatches!)} تشغيلة ${f.productName}`).join("، ")}${plan.length>2?` ولسه ${ar(plan.length-2)} صنف`:""}`,meta:data.ops.wapePct!=null?`خطأ التوقّع WAPE آخر أسبوع ${pct(data.ops.wapePct,1)}`:"من بيع ٢٨ يوم والمخزون",screen:"production",action:"شوف الخطة"});
-  const reorder=data.ops.reorder[0];
-  if(reorder&&reorder.coverDays<5) out.push({text:`${reorder.name} يكفي ${ar(Math.round(reorder.coverDays))} أيام بس`,meta:`اطلب قبل ما يقف الإنتاج`,screen:"inventory",action:"اشتري خامات"});
-  const urgent=data.messages.filter(m=>m.status!=="DONE"&&m.priority==="URGENT")
-    .sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
-  if(urgent.length) out.push({text:`${ar(urgent.length)} رسالة عاجلة مستنية`,meta:`أقدمها: ${urgent[0].title}`,screen:"executive",action:"افتح المراسلات"});
-  return out;
+  /* ERX: طابور التنفيذ مرتّب بالأثر × الاستعجال — مصدر واحد للبسيط والسؤال */
+  return erxActions(data).map(a=>({text:a.text,meta:a.meta,screen:a.screen,action:a.action,transferId:a.transferId}));
 }
 export function answerQuestion(data: Snapshot, q: string): string {
   const raw = q.trim(); if (!raw) return "";
@@ -108,6 +93,9 @@ function answerOne(data: Snapshot, q: string): string {
     const urgent = open.filter(m=>m.priority==="URGENT").length;
     return `عندك ${ar(open.length)} رسالة مفتوحة${urgent?`، منهم ${ar(urgent)} عاجلة`:""}. أحدثهم: «${open[open.length-1].title}»، وأقدمهم: «${open[0].title}»${data.meta.truncated.messages?" (القائمة مسقوفة — فيه أقدم في المراسلات)":""}.`;
   }
+  if (has(/اهم حاجه|أهم حاجة|اعمل ايه دلوقتي|what matters most|next action/)) { const b=erxBrief(data);
+    return b.top.length ? `${b.headline} وبعدها ${b.top.slice(1).map(x=>x.text).join("، ")||"مفيش"}. تميّز التشغيل ${ar(b.excellence)} من ١٠٠.`
+      : "مفيش حاجة مستنية تنفيذ. تميّز التشغيل ١٠٠ من ١٠٠."; }
   if (has(/مستني قراري|قراراتي|محتاج قراري|needs my decision|decisions waiting/)) { const d=decisionLines(data);
     return d.length ? `عندك ${ar(d.length)} قرار مستني: ${d.slice(0,4).map(x=>x.text).join("؛ ")}.${d.length>4?` ولسه ${ar(d.length-4)} تحت في «مستني قرارك».`:""}` : "مفيش حاجة مستنية قرارك. الدنيا نضيفة."; }
   if (has(/كلمني عن النهارده|ملخص|اخبار الشغل|briefing|summary of today|how is today/) && !branchHits.length && !productHits.length) {
@@ -144,6 +132,11 @@ function answerOne(data: Snapshot, q: string): string {
   /* صنف بعينه: سعر/باقي/توقّع — والمكرر بالاسم يتعرض كله */
   if (productHits.length && has(/بكام|سعر|تمن|price|باقي|مخزون|عندنا|stock|left|توقع|بكره|forecast/)) {
     const branch = branchHits.length === 1 ? branchHits[0] : null;
+    // مدير مربوط: مخزون فرع تاني غايب من الـsnapshot مش صفر — السعر
+    // عام ويتجاوب، الباقي/التوقّع لفرع بره نطاقه ما يتخترعش صفر.
+    if (branch && scopeBranch && branch.id !== scopeBranch
+        && !has(/بكام|سعر|تمن|price/))
+      return `نطاقك ${data.branches.find(x=>x.id===scopeBranch)?.name ?? "فرعك"} بس — مخزون ${branch.name} مش في نطاقك.`;
     return productHits.map(p=>{
       if (has(/بكام|سعر|تمن|price/))
         return `${p.name}${productHits.length>1?` (${p.category})`:""}: ${egp(p.pricePiasters)} ج ${p.sellBy==="WEIGHT"?"الكيلو":p.sellBy==="BOX"?"العلبة":"القطعة"}.`;
@@ -255,7 +248,11 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
   /* المواضيع المعروفة بتتجاوب محليًا من الـsnapshot زي ما هي؛ سؤال
      وصفة/خامة/عميل/مساعدة أو سؤال المحلي ما عرفوش بيروح للـRAG على
      الخادم ويرجع بمصادره. الشكل المعتمد ما اتلمسش — مصادر تحت الإجابة بس. */
+  const askGen=useRef(0);
   const ask=async(text=q):Promise<string>=>{
+    // سؤال أحدث يبطل اللي قبله: إجابة بطيئة ما تدهسش إجابة سؤال
+    // اتسأل بعدها ولا تتقال بصوت على إنها جوابه
+    const gen=++askGen.current;
     const local=answerQuestion(data,text);
     const localMiss=local.startsWith("اسألني عن:");
     // عميل/طلب توصيل شغل RAG (بيانات كيان بعينه) — المحلي ما بيجاوبهمش،
@@ -266,6 +263,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
     const shown=(a:string)=>en?translateText(a):a;
     if(!ragQ && !localMiss){ const a=shown(local); setAns(a); setCitations([]); return a; }
     const rag=await askRag(text,en?"en":"ar");
+    if(gen!==askGen.current) return "";
     if(rag && rag.status!=="unknown"){ const a=shown(rag.answer);
       setAns(a); setCitations(rag.citations); return a; }
     if(rag && localMiss){ const a=shown(rag.answer); setAns(a); setCitations([]); return a; }
@@ -337,7 +335,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
             <div className="text-[21px] text-white/85">مبيعات الفترة</div>
             <div className="text-[clamp(48px,4.6vw,92px)] font-bold leading-tight mt-4">{egp(data.owner.monthSalesPiasters)} <span className="text-[36px] font-semibold">ج</span></div>
             <div className="grid grid-cols-2 2xl:grid-cols-4 gap-4 mt-6">
-              {[[ "قرارات مستنية", ar(decisions.length) ],[ "رسايل مفتوحة", ar(open.length) ],
+              {[[ "قرارات مستنية", ar(decisions.length) ],[ "تميّز التشغيل", ar(erxExcellence(data).score) ],
                 [ "الأدراج", `${egp(data.owner.drawerCashPiasters)} ج` ],
                 [ "ورديات مفتوحة", ar(data.shifts.filter(s=>s.status==="OPEN").length) ]].map(([l,v])=>(
                 <span key={l} className="block min-w-0 rounded-[20px] bg-white/13 px-4 sm:px-6 py-5">

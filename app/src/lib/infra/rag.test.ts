@@ -6,7 +6,7 @@ import type { PrismaClient } from "@/generated/prisma/client";
 /** RAG على قاعدة حقيقية: الصلاحية في الاستعلام نفسه — كاشير ما يوصلهوش
  *  هامش ولا وصفة ولا عميل فرع تاني، والمصنع ما يوصلهوش إيراد ولا درج،
  *  والنص المتسجل اللي شكله تعليمة يفضل بيانات مقتبسة. */
-const DB_PATH = "/tmp/almaleka-rag-test.db";
+const DB_PATH = `${process.env.TMPDIR ?? process.env.TEMP ?? "/tmp"}/almaleka-rag-test-${process.pid}.db`;
 process.env.DATABASE_URL = `file:${DB_PATH}`;
 let db: PrismaClient;
 let rag: typeof import("./rag");
@@ -17,7 +17,7 @@ let factoryUser: { id: string; name: string; role: "FACTORY"; branchId: string; 
 let branchA = "", branchB = "";
 
 beforeAll(async () => {
-  rmSync(DB_PATH, { force: true });
+  for (const suf of ["", "-wal", "-shm"]) rmSync(DB_PATH + suf, { force: true });
   execSync("npx prisma db push", { cwd: process.cwd(),
     env: { ...process.env, DATABASE_URL: `file:${DB_PATH}`, CHECKPOINT_DISABLE: "1" },
     stdio: "pipe" });
@@ -128,7 +128,7 @@ beforeAll(async () => {
     prevHash: "GENESIS", hash: "rag-hash-1", createdAt: new Date() } });
   await db.setting.create({ data: { key: "wasteLimitBps", value: "300" } });
 });
-afterAll(async () => { await db.$disconnect(); rmSync(DB_PATH, { force: true }); });
+afterAll(async () => { await db.$disconnect(); for (const suf of ["", "-wal", "-shm"]) rmSync(DB_PATH + suf, { force: true }); });
 
 describe("RAG server corpus — permission in the query", () => {
   it("owner recipe answer carries ingredients, cost and citation", async () => {
@@ -366,6 +366,29 @@ describe("إصلاحات RAG infra: نطاق مربوط وأرقام متسقة"
     expect(salTotal.citations[0].kind).toBe("payroll-total");
   });
 
+  it("حارس الفترة ومخزون الخامات: لا رقم فترة تانية ولا خامة للكاشير", async () => {
+    for (const q of ["بيعنا من أسبوع كام؟", "الهامش النهاردة كام؟",
+      "مصروفات امبارح كام؟"]) {
+      const r = await rag.askSystem(owner, q);
+      expect(r.status, q).toBe("unknown");
+      expect(r.answer, q).toContain("مش محسوبة");
+    }
+    expect((await rag.askSystem(owner, "هامش آخر ٢٥ يوم كام؟")).status)
+      .toBe("answered");
+    // خامة مخزنة في فرع الكاشير نفسه: ما تطلعش له من الاستعلام
+    const semolina = await db.ingredient.findFirstOrThrow({ where: { code: "semolina" } });
+    await db.inventoryBatch.create({ data: { branchId: branchA,
+      ingredientId: semolina.id, qtyMilli: 777000, unitCostPiasters: 4500,
+      totalCostPiasters: 3496500 } });
+    const c = await rag.askSystem(cashier, "باقي السميد في ميدان المطافي كام؟");
+    expect(c.status).not.toBe("answered");
+    expect(c.answer).not.toContain("٧٧٧");
+    expect(c.citations.some((x) => x.id.includes(":i:"))).toBe(false);
+    const f = await rag.askSystem(factoryUser, "باقي السميد في ميدان المطافي كام؟");
+    expect(f.status).toBe("answered");
+    expect(f.answer).toContain("٧٧٧");
+  });
+
   it("تاريخ الاستشهاد من السجل مش من دلوقتي، وbps خانتين في حد الهالك", async () => {
     await db.supplier.create({ data: { name: "مورد قديم مخصوص", phone: "01055555555",
       createdAt: new Date("2020-03-04T10:00:00Z") } });
@@ -377,5 +400,138 @@ describe("إصلاحات RAG infra: نطاق مربوط وأرقام متسقة"
     expect(w.status).toBe("answered");
     expect(w.answer).toContain("3.33%");
     expect(typeof w.truncated).toBe("boolean");
+  });
+});
+
+describe("RAG adversarial على كوربوس حقيقي: لا سجل تاني ولا إجمالي فرع غلط", () => {
+  it("تورتة/رسالة كيان ما تجيبش سجل كيان تاني معاها", async () => {
+    const cake = await rag.askSystem(owner, "تورتة أم يوسف باقيها كام؟");
+    expect(cake.status).toBe("answered");
+    expect(cake.answer).toContain("01011111111");
+    expect(cake.answer).not.toContain("01022222222");
+    expect(cake.answer).not.toContain("01033333333");
+    const msg = await rag.askSystem(owner, "رسالة الكنافة بتقول إيه؟");
+    expect(msg.status).toBe("answered");
+    expect(msg.answer).not.toContain("٩٩");
+  });
+
+  it("ترتيب/صفة/فترة/إجمالي فرع تاني: unknown من غير أرقام ملفقة", async () => {
+    for (const q of ["أكبر مورد علينا مين؟", "تليفون البسبوسة كام؟",
+      "بيعنا بكرة كام؟", "مبيعات الشهر ده كام؟"]) {
+      const r = await rag.askSystem(owner, q);
+      expect(r.status, q).toBe("unknown");
+      expect(r.citations, q).toHaveLength(0);
+    }
+    const otherBranch = await rag.askSystem(owner, "إجمالي نقاط عملاء الجارحي كام؟");
+    expect(otherBranch.status).toBe("unknown");
+    expect(otherBranch.answer).not.toContain("١٤٩");
+    const cashierOther = await rag.askSystem(cashier, "إجمالي نقاط عملاء الجارحي كام؟");
+    expect(cashierOther.status).toBe("unknown");
+    const boundOwn = await rag.askSystem(boundAdmin,
+      "إجمالي نقاط عملاء ميدان المطافي كام؟");
+    expect(boundOwn.status).toBe("answered");
+    expect(boundOwn.answer).toContain("٥٠");
+    expect(boundOwn.answer).not.toContain("٩٩");
+  });
+});
+
+describe("RAG adversarial infra round: تجميع ما بينقصش وصفر صريح وتاريخ حدث", () => {
+  it("إجمالي موردين وتورت: الدائن والزيادة ما ينقصوش المستحق لغيرهم", async () => {
+    const creditSupplier = await db.supplier.create({ data: {
+      name: "مورد دائن مخصوص", phone: "01066666666" } });
+    const sugar = await db.ingredient.findFirstOrThrow({ where: { code: "sugar" } });
+    await db.purchase.create({ data: { code: "PUR-CREDIT",
+      supplierId: creditSupplier.id, branchId: branchA, totalPiasters: 10000,
+      status: "RECEIVED",
+      lines: { create: [{ ingredientId: sugar.id, qtyMilli: 1000,
+        unitCostPiasters: 3800, lineTotalPiasters: 3800 }] } } });
+    await db.supplierPayment.create({ data: { supplierId: creditSupplier.id,
+      amountPiasters: 30000, method: "CASH" } });
+    const total = await rag.askSystem(owner, "علينا كام للموردين كلهم؟");
+    expect(total.status).toBe("answered");
+    expect(total.citations[0].kind).toBe("supplier-total");
+    // النور مستحق ٦٠٠ ج، والدائن ليه ٢٠٠ ج — المستحق ما يبقاش ٤٠٠ صافي
+    expect(total.answer).toContain("٦٠٠");
+    expect(total.answer).toContain("دائن");
+    expect(total.answer).toContain("٢٠٠");
+
+    await db.cakeOrder.create({ data: { code: "CAKE-OVER-OPEN",
+      customerName: "عميل زيادة مفتوحة", customerPhone: "01077777777",
+      description: "تورتة زيادة مفتوحة", branchId: branchA,
+      pickupAt: new Date(Date.now() + 86400_000), totalPiasters: 50000,
+      depositPiasters: 20000, collectedPiasters: 40000, status: "PREP" } });
+    const cakes = await rag.askSystem(owner, "إجمالي التورت المفتوحة كلها كام؟");
+    expect(cakes.status).toBe("answered");
+    expect(cakes.citations[0].kind).toBe("cake-summary");
+    // مفتوح: باقي ٤٠٠ + ٤٠٠، وزيادة ١٠٠ لوحدها — الباقي المستحق ٨٠٠ مش ٧٠٠
+    expect(cakes.answer).toContain("الباقي المستحق ٨٠٠");
+    expect(cakes.answer).toContain("زيادة");
+  });
+
+  it("صفر فرع صريح، وخامة بفروعها، وعدّ مخزون بمواضع فرع", async () => {
+    const stock = await rag.askSystem(owner, "باقي البسبوسة كام؟");
+    expect(stock.status).toBe("answered");
+    expect(stock.answer).toContain("المصنع ٠");
+    const ing = await rag.askSystem(factoryUser, "خامة السميد باقيها كام؟");
+    expect(ing.status).toBe("answered");
+    expect(ing.answer).toContain("٧٧٧");
+    expect(ing.answer).toContain("المصنع");
+    expect(ing.answer).toContain("٥٠");
+    const summary = await rag.askSystem(owner, "إجمالي المخزون كله كام؟");
+    expect(summary.status).toBe("answered");
+    expect(summary.answer).toContain("موضع");
+  });
+
+  it("اقتباس طويل بعلامة قص، وبيع مستقبلي بره هامش الفترة", async () => {
+    await db.workMessage.create({ data: { channel: "ALL", kind: "NOTE",
+      title: "رسالة طويلة مخصوصة", body: "تفصيل ".repeat(80),
+      branchId: branchA, createdById: owner.id, status: "OPEN" } });
+    const msg = await rag.askSystem(owner, "رسالة طويلة مخصوصة بتقول إيه؟");
+    expect(msg.status).toBe("answered");
+    expect(msg.answer).toContain("…");
+
+    await db.sale.create({ data: { code: "S-FUTURE", branchId: branchA,
+      totalPiasters: 999900, costPiasters: 1, idempotencyKey: "rag-future",
+      createdAt: new Date(Date.now() + 10 * 86400_000) } });
+    const margin = await rag.askSystem(owner, "هامش آخر ٢٥ يوم كام؟");
+    expect(margin.status).toBe("answered");
+    expect(margin.answer).not.toContain("٩٬٩٩٩");
+    expect(margin.answer).toContain("٣٬٣٣٣");
+  });
+
+  it("حدث مكرر: ورديتين ومصروفين بنفس الاسم عينة بتاريخ، مش غموض", async () => {
+    await db.shift.createMany({ data: [
+      { branchId: branchA, userId: cashier.id, status: "CLOSED",
+        openedAt: new Date(Date.now() - 86400_000),
+        closedAt: new Date(Date.now() - 3600_000),
+        countedCashPiasters: 500000, variancePiasters: 0 },
+      { branchId: branchA, userId: cashier.id, status: "OPEN",
+        openedAt: new Date() },
+    ] });
+    const shift = await rag.askSystem(owner, "وردية كاشير المطافي حالها إيه؟");
+    expect(shift.status).toBe("answered");
+    expect(shift.answer).toContain("لسه مفتوحة");
+    expect(shift.answer).toContain("٢٠٢٦");
+    await db.expense.createMany({ data: [
+      { category: "كهربا مخصوصة", amountPiasters: 111100, branchId: branchA,
+        createdAt: new Date(Date.now() - 5 * 86400_000) },
+      { category: "كهربا مخصوصة", amountPiasters: 222200, branchId: branchA,
+        createdAt: new Date() },
+    ] });
+    const expense = await rag.askSystem(owner, "مصروف كهربا مخصوصة كان كام؟");
+    expect(expense.status).toBe("answered");
+    expect(expense.answer).toContain("٢٬٢٢٢");
+    expect(expense.answer).toContain("١٬١١١");
+    expect(expense.answer).toContain("٢٠٢٦");
+  });
+
+  it("معرّف قريب ونية بضمير على كوربوس حقيقي", async () => {
+    const phone = await rag.askSystem(owner, "العميل اللي رقمه 01000000003 مين؟");
+    expect(phone.status).toBe("unknown");
+    expect(phone.answer).not.toContain("01000000001");
+    expect(phone.answer).not.toContain("01000000002");
+    const cost = await rag.askSystem(cashier, "البسبوسة تكلفتها كام؟");
+    expect(cost.status).toBe("refused");
+    expect(cost.citations).toHaveLength(0);
   });
 });

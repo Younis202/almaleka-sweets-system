@@ -102,3 +102,18 @@ describe("answerQuestion — أولوية موضوع/فرع/صنف/تاريخ", 
     expect(a).toContain("هامش آخر ٢٥ يوم");
   });
 });
+
+describe("answerQuestion — مدير مربوط ومخزون فرع تاني", () => {
+  it("الباقي لفرع بره النطاق مش صفر، والسعر العام بيتجاوب", () => {
+    const bound = { ...data, user: { id: "u2", name: "مدير المطافي", role: "ADMIN", branchId: "b1" },
+      products: data.products.map((p) => ({ ...p,
+        stockByBranch: { b1: p.stockByBranch.b1, bf: 0 },
+        nearestExpiryByBranch: { b1: null } })) } as unknown as Snapshot;
+    const stock = answerQuestion(bound, "باقي الكنافة بالقشطة في الجارحي كام؟");
+    expect(stock).toContain("مش في نطاقك");
+    expect(stock).not.toContain("٠ كجم");
+    expect(answerQuestion(bound, "سعر الكنافة بالقشطة كام؟")).toContain("٢٤٠");
+    expect(answerQuestion(bound, "باقي الكنافة بالقشطة في المطافي كام؟"))
+      .toContain("في ميدان المطافي");
+  });
+});

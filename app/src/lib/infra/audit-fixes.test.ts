@@ -9,7 +9,7 @@ import { canonicalSaleText } from "@/lib/domain/core";
 /** إصلاحات مراجعة ٢٠٢٦-١٢-٣٠: مرتب الشاشة = مرتب الصرف، مرتجع شراء
  *  مكرر، إعادة إرسال بعد نجاح، ولاء بعد الاستبدال، إشعار ETA لتوصيل،
  *  نقدية الورديات، متوقع الدرج من الدفتر، ربط خصم المدير، نطاق الفرع. */
-const DB_PATH = "/tmp/almaleka-audit-fixes-test.db";
+const DB_PATH = `${process.env.TMPDIR ?? process.env.TEMP ?? "/tmp"}/almaleka-audit-fixes-test-${process.pid}.db`;
 process.env.DATABASE_URL = `file:${DB_PATH}`;
 let db: PrismaClient;
 let svc: typeof import("./services");
@@ -23,7 +23,7 @@ let seq = 0;
 const key = (p: string) => `${p}-${++seq}-audit`;
 
 beforeAll(async () => {
-  rmSync(DB_PATH, { force: true });
+  for (const suf of ["", "-wal", "-shm"]) rmSync(DB_PATH + suf, { force: true });
   execSync("npx prisma db push", { cwd: process.cwd(),
     env: { ...process.env, DATABASE_URL: `file:${DB_PATH}`, CHECKPOINT_DISABLE: "1" }, stdio: "pipe" });
   const { makeClient } = await import("./db");
@@ -57,7 +57,7 @@ beforeAll(async () => {
       totalCostPiasters: 380000 },
   ] });
 });
-afterAll(async () => { await db.$disconnect(); rmSync(DB_PATH, { force: true }); });
+afterAll(async () => { await db.$disconnect(); for (const suf of ["", "-wal", "-shm"]) rmSync(DB_PATH + suf, { force: true }); });
 
 describe("مرتب: الشاشة والصرف رقم واحد", () => {
   it("شغل يوم الراحة بيوم ونص، وإجازة/غياب يوم الراحة ما بيغيروش", () => {

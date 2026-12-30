@@ -6,7 +6,7 @@ import { advanceCarry, buildEtaPayload, payrollNet, validateEtaDocument } from "
 import { arFor } from "@/lib/format";
 
 /** انحدارات تدقيق ما بعد RAG (بحث ٥٧): كل فئة عيب ليها اختبار. */
-const DB_PATH = "/tmp/almaleka-deeper-rag-test.db";
+const DB_PATH = `${process.env.TMPDIR ?? process.env.TEMP ?? "/tmp"}/almaleka-deeper-rag-test-${process.pid}.db`;
 process.env.DATABASE_URL = `file:${DB_PATH}`;
 let db: PrismaClient;
 let svc: typeof import("./services");
@@ -40,7 +40,7 @@ const sell = (actor: typeof cashier, productId: string, qtyMilli = 1000, extra =
     lines: [{ productId, qtyMilli }], ...extra });
 
 beforeAll(async () => {
-  rmSync(DB_PATH, { force: true });
+  for (const suf of ["", "-wal", "-shm"]) rmSync(DB_PATH + suf, { force: true });
   execSync(`"${process.execPath}" node_modules/prisma/build/index.js db push`,
     { cwd: process.cwd(), env: { ...process.env, DATABASE_URL: `file:${DB_PATH}`, CHECKPOINT_DISABLE: "1" }, stdio: "pipe" });
   const { makeClient } = await import("./db");
@@ -61,7 +61,7 @@ beforeAll(async () => {
   catId = (await db.category.create({ data: { name: "شرقي" } })).id;
   await svc.openShift(db, cashier, { branchId, openingCashPiasters: 100000 });
 });
-afterAll(async () => { await db.$disconnect(); rmSync(DB_PATH, { force: true }); });
+afterAll(async () => { await db.$disconnect(); for (const suf of ["", "-wal", "-shm"]) rmSync(DB_PATH + suf, { force: true }); });
 
 describe("١-٢ أفضل مبيعًا ومرتجع بالتشغيلة", () => {
   it("صنف اتوقف بعد بيع آخر ١٤ يوم ما بيوقعش snapshot الكاشير/المصنع", async () => {

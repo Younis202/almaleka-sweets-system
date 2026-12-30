@@ -34,11 +34,18 @@ const st = (s: string) => STATUS_AR[s] ?? s;
 /** نص متسجل (اسم/ملحوظة/رسالة) بيانات: علامات الاقتباس والأقواس
  *  اللي جواه بتتهرب عشان ما يكسرش الاقتباس ولا يزوّر مرجع [١]. */
 const stored = (s: string) => (s ?? "")
-  .replace(/[\u0000-\u001f\u007f]/g, " ")
+  .replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, " ")
   .replace(/«/g, "‹").replace(/»/g, "›")
   .replace(/\[/g, "(").replace(/\]/g, ")")
   .replace(/\s+/g, " ").trim();
-const quote = (s: string) => `«${stored(s).slice(0, 240)}»`;
+const quote = (s: string) => {
+  const t = stored(s);
+  // قص صامت في نص مقتبس يبان كأنه النص كله — العلامة بتقول إنه مقصوص
+  return `«${t.slice(0, 240)}${t.length > 240 ? "…" : ""}»`;
+};
+const dayLabel = (d: Date, locale: RagLocale) =>
+  d.toLocaleDateString(locale === "en" ? "en-GB" : "ar-EG",
+    { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Cairo" });
 const iso = (d: Date | null | undefined) => d ? d.toISOString() : null;
 
 export interface AskResult extends RagResult {
@@ -110,7 +117,7 @@ export async function askSystem(user: SessionUser, query: string,
   }
 
   /* ---- الأصناف ومخزونها في نطاق الدور ---- */
-  const [products, stockAgg, expiryAgg] = await Promise.all([
+  const [products, stockAgg, expiryAgg, productCounts] = await Promise.all([
     db.product.findMany({
       where: privileged ? {} : { active: true },
       select: { id: true, code: true, name: true, sellBy: true, pricePiasters: true,
@@ -133,6 +140,9 @@ export async function askSystem(user: SessionUser, query: string,
         branchId: { in: stockBranchIds }, expiresAt: { gt: now } },
       _min: { expiresAt: true },
     }),
+    // عدّ الإجمالي من القاعدة نفسها، مش من اللي السقف جابه
+    db.product.groupBy({ by: ["active"],
+      where: privileged ? {} : { active: true }, _count: true }),
   ]);
   const stockOf = new Map(stockAgg.map((g) =>
     [`${g.productId}:${g.branchId}`, g._sum.qtyMilli ?? 0]));
@@ -144,10 +154,10 @@ export async function askSystem(user: SessionUser, query: string,
   const shownStockBranches = customerPresent
     ? stockBranches.filter((b) => b.id === user.branchId) : stockBranches;
   for (const p of products) {
+    // صفر فرع بيتقال صريح — غيابه من القائمة كان بيبان كأنه مش محسوب
     const perBranch = shownStockBranches
       .map((b) => ({ b, qty: stockOf.get(`${p.id}:${b.id}`) ?? 0,
-        exp: expiryOf.get(`${p.id}:${b.id}`) ?? null }))
-      .filter((x) => x.qty > 0 || x.b.id === user.branchId);
+        exp: expiryOf.get(`${p.id}:${b.id}`) ?? null }));
     const unitAr = p.sellBy === "WEIGHT" ? "الكيلو" : p.sellBy === "BOX" ? "العلبة" : "القطعة";
     const unitEn = p.sellBy === "WEIGHT" ? "per kg" : p.sellBy === "BOX" ? "per box" : "per piece";
     const stockAr = customerPresent && !user.branchId
@@ -179,15 +189,15 @@ export async function askSystem(user: SessionUser, query: string,
   aggDoc({
     id: "product-summary:all", kind: "product-summary", title: "الأصناف كلها",
     sourceAr: "الكتالوج — إجمالي الأصناف", sourceEn: "Catalogue — product total",
-    factAr: `الأصناف المسجلة في نطاقك ${ragNum(products.length, "ar")} صنف، منهم ${ragNum(products.filter((x) => x.active).length, "ar")} شغال.`,
-    factEn: `There are ${products.length} products in your scope, ${products.filter((x) => x.active).length} of them active.`,
+    factAr: `الأصناف المسجلة في نطاقك ${ragNum(productCounts.reduce((a, x) => a + x._count, 0), "ar")} صنف، منهم ${ragNum(productCounts.find((x) => x.active)?._count ?? 0, "ar")} شغال.`,
+    factEn: `There are ${productCounts.reduce((a, x) => a + x._count, 0)} products in your scope, ${productCounts.find((x) => x.active)?._count ?? 0} of them active.`,
     searchText: "اصناف منتجات اجمالي مجموع قائمه products items total list summary",
     sensitivity: "public", customerSafe: true,
   });
 
   /* ---- الوصفات والخامات: إدارة ومصنع بس، الكاشير الاستعلام ما بيتنفذش له ---- */
   if (!isCashier && !customerPresent) {
-    const [recipes, ingredients, ingStock] = await Promise.all([
+    const [recipes, ingredients, ingStock, recipeCounts, ingredientCount] = await Promise.all([
       db.recipe.findMany({
         where: privileged ? {} : { active: true },
         select: { id: true, batchLabel: true, yieldQtyMilli: true,
@@ -198,7 +208,7 @@ export async function askSystem(user: SessionUser, query: string,
             orderBy: { createdAt: "desc" }, take: 1 },
           lines: { select: { qtyMilli: true,
             ingredient: { select: { name: true, baseUnit: true, costPiastersPerUnit: true } } } } },
-        take: CAPS.recipes,
+        orderBy: { product: { name: "asc" } }, take: CAPS.recipes,
       }),
       db.ingredient.findMany({
         where: privileged ? {} : { active: true },
@@ -214,6 +224,9 @@ export async function askSystem(user: SessionUser, query: string,
           OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
         _sum: { qtyMilli: true },
       }),
+      db.recipe.groupBy({ by: ["active"],
+        where: privileged ? {} : { active: true }, _count: true }),
+      db.ingredient.count({ where: privileged ? {} : { active: true } }),
     ]);
     markCap(recipes, CAPS.recipes); markCap(ingredients, CAPS.ingredients);
     for (const r of recipes) {
@@ -235,18 +248,25 @@ export async function askSystem(user: SessionUser, query: string,
       });
     }
     const ingStockOf = new Map<string, number>();
-    for (const g of ingStock) if (g.ingredientId)
+    const ingStockBranch = new Map<string, number>();
+    for (const g of ingStock) if (g.ingredientId) {
       ingStockOf.set(g.ingredientId, (ingStockOf.get(g.ingredientId) ?? 0) + (g._sum.qtyMilli ?? 0));
+      ingStockBranch.set(`${g.ingredientId}:${g.branchId}`, g._sum.qtyMilli ?? 0);
+    }
     for (const ing of ingredients) {
       const stock = ingStockOf.get(ing.id) ?? 0;
       const unitAr = ing.baseUnit === "LITER" ? "اللتر" : ing.baseUnit === "PIECE" ? "القطعة" : "الكيلو";
       const unitEn = ing.baseUnit === "LITER" ? "per litre" : ing.baseUnit === "PIECE" ? "per piece" : "per kg";
+      const byBranchAr = stockBranches.map((b) =>
+        `${stored(b.name)} ${ragIngredientQty(ingStockBranch.get(`${ing.id}:${b.id}`) ?? 0, ing.baseUnit, "ar")}`).join("، ");
+      const byBranchEn = stockBranches.map((b) =>
+        `${stored(b.name)} ${ragIngredientQty(ingStockBranch.get(`${ing.id}:${b.id}`) ?? 0, ing.baseUnit, "en")}`).join(", ");
       docs.push({
         id: `ingredient:${ing.id}`, kind: "ingredient", title: stored(ing.name),
         sourceAr: `الخامات — ${stored(ing.name)}`, sourceEn: `Ingredients — ${stored(ing.name)}`,
-        factAr: `خامة ${stored(ing.name)}: تكلفتها ${money(ing.costPiastersPerUnit)} ${unitAr}، وباقي منها ${ragIngredientQty(stock, ing.baseUnit, "ar")} في نطاقك، والحد الأدنى ${ragIngredientQty(ing.minStockQtyMilli, ing.baseUnit, "ar")}${stock < ing.minStockQtyMilli ? " — تحت الحد، اطلب من بدري" : ""}${ing.active ? "" : "، وهي موقوفة حاليًا"}.`,
-        factEn: `Ingredient ${stored(ing.name)}: cost ${moneyEn(ing.costPiastersPerUnit)} ${unitEn}, remaining ${ragIngredientQty(stock, ing.baseUnit, "en")} in your scope, minimum ${ragIngredientQty(ing.minStockQtyMilli, ing.baseUnit, "en")}${stock < ing.minStockQtyMilli ? " — below minimum, reorder early" : ""}${ing.active ? "" : ", currently inactive"}.`,
-        searchText: `خامه خامات ماده خام تكلفه مخزون باقي ناقص نواقص ingredient raw cost stock shortage ${ing.code}`,
+        factAr: `خامة ${stored(ing.name)}: تكلفتها ${money(ing.costPiastersPerUnit)} ${unitAr}، وباقي منها ${ragIngredientQty(stock, ing.baseUnit, "ar")} في نطاقك (${byBranchAr})، والحد الأدنى ${ragIngredientQty(ing.minStockQtyMilli, ing.baseUnit, "ar")}${stock < ing.minStockQtyMilli ? " — تحت الحد، اطلب من بدري" : ""}${ing.active ? "" : "، وهي موقوفة حاليًا"}.`,
+        factEn: `Ingredient ${stored(ing.name)}: cost ${moneyEn(ing.costPiastersPerUnit)} ${unitEn}, remaining ${ragIngredientQty(stock, ing.baseUnit, "en")} in your scope (${byBranchEn}), minimum ${ragIngredientQty(ing.minStockQtyMilli, ing.baseUnit, "en")}${stock < ing.minStockQtyMilli ? " — below minimum, reorder early" : ""}${ing.active ? "" : ", currently inactive"}.`,
+        searchText: `خامه خامات ماده خام تكلفه مخزون باقي ناقص نواقص ingredient raw cost stock shortage ${ing.code} ${stockBranches.map((b) => b.name).join(" ")}`,
         sensitivity: "cost", updatedAt: iso(ing.createdAt),
         disambiguatorAr: ing.code, disambiguatorEn: ing.code,
       });
@@ -256,16 +276,16 @@ export async function askSystem(user: SessionUser, query: string,
     aggDoc({
       id: "ingredient-summary:all", kind: "ingredient-summary", title: "الخامات كلها",
       sourceAr: "الخامات — إجمالي ونواقص", sourceEn: "Ingredients — total & shortages",
-      factAr: `الخامات المسجلة ${ragNum(ingredients.length, "ar")} خامة، واللي تحت الحد الأدنى في نطاقك ${ragNum(lowIng.length, "ar")}${lowIng.length ? `: ${lowIng.slice(0, 5).map((x) => stored(x.name)).join("، ")}` : ""}.`,
-      factEn: `There are ${ingredients.length} ingredients recorded; ${lowIng.length} are below minimum in your scope${lowIng.length ? `: ${lowIng.slice(0, 5).map((x) => stored(x.name)).join(", ")}` : ""}.`,
+      factAr: `الخامات المسجلة ${ragNum(ingredientCount, "ar")} خامة، واللي تحت الحد الأدنى في نطاقك${ingredients.length >= CAPS.ingredients ? " من اللي اتبحث" : ""} ${ragNum(lowIng.length, "ar")}${lowIng.length ? `: ${lowIng.slice(0, 5).map((x) => stored(x.name)).join("، ")}` : ""}.`,
+      factEn: `There are ${ingredientCount} ingredients recorded; ${lowIng.length} are below minimum in your scope${ingredients.length >= CAPS.ingredients ? " among those searched" : ""}${lowIng.length ? `: ${lowIng.slice(0, 5).map((x) => stored(x.name)).join(", ")}` : ""}.`,
       searchText: "خامات مواد خام اجمالي مجموع قائمه ناقص نواقص تحت الحد ingredients raw total list shortage low",
       sensitivity: "cost",
     });
     aggDoc({
       id: "recipe-summary:all", kind: "recipe-summary", title: "الوصفات كلها",
       sourceAr: "الوصفات — إجمالي", sourceEn: "Recipes — total",
-      factAr: `الوصفات المسجلة ${ragNum(recipes.length, "ar")} وصفة، منهم ${ragNum(recipes.filter((x) => x.active).length, "ar")} شغالة.`,
-      factEn: `There are ${recipes.length} recipes recorded, ${recipes.filter((x) => x.active).length} of them active.`,
+      factAr: `الوصفات المسجلة ${ragNum(recipeCounts.reduce((a, x) => a + x._count, 0), "ar")} وصفة، منهم ${ragNum(recipeCounts.find((x) => x.active)?._count ?? 0, "ar")} شغالة.`,
+      factEn: `There are ${recipeCounts.reduce((a, x) => a + x._count, 0)} recipes recorded, ${recipeCounts.find((x) => x.active)?._count ?? 0} of them active.`,
       searchText: "وصفات اجمالي مجموع قائمه recipes total list summary",
       sensitivity: "cost",
     });
@@ -314,16 +334,22 @@ export async function askSystem(user: SessionUser, query: string,
         a + (x._sum.totalPiasters ?? 0) - (x._sum.returnedPiasters ?? 0), 0);
       const totPaid = pays.reduce((a, x) => a + (x._sum.amountPiasters ?? 0), 0);
       const totOrdered = ordered.reduce((a, x) => a + (x._sum.totalPiasters ?? 0), 0);
-      const totDue = totPurchased - totPaid;
+      // مستحق كل مورد لوحده: رصيد دائن عند مورد ما ينقصش دين مورد تاني
+      const dueBySupplier = new Map<string, number>();
+      for (const x of purch) dueBySupplier.set(x.supplierId,
+        (dueBySupplier.get(x.supplierId) ?? 0)
+        + (x._sum.totalPiasters ?? 0) - (x._sum.returnedPiasters ?? 0));
+      for (const x of pays) dueBySupplier.set(x.supplierId,
+        (dueBySupplier.get(x.supplierId) ?? 0) - (x._sum.amountPiasters ?? 0));
+      const grossDue = [...dueBySupplier.values()]
+        .reduce((a, v) => a + Math.max(0, v), 0);
+      const grossCredit = [...dueBySupplier.values()]
+        .reduce((a, v) => a + Math.max(0, -v), 0);
       aggDoc({
         id: "supplier-total:all", kind: "supplier-total", title: "الموردين كلهم",
         sourceAr: "الموردين — إجمالي المستحق", sourceEn: "Suppliers — total due",
-        factAr: totDue >= 0
-          ? `إجمالي اللي علينا للموردين ${money(totDue)} (مشتريات مستلمة صافية ${money(totPurchased)}، اتدفع ${money(totPaid)})${totOrdered ? `، وفيه طلبات لسه ما استلمناهاش بـ${money(totOrdered)} مش محسوبة دين` : ""}.`
-          : `إجمالي رصيدنا الدائن عند الموردين ${money(-totDue)} (مشتريات مستلمة صافية ${money(totPurchased)}، اتدفع ${money(totPaid)})${totOrdered ? `، وفيه طلبات لسه ما استلمناهاش بـ${money(totOrdered)} مش محسوبة دين` : ""}.`,
-        factEn: totDue >= 0
-          ? `Total owed to suppliers is ${moneyEn(totDue)} (net received purchases ${moneyEn(totPurchased)}, paid ${moneyEn(totPaid)})${totOrdered ? `; ${moneyEn(totOrdered)} is ordered but not yet received and is not counted as debt` : ""}.`
-          : `Total credit balance with suppliers is ${moneyEn(-totDue)} (net received purchases ${moneyEn(totPurchased)}, paid ${moneyEn(totPaid)})${totOrdered ? `; ${moneyEn(totOrdered)} is ordered but not yet received and is not counted as debt` : ""}.`,
+        factAr: `إجمالي اللي علينا للموردين ${money(grossDue)} (مشتريات مستلمة صافية ${money(totPurchased)}، اتدفع ${money(totPaid)})${grossCredit ? `، ولينا رصيد دائن عند موردين ${money(grossCredit)} ما بينقصش المستحق لغيرهم` : ""}${totOrdered ? `، وفيه طلبات لسه ما استلمناهاش بـ${money(totOrdered)} مش محسوبة دين` : ""}.`,
+        factEn: `Total owed to suppliers is ${moneyEn(grossDue)} (net received purchases ${moneyEn(totPurchased)}, paid ${moneyEn(totPaid)})${grossCredit ? `; we also hold a credit balance of ${moneyEn(grossCredit)} with some suppliers, which does not reduce what is owed to others` : ""}${totOrdered ? `; ${moneyEn(totOrdered)} is ordered but not yet received and is not counted as debt` : ""}.`,
         searchText: "موردين اجمالي مجموع كلهم علينا مستحق ديون suppliers total sum owed due balance",
         sensitivity: "money", volatile: true,
         updatedAt: iso([...balances.values()].map((b) => b.lastAt)
@@ -389,7 +415,8 @@ export async function askSystem(user: SessionUser, query: string,
       factAr: `المشتريات اللي في نطاقك ${ragNum(purchases.length, "ar")} فاتورة أحدثها، إجماليها ${money(purchases.reduce((a, x) => a + x.totalPiasters - x.returnedPiasters, 0))} صافي بعد المرتجع.`,
       factEn: `The ${purchases.length} most recent purchases in your scope total ${moneyEn(purchases.reduce((a, x) => a + x.totalPiasters - x.returnedPiasters, 0))} net of returns.`,
       searchText: "مشتريات شراء اجمالي مجموع قائمه purchases total list summary",
-      sensitivity: "cost", volatile: true,
+      sensitivity: "cost", volatile: true, scopeBranchId: branchScope,
+      branchScopeExemptRoles: ["FACTORY", "OWNER"],
       updatedAt: iso(purchases[0]?.createdAt),
     });
   }
@@ -432,6 +459,7 @@ export async function askSystem(user: SessionUser, query: string,
       factEn: `There are ${custAgg._count} active customers in your scope, with ${custAgg._sum.points ?? 0} points in total, voucher credit ${moneyEn(custAgg._sum.creditPiasters ?? 0)}, and ${moneyEn(custAgg._sum.spentPiasters ?? 0)} spent.`,
       searchText: "عملاء زباين اجمالي مجموع كلهم نقاط ولاء قسائم customers clients total sum points loyalty",
       sensitivity: "personal", volatile: true, updatedAt: iso(custAgg._max.updatedAt),
+      scopeBranchId: (isCashier || adminBranch) ? user.branchId : null,
     });
   }
 
@@ -439,7 +467,7 @@ export async function askSystem(user: SessionUser, query: string,
   if (!customerPresent) {
     const cakeScope = isFactory ? {}
       : branchScope ? { branchId: branchScope } : {};
-    const [cakes, cakeAgg, cakeOpen] = await Promise.all([
+    const [cakes, cakeAgg, cakeOpen, cakeOpenRows] = await Promise.all([
       db.cakeOrder.findMany({
         where: cakeScope,
         select: isFactory
@@ -459,7 +487,12 @@ export async function askSystem(user: SessionUser, query: string,
           collectedPiasters: true } }),
       db.cakeOrder.count({ where: { ...cakeScope,
         status: { in: ["NEW", "PREP", "READY"] } } }),
+      db.cakeOrder.findMany({ where: { ...cakeScope,
+          status: { in: ["NEW", "PREP", "READY"] } },
+        select: { totalPiasters: true, depositPiasters: true,
+          collectedPiasters: true }, take: 1000 }),
     ]);
+    markCap(cakeOpenRows, 1000);
     markCap(cakes, CAPS.cakes);
     for (const c of cakes) {
       const pickupDate = new Date(c.pickupAt as string);
@@ -502,19 +535,23 @@ export async function askSystem(user: SessionUser, query: string,
         volatile: true, updatedAt: iso(recordDate),
       });
     }
-    const openBalance = Math.max(0, (cakeAgg._sum.totalPiasters ?? 0)
-      - (cakeAgg._sum.depositPiasters ?? 0) - (cakeAgg._sum.collectedPiasters ?? 0));
+    // باقي كل تورتة لوحدها: زيادة مدفوعة في تورتة ما تنقصش باقي غيرها
+    const openBalance = cakeOpenRows.reduce((a, c) => a + Math.max(0,
+      c.totalPiasters - c.depositPiasters - c.collectedPiasters), 0);
+    const openOverpaid = cakeOpenRows.reduce((a, c) => a + Math.max(0,
+      c.depositPiasters + c.collectedPiasters - c.totalPiasters), 0);
     aggDoc({
       id: "cake-summary:open", kind: "cake-summary", title: "التورت المفتوحة كلها",
       sourceAr: "طلبات التورت — إجمالي المفتوح", sourceEn: "Cake orders — open total",
       factAr: isFactory
         ? `طلبات التورت المفتوحة للتحضير ${ragNum(cakeOpen, "ar")} طلب.`
-        : `طلبات التورت المفتوحة في نطاقك ${ragNum(cakeOpen, "ar")} طلب، إجماليها ${money(cakeAgg._sum.totalPiasters ?? 0)} والعربونات والمقبوض ${money((cakeAgg._sum.depositPiasters ?? 0) + (cakeAgg._sum.collectedPiasters ?? 0))} والباقي المستحق ${money(openBalance)}.`,
+        : `طلبات التورت المفتوحة في نطاقك ${ragNum(cakeOpen, "ar")} طلب، إجماليها ${money(cakeAgg._sum.totalPiasters ?? 0)} والعربونات والمقبوض ${money((cakeAgg._sum.depositPiasters ?? 0) + (cakeAgg._sum.collectedPiasters ?? 0))} والباقي المستحق ${money(openBalance)}${openOverpaid ? `، وفيه زيادة مدفوعة ${money(openOverpaid)} تترد وما بتنقصش الباقي` : ""}.`,
       factEn: isFactory
         ? `There are ${cakeOpen} open cake orders to prepare.`
-        : `There are ${cakeOpen} open cake orders in your scope, totalling ${moneyEn(cakeAgg._sum.totalPiasters ?? 0)}, with ${moneyEn((cakeAgg._sum.depositPiasters ?? 0) + (cakeAgg._sum.collectedPiasters ?? 0))} in deposits and collections, and ${moneyEn(openBalance)} balance due.`,
+        : `There are ${cakeOpen} open cake orders in your scope, totalling ${moneyEn(cakeAgg._sum.totalPiasters ?? 0)}, with ${moneyEn((cakeAgg._sum.depositPiasters ?? 0) + (cakeAgg._sum.collectedPiasters ?? 0))} in deposits and collections, and ${moneyEn(openBalance)} balance due${openOverpaid ? `, plus ${moneyEn(openOverpaid)} overpaid to refund, which does not reduce the balance` : ""}.`,
       searchText: "تورت طلبات اجمالي مجموع كلهم مفتوحه تسليم عربون cakes orders total sum open pickup deposit",
       sensitivity: isFactory ? "internal" : "personal", volatile: true,
+      scopeBranchId: isFactory ? null : branchScope,
     });
   }
 
@@ -557,7 +594,8 @@ export async function askSystem(user: SessionUser, query: string,
       factAr: `التحويلات في نطاقك: مستنية اعتماد ${ragNum(countOf("PENDING"), "ar")}، في الطريق ${ragNum(countOf("IN_TRANSIT"), "ar")}، وصلت بفرق ${ragNum(countOf("RECEIVED_DIFF"), "ar")}، ووصلت ${ragNum(countOf("RECEIVED"), "ar")}.`,
       factEn: `Transfers in your scope: ${countOf("PENDING")} pending approval, ${countOf("IN_TRANSIT")} in transit, ${countOf("RECEIVED_DIFF")} received with a difference, and ${countOf("RECEIVED")} received.`,
       searchText: "تحويلات اجمالي مجموع كلهم مستنيه اعتماد في الطريق transfers total sum pending approval transit",
-      sensitivity: "internal", volatile: true,
+      sensitivity: "internal", volatile: true, scopeBranchId: branchScope,
+      branchScopeExemptRoles: ["FACTORY", "OWNER"],
       updatedAt: iso(transfers[0]?.receivedAt ?? transfers[0]?.sentAt ?? transfers[0]?.createdAt),
     });
   }
@@ -592,10 +630,14 @@ export async function askSystem(user: SessionUser, query: string,
         id: `message:${m.id}`, kind: "message", title: stored(m.title),
         sourceAr: `المراسلات — ${m.branch ? stored(m.branch.name) : m.channel}`,
         sourceEn: `Messages — ${m.branch ? stored(m.branch.name) : m.channel}`,
-        factAr: `رسالة ${m.priority === "URGENT" ? "عاجلة " : ""}حالها ${st(m.status)}${m.branch ? ` في ${stored(m.branch.name)}` : ""}: ${quote(m.title)} — ${quote(m.body)}`,
-        factEn: `${m.priority === "URGENT" ? "Urgent message" : "Message"}, status ${m.status}${m.branch ? ` at ${stored(m.branch.name)}` : ""}: ${quote(m.title)} — ${quote(m.body)}`,
+        factAr: `رسالة ${m.priority === "URGENT" ? "عاجلة " : ""}حالها ${st(m.status)}${m.branch ? ` في ${stored(m.branch.name)}` : ""} بتاريخ ${dayLabel(m.createdAt, "ar")}: ${quote(m.title)} — ${quote(m.body)}`,
+        factEn: `${m.priority === "URGENT" ? "Urgent message" : "Message"}, status ${m.status}${m.branch ? ` at ${stored(m.branch.name)}` : ""}, dated ${dayLabel(m.createdAt, "en")}: ${quote(m.title)} — ${quote(m.body)}`,
         searchText: `رساله رسايل مراسلات message messages inbox ${m.title} ${m.body} ${m.branch?.name ?? ""}`,
         sensitivity: m.channel === "MANAGEMENT" ? "money" : "internal",
+        // ALL/FACTORY قنوات عامة لأصحابها؛ BRANCH/MANAGEMENT مقيدة بفرعها
+        // في الحائط التاني كمان (المسندة لصاحبها بتعدي بالإسناد نفسه)
+        scopeBranchId: m.channel === "BRANCH" || m.channel === "MANAGEMENT"
+          ? m.branchId : null,
         assigneeId: m.assigneeId, createdById: m.createdById,
         disambiguatorAr: m.branch ? stored(m.branch.name) : m.channel,
         disambiguatorEn: m.branch ? stored(m.branch.name) : m.channel,
@@ -622,6 +664,8 @@ export async function askSystem(user: SessionUser, query: string,
   {
     const batches = await db.inventoryBatch.findMany({
       where: { qtyMilli: { gt: 0 },
+        // مخزون الخامات شغل مصنع/إدارة — الكاشير ما بيطلعش له من القاعدة
+        ...(isCashier ? { ingredientId: null } : {}),
         ...(customerPresent
           ? { branchId: user.branchId ?? "__no_branch__" }
           : isFactory ? {} : branchScope ? { branchId: branchScope } : {}) },
@@ -670,7 +714,7 @@ export async function askSystem(user: SessionUser, query: string,
         factAr: `${name} في ${stored(first.branch.name)}: باقي صالح ${fmt(qty, "ar")} في ${ragNum(liveRows.length, "ar")} تشغيلة${nearest ? `، وأقرب صلاحية ${new Date(nearest).toLocaleString("ar-EG", { day: "numeric", month: "long", hour: "numeric", timeZone: "Africa/Cairo" })}` : ""}${expiredQty ? `، وفيه ${fmt(expiredQty, "ar")} منتهي بره الباقي — يتعزل ويتسجل هالك` : ""}${minStock > 0 && qty < minStock ? `، وتحت الحد الأدنى ${fmt(minStock, "ar")}` : ""}.`,
         factEn: `${name} at ${stored(first.branch.name)}: ${fmt(qty, "en")} sellable remaining in ${liveRows.length} batches${nearest ? `, nearest expiry ${new Date(nearest).toLocaleString("en-GB", { day: "numeric", month: "long", hour: "numeric", timeZone: "Africa/Cairo" })}` : ""}${expiredQty ? `, with ${fmt(expiredQty, "en")} expired outside the remaining quantity — isolate it as waste` : ""}${minStock > 0 && qty < minStock ? `, below the ${fmt(minStock, "en")} minimum` : ""}.`,
         searchText: `مخزون باقي صلاحيه تشغيله منتهي ناقص نواقص stock expiry batch expired shortage low ${name} ${code} ${first.branch.name}`,
-        sensitivity: isIngredient ? "internal" : "public",
+        sensitivity: isIngredient ? "cost" : "public",
         customerSafe: !isIngredient,
         scopeBranchId: first.branchId,
         branchScopeExemptRoles: ["FACTORY", "OWNER"],
@@ -681,13 +725,21 @@ export async function askSystem(user: SessionUser, query: string,
           .sort((a, b) => b.getTime() - a.getTime())[0]),
       });
     }
+    // صنف في فرعين موضعين مش صنفين — العدّين بيتقالوا باسميهم
+    const distinctItems = new Set([...byItem.keys()]
+      .map((k) => k.split(":").slice(1).join(":"))).size;
     if (!customerPresent) aggDoc({
       id: "inventory-summary:all", kind: "inventory-summary", title: "المخزون كله",
       sourceAr: "المخزون والصلاحية — إجمالي", sourceEn: "Stock & expiry — total",
-      factAr: `أصناف وخامات المخزون في نطاقك ${ragNum(byItem.size, "ar")}، اللي فيه منتهي ${ragNum(expiredItems, "ar")}، واللي تحت الحد الأدنى ${ragNum(lowItems, "ar")}.`,
-      factEn: `There are ${byItem.size} stocked items in your scope; ${expiredItems} have expired quantity and ${lowItems} are below minimum.`,
+      factAr: batches.length >= CAPS.inventoryBatches
+        ? `من اللي اتبحث في مخزون نطاقك: ${ragNum(distinctItems, "ar")} صنف/خامة في ${ragNum(byItem.size, "ar")} موضع فرع، اللي فيه منتهي ${ragNum(expiredItems, "ar")} موضع، واللي تحت الحد الأدنى ${ragNum(lowItems, "ar")} موضع — دي عينة عند حد السجلات، مش إجمالي المخزون كله.`
+        : `أصناف وخامات المخزون في نطاقك ${ragNum(distinctItems, "ar")} صنف/خامة في ${ragNum(byItem.size, "ar")} موضع فرع، اللي فيه منتهي ${ragNum(expiredItems, "ar")} موضع، واللي تحت الحد الأدنى ${ragNum(lowItems, "ar")} موضع.`,
+      factEn: batches.length >= CAPS.inventoryBatches
+        ? `Among the stock searched in your scope: ${distinctItems} items across ${byItem.size} branch positions, ${expiredItems} positions with expired quantity and ${lowItems} below minimum — a sample at the record limit, not the whole stock total.`
+        : `There are ${distinctItems} stocked items across ${byItem.size} branch positions in your scope; ${expiredItems} positions have expired quantity and ${lowItems} are below minimum.`,
       searchText: "مخزون اجمالي مجموع كلهم منتهي صلاحيه ناقص نواقص تحت الحد stock inventory total sum expired expiry shortage low",
       sensitivity: "internal", volatile: true,
+      scopeBranchId: (isCashier || adminBranch) ? user.branchId : null,
       updatedAt: iso(batches.map((b) => b.createdAt)
         .sort((a, b) => b.getTime() - a.getTime())[0]),
     });
@@ -723,9 +775,9 @@ export async function askSystem(user: SessionUser, query: string,
   if (privileged && !customerPresent) {
     const scope = adminBranch ? { branchId: adminBranch } : {};
     const [salesAgg, expAgg] = await Promise.all([
-      db.sale.aggregate({ where: { createdAt: { gte: periodStart }, ...scope },
+      db.sale.aggregate({ where: { createdAt: { gte: periodStart, lt: tomorrow }, ...scope },
         _sum: { totalPiasters: true, costPiasters: true }, _max: { createdAt: true } }),
-      db.expense.aggregate({ where: { createdAt: { gte: periodStart }, ...scope },
+      db.expense.aggregate({ where: { createdAt: { gte: periodStart, lt: tomorrow }, ...scope },
         _sum: { amountPiasters: true }, _count: true, _max: { createdAt: true } }),
     ]);
     const sales = salesAgg._sum.totalPiasters ?? 0;
@@ -738,7 +790,7 @@ export async function askSystem(user: SessionUser, query: string,
     let net: number | null = null;
     if (!adminBranch) {
       const rows = await db.journalLine.groupBy({ by: ["account"],
-        where: { entry: { createdAt: { gte: periodStart } } },
+        where: { entry: { createdAt: { gte: periodStart, lt: tomorrow } } },
         _sum: { debitPiasters: true, creditPiasters: true } });
       net = 0;
       for (const r of rows) {
@@ -784,8 +836,8 @@ export async function askSystem(user: SessionUser, query: string,
         id: `expense:${e.id}`, kind: "expense", title: `مصروف ${stored(e.category)}`,
         sourceAr: `المصروفات — ${e.branch ? stored(e.branch.name) : "عام"}`,
         sourceEn: `Expenses — ${e.branch ? stored(e.branch.name) : "general"}`,
-        factAr: `مصروف ${stored(e.category)} بـ${money(e.amountPiasters)}${e.branch ? ` في ${stored(e.branch.name)}` : ""}${e.note ? `، وملحوظته ${quote(e.note)}` : ""}.`,
-        factEn: `Expense ${stored(e.category)} of ${moneyEn(e.amountPiasters)}${e.branch ? ` at ${stored(e.branch.name)}` : ""}${e.note ? `, note ${quote(e.note)}` : ""}.`,
+        factAr: `مصروف ${stored(e.category)} بـ${money(e.amountPiasters)}${e.branch ? ` في ${stored(e.branch.name)}` : ""} بتاريخ ${dayLabel(e.createdAt, "ar")}${e.note ? `، وملحوظته ${quote(e.note)}` : ""}.`,
+        factEn: `Expense ${stored(e.category)} of ${moneyEn(e.amountPiasters)}${e.branch ? ` at ${stored(e.branch.name)}` : ""}, dated ${dayLabel(e.createdAt, "en")}${e.note ? `, note ${quote(e.note)}` : ""}.`,
         searchText: `مصروفات مصاريف expense expenses spending ${e.category} ${e.note ?? ""} ${e.branch?.name ?? ""}`,
         sensitivity: "money", volatile: true, updatedAt: iso(e.createdAt),
         scopeBranchId: e.branchId,
@@ -826,7 +878,7 @@ export async function askSystem(user: SessionUser, query: string,
       factAr: `أحدث تشغيلات الإنتاج في نطاقك ${ragNum(production.length, "ar")} سجل، مجموع تشغيلاتها ${ragNum(production.reduce((a, x) => a + x.batchCount, 0), "ar")} وتكلفتها ${money(production.reduce((a, x) => a + x.totalCostPiasters, 0))}.`,
       factEn: `The ${production.length} most recent production records in your scope cover ${production.reduce((a, x) => a + x.batchCount, 0)} batches costing ${moneyEn(production.reduce((a, x) => a + x.totalCostPiasters, 0))} in total.`,
       searchText: "انتاج تشغيلات اجمالي مجموع كلهم production batches total sum",
-      sensitivity: "cost", volatile: true,
+      sensitivity: "cost", volatile: true, scopeBranchId: adminBranch,
       updatedAt: iso(production[0]?.createdAt),
     });
   }
@@ -839,7 +891,7 @@ export async function askSystem(user: SessionUser, query: string,
       db.shift.findMany({
         where: shiftWhere,
         select: { id: true, status: true, openedAt: true, closedAt: true,
-          branchId: true, countedCashPiasters: true, variancePiasters: true,
+          branchId: true, userId: true, countedCashPiasters: true, variancePiasters: true,
           branch: { select: { name: true } }, user: { select: { name: true } } },
         orderBy: { openedAt: "desc" }, take: CAPS.shifts,
       }),
@@ -852,11 +904,11 @@ export async function askSystem(user: SessionUser, query: string,
         title: `وردية ${stored(x.user.name)} في ${stored(x.branch.name)}`,
         sourceAr: `الورديات — ${stored(x.branch.name)}`,
         sourceEn: `Shifts — ${stored(x.branch.name)}`,
-        factAr: `وردية ${stored(x.user.name)} في ${stored(x.branch.name)} ${x.status === "OPEN" ? "لسه مفتوحة" : "مقفولة"}${x.status === "CLOSED" && x.countedCashPiasters !== null ? `، والمعدود ${money(x.countedCashPiasters)} والفرق ${money(x.variancePiasters ?? 0)}` : ""}.`,
-        factEn: `${stored(x.user.name)}'s shift at ${stored(x.branch.name)} is ${x.status === "OPEN" ? "still open" : "closed"}${x.status === "CLOSED" && x.countedCashPiasters !== null ? `, counted ${moneyEn(x.countedCashPiasters)}, variance ${moneyEn(x.variancePiasters ?? 0)}` : ""}.`,
+        factAr: `وردية ${stored(x.user.name)} في ${stored(x.branch.name)} اتفتحت ${dayLabel(x.openedAt, "ar")} و${x.status === "OPEN" ? "لسه مفتوحة" : "مقفولة"}${x.status === "CLOSED" && x.countedCashPiasters !== null ? `، والمعدود ${money(x.countedCashPiasters)} والفرق ${money(x.variancePiasters ?? 0)}` : ""}.`,
+        factEn: `${stored(x.user.name)}'s shift at ${stored(x.branch.name)}, opened ${dayLabel(x.openedAt, "en")}, is ${x.status === "OPEN" ? "still open" : "closed"}${x.status === "CLOSED" && x.countedCashPiasters !== null ? `, counted ${moneyEn(x.countedCashPiasters)}, variance ${moneyEn(x.variancePiasters ?? 0)}` : ""}.`,
         searchText: `ورديه ورديات قفل عد مفتوحه مقفوله shift shifts close count open closed ${x.user.name} ${x.branch.name}`,
         sensitivity: "internal", volatile: true,
-        scopeBranchId: x.branchId,
+        scopeBranchId: x.branchId, ownerUserId: x.userId,
         disambiguatorAr: stored(x.branch.name), disambiguatorEn: stored(x.branch.name),
         updatedAt: iso(x.closedAt ?? x.openedAt),
       });
@@ -867,7 +919,8 @@ export async function askSystem(user: SessionUser, query: string,
       factAr: `الورديات المفتوحة في نطاقك ${ragNum(openShifts, "ar")} وردية.`,
       factEn: `There are ${openShifts} open shifts in your scope.`,
       searchText: "ورديات اجمالي مجموع كلهم مفتوحه ما قفلش shifts total sum open not closed",
-      sensitivity: "internal", volatile: true,
+      sensitivity: "internal", volatile: true, scopeBranchId: branchScope,
+      branchScopeExemptRoles: ["FACTORY", "OWNER"],
       updatedAt: iso(shifts[0]?.closedAt ?? shifts[0]?.openedAt),
     });
     if (!isFactory) {
@@ -879,7 +932,7 @@ export async function askSystem(user: SessionUser, query: string,
         db.heldInvoice.findMany({
           where: heldWhere,
           select: { id: true, code: true, label: true, branchId: true,
-            discountBps: true, createdAt: true },
+            userId: true, discountBps: true, createdAt: true },
           orderBy: { createdAt: "desc" }, take: CAPS.held,
         }),
         db.heldInvoice.count({ where: heldWhere }),
@@ -905,10 +958,11 @@ export async function askSystem(user: SessionUser, query: string,
           id: `held:${h.id}`, kind: "held", title: `فاتورة معلقة ${stored(h.label)}`,
           sourceAr: `الفواتير المعلقة — ${branchName(h.branchId)}`,
           sourceEn: `Held invoices — ${branchName(h.branchId)}`,
-          factAr: `فاتورة معلقة ${h.code} باسم ${quote(h.label)} في ${branchName(h.branchId)}${h.discountBps ? `، وخصمها ${ragBps(h.discountBps, "ar")}` : "، من غير خصم"}.`,
-          factEn: `Held invoice ${h.code} labelled ${quote(h.label)} at ${branchName(h.branchId)}${h.discountBps ? `, discount ${ragBps(h.discountBps, "en")}` : ", no discount"}.`,
+          factAr: `فاتورة معلقة ${h.code} باسم ${quote(h.label)} في ${branchName(h.branchId)} من ${dayLabel(h.createdAt, "ar")}${h.discountBps ? `، وخصمها ${ragBps(h.discountBps, "ar")}` : "، من غير خصم"}.`,
+          factEn: `Held invoice ${h.code} labelled ${quote(h.label)} at ${branchName(h.branchId)}, held since ${dayLabel(h.createdAt, "en")}${h.discountBps ? `, discount ${ragBps(h.discountBps, "en")}` : ", no discount"}.`,
           searchText: `معلقه معلقات فاتوره فواتير held invoice invoices ${h.code} ${h.label}`,
           sensitivity: "internal", scopeBranchId: h.branchId,
+          ownerUserId: h.userId,
           disambiguatorAr: h.code, disambiguatorEn: h.code,
           volatile: true, updatedAt: iso(h.createdAt),
         });
@@ -919,7 +973,7 @@ export async function askSystem(user: SessionUser, query: string,
         factAr: `الفواتير المعلقة في نطاقك ${ragNum(heldCount, "ar")} فاتورة.`,
         factEn: `There are ${heldCount} held invoices in your scope.`,
         searchText: "معلقات فواتير اجمالي مجموع كلهم held invoices total sum",
-        sensitivity: "internal", volatile: true,
+        sensitivity: "internal", volatile: true, scopeBranchId: branchScope,
         updatedAt: iso(held[0]?.createdAt),
       });
       for (const d of delivery) {
@@ -945,7 +999,7 @@ export async function askSystem(user: SessionUser, query: string,
         factAr: `طلبات التوصيل المفتوحة في نطاقك ${ragNum(deliveryAgg._count, "ar")} طلب، إجماليها ${money(deliveryAgg._sum.totalPiasters ?? 0)} والمدفوع منها ${money(deliveryAgg._sum.paidPiasters ?? 0)}${(deliveryAgg._sum.shortPiasters ?? 0) > 0 ? ` والناقص المستحق ${money(deliveryAgg._sum.shortPiasters ?? 0)}` : ""}.`,
         factEn: `There are ${deliveryAgg._count} open delivery orders in your scope, totalling ${moneyEn(deliveryAgg._sum.totalPiasters ?? 0)}, with ${moneyEn(deliveryAgg._sum.paidPiasters ?? 0)} paid${(deliveryAgg._sum.shortPiasters ?? 0) > 0 ? ` and ${moneyEn(deliveryAgg._sum.shortPiasters ?? 0)} short and due` : ""}.`,
         searchText: "توصيلات توصيل طلبات اجمالي مجموع كلهم مفتوحه deliveries delivery orders total sum open",
-        sensitivity: "personal", volatile: true,
+        sensitivity: "personal", volatile: true, scopeBranchId: branchScope,
         updatedAt: iso(deliveryAgg._max.updatedAt),
       });
     }
@@ -1016,8 +1070,8 @@ export async function askSystem(user: SessionUser, query: string,
     aggDoc({
       id: "payroll-total:period", kind: "payroll-total", title: "المرتبات كلها",
       sourceAr: "المرتبات — إجمالي الفترة", sourceEn: "Payroll — period total",
-      factAr: `مرتبات الفترة في نطاقك: إجمالي مستحق ${money(rows.reduce((a, r) => a + r.grossPiasters, 0))}، صافي بعد السلف ${money(rows.reduce((a, r) => a + r.netPiasters, 0))}، اتصرف ${money(rows.reduce((a, r) => a + r.paidPiasters, 0))}، والباقي المستحق ${money(rows.reduce((a, r) => a + Math.max(0, r.netPiasters - r.paidPiasters), 0))} لـ${ragNum(rows.length, "ar")} موظف.`,
-      factEn: `Payroll this period in your scope: gross earned ${moneyEn(rows.reduce((a, r) => a + r.grossPiasters, 0))}, net after advances ${moneyEn(rows.reduce((a, r) => a + r.netPiasters, 0))}, paid ${moneyEn(rows.reduce((a, r) => a + r.paidPiasters, 0))}, and ${moneyEn(rows.reduce((a, r) => a + Math.max(0, r.netPiasters - r.paidPiasters), 0))} still due across ${rows.length} employees.`,
+      factAr: `مرتبات الفترة في نطاقك${employees.length >= CAPS.employees ? " من اللي اتبحث" : ""}: إجمالي مستحق ${money(rows.reduce((a, r) => a + r.grossPiasters, 0))}، صافي بعد السلف ${money(rows.reduce((a, r) => a + r.netPiasters, 0))}، اتصرف ${money(rows.reduce((a, r) => a + r.paidPiasters, 0))}، والباقي المستحق ${money(rows.reduce((a, r) => a + Math.max(0, r.netPiasters - r.paidPiasters), 0))} لـ${ragNum(rows.length, "ar")} موظف${employees.length >= CAPS.employees ? " — عينة عند حد السجلات، مش إجمالي كل الموظفين" : ""}.`,
+      factEn: `Payroll this period in your scope${employees.length >= CAPS.employees ? " among those searched" : ""}: gross earned ${moneyEn(rows.reduce((a, r) => a + r.grossPiasters, 0))}, net after advances ${moneyEn(rows.reduce((a, r) => a + r.netPiasters, 0))}, paid ${moneyEn(rows.reduce((a, r) => a + r.paidPiasters, 0))}, and ${moneyEn(rows.reduce((a, r) => a + Math.max(0, r.netPiasters - r.paidPiasters), 0))} still due across ${rows.length} employees${employees.length >= CAPS.employees ? " — a sample at the record limit, not all employees" : ""}.`,
       searchText: "مرتبات موظفين اجمالي مجموع كلهم مستحق صافي salaries payroll employees total sum due net",
       sensitivity: "money", volatile: true, scopeBranchId: adminBranch,
     });
@@ -1079,6 +1133,7 @@ export async function askSystem(user: SessionUser, query: string,
 
   const result = answerRag(docs, query,
     { role: user.role, branchId: user.branchId, userId: user.id, customerPresent },
-    { locale, now, truncated });
+    { locale, now, truncated,
+      branches: shops.map((b) => ({ id: b.id, name: b.name })) });
   return { ...result, corpusSize: docs.length, truncated };
 }

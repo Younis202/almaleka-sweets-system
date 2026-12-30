@@ -219,6 +219,7 @@ export const dict0: Record<string, string> = {
   "في كل الفروع": "In all branches",
   "قبل": "Before",
   "قرارات مستنية": "Pending decisions",
+  "تميّز التشغيل": "Operations excellence",
   "قربت تنتهي": "About to expire",
   "قطعة": "Piece",
   "قفلنا": "We closed",

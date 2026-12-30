@@ -21,6 +21,7 @@ import { useI18n, translateText } from "@/lib/i18n";
 import { askRag, RagCitations } from "./rag-client";
 import type { RagCitation } from "@/lib/domain/rag";
 import { useIdempotencyKey } from "./shared";
+import { erxActions, erxBrief } from "@/lib/domain/erx";
 import { milliOf, pinDigits, qtyOk } from "./money-input";
 
 type SRAlt = { transcript: string };
@@ -186,29 +187,10 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
     isCashier ? (p.stockByBranch[data.user.branchId ?? ""] ?? 0)
       : Object.values(p.stockByBranch).reduce((a, b) => a + b, 0);
 
-  /* اللي مستني قرار المالك — نفس قائمة البسيط، بصوت */
-  const decisionLines = (): string[] => {
-    const out: string[] = [];
-    for (const t of data.transfers.filter((x) => x.status === "PENDING"))
-      out.push(`تحويل ${t.code} من ${t.fromName} لـ${t.toName} مستني اعتمادك`);
-    for (const t of data.transfers.filter((x) => x.status === "RECEIVED_DIFF"))
-      out.push(`تحويل ${t.code} وصل بفرق من ${t.fromName} لـ${t.toName}`);
-    const late = data.cakes.filter((c) => c.status !== "DELIVERED" && c.status !== "CANCELLED" && new Date(c.pickupAt).getTime() < Date.now());
-    if (late.length) out.push(`${ar(late.length)} طلب تورتة متأخر عن ميعاده في ${late[0].branchName}`);
-    if (data.owner.wastePct > data.wasteLimitBps / 100)
-      out.push(`الهالك ${pct(data.owner.wastePct, 1)} فوق الحد ${pct(data.wasteLimitBps / 100)}`);
-    const exp = data.inventory.find((i) => i.expiresAt && new Date(i.expiresAt).getTime() < Date.now() + 18 * 3600_000 && !i.isIngredient);
-    if (exp) out.push(new Date(exp.expiresAt!).getTime() <= Date.now()
-      ? `${exp.itemName} صلاحيته انتهت في ${exp.branchName} — اعزله`
-      : `${exp.itemName} صلاحيته بتخلص الليلة في ${exp.branchName}`);
-    const plan = data.ops.forecast.filter((f) => f.suggestedBatches !== null && f.suggestedBatches > 0);
-    if (plan.length) out.push(`خطة بكرة: ${plan.slice(0, 2).map((f) => `${ar(f.suggestedBatches!)} تشغيلة ${f.productName}`).join("، ")}`);
-    const reorder = data.ops.reorder[0];
-    if (reorder && reorder.coverDays < 5) out.push(`${reorder.name} يكفي ${ar(Math.round(reorder.coverDays))} أيام بس`);
-    const urgent = data.messages.filter((m) => m.status !== "DONE" && m.priority === "URGENT");
-    if (urgent.length) out.push(`${ar(urgent.length)} رسالة عاجلة مستنية: «${urgent[0].title}»`);
-    return out;
-  };
+  /* اللي مستني قرار الإدارة — نفس طابور ERX بتاع البسيط، بصوت،
+   *  مرتّب بالأثر والاستعجال مش بترتيب الكود، وبالنطاق بالدور والفرع */
+  const decisionLines = (): string[] =>
+    erxActions(data).map((a) => `${a.text} — ${a.why}`);
 
   const shops = data.branches.filter((b) => b.kind === "SHOP");
   const factoryBranch = data.branches.find((b) => b.kind === "FACTORY");
@@ -284,6 +266,12 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
     if (customer && !customerSafe(topic) && topic !== "cakes" && topic !== "messages")
       return "دي مش بتتقال والزبون واقف. اقفل وضع زبون واقف الأول.";
     switch (topic) {
+      case "next-action": {
+        const b = erxBrief(data);
+        return b.top.length
+          ? `${b.headline} وبعدها ${b.top.slice(1).map((x) => x.text).join("، ") || "مفيش"}. تميّز التشغيل ${ar(b.excellence)} من ١٠٠.`
+          : "مفيش حاجة مستنية تنفيذ. تميّز التشغيل ١٠٠ من ١٠٠.";
+      }
       case "decisions": {
         if (isCashier) {
           const d = cashierDecisionLines();
@@ -413,7 +401,12 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
         return `${short.length ? `تحت الحد دلوقتي: ${short.slice(0, 4).map((x) => `${x.prod.name} في ${x.branch.name} باقي ${qtyLabel(x.have, x.prod.sellBy)} والحد ${qtyLabel(x.prod.minStockQtyMilli, x.prod.sellBy)}`).join("، ")}${short.length > 4 ? `، ولسه ${ar(short.length - 4)} غيرهم` : ""}. ` : ""}${tomorrow.length ? `${short.length ? "وبكرة" : "بكرة"} ناقص: ${tomorrow.map(({ f, n }) => `${f.productName} ${qtyLabel(n.needQtyMilli, f.sellBy)} في ${n.branchName}`).join("، ")}.` : ""}`.trim();
       }
       case "expiry": {
-        const scoped = data.inventory.filter((i) => isFactory || !i.isIngredient);
+        // والزبون واقف: صلاحية فرعك والمنتجات بس — لا فروع تانية ولا خامات
+        if (customer && !data.user.branchId)
+          return "دي مش بتتقال والزبون واقف من غير فرع بيع. اقفل وضع زبون واقف الأول.";
+        const scoped = data.inventory.filter((i) => customer
+          ? !i.isIngredient && i.branchId === data.user.branchId
+          : isFactory || !i.isIngredient);
         const expired = scoped.filter((i) => i.expiresAt && new Date(i.expiresAt).getTime() <= Date.now())
           .sort((a, b) => String(a.expiresAt).localeCompare(String(b.expiresAt)));
         const soon = scoped.filter((i) => i.expiresAt && new Date(i.expiresAt).getTime() > Date.now()
@@ -447,14 +440,24 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
         const branch = branchInQ.kind === "one" ? branchInQ.all[0] : null;
         const productQ = q && branch ? normName(q).replace(normName(branch.name), "").trim() : q;
         const m = productQ ? findProduct(productQ) : { kind: "none" as const, all: [] };
+        if (topic === "stock" && m.all.length) {
+          // فرع بره نطاق الـsnapshot مخزونه غايب مش صفر — الصفر هنا كذبة
+          if (branch && !(branch.id in m.all[0].stockByBranch))
+            return `مخزون ${branch.name} مش في نطاقك، فمش هقول رقم من عندي.`;
+          // والزبون واقف: باقي فرعك بس، ومالك من غير فرع سعر بس
+          if (customer && (!data.user.branchId || (branch && branch.id !== data.user.branchId)))
+            return "دي مش بتتقال والزبون واقف. اقفل وضع زبون واقف الأول.";
+        }
         if (m.all.length) return m.all.slice(0, 3).map((p) => topic === "price"
           ? `${p.name}${m.all.length > 1 ? ` (${p.category})` : ""}: ${egp(p.pricePiasters)} جنيه ${p.sellBy === "WEIGHT" ? "الكيلو" : p.sellBy === "BOX" ? "العلبة" : "القطعة"}.`
-          : `باقي ${p.name}${m.all.length > 1 ? ` (${p.category})` : ""} ${qtyLabel(branch ? (p.stockByBranch[branch.id] ?? 0) : branchStock(p), p.sellBy)} ${branch ? `في ${branch.name}` : isCashier ? "في فرعك" : "في كل الفروع"}.`).join(" ");
+          : `باقي ${p.name}${m.all.length > 1 ? ` (${p.category})` : ""} ${qtyLabel(customer && data.user.branchId ? (p.stockByBranch[data.user.branchId] ?? 0) : branch ? (p.stockByBranch[branch.id] ?? 0) : branchStock(p), p.sellBy)} ${customer ? "في فرعك" : branch ? `في ${branch.name}` : isCashier ? "في فرعك" : "في كل الفروع"}.`).join(" ");
         if (topic === "price") return `مش لاقي صنف اسمه ${q ?? ""}.`;
-        const short = branchShortages().filter((x) => !isCashier || x.branch.id === data.user.branchId);
+        const short = branchShortages().filter((x) => customer
+          ? x.branch.id === data.user.branchId
+          : !isCashier || x.branch.id === data.user.branchId);
         if (short.length)
           return `تحت الحد دلوقتي: ${short.slice(0, 4).map((x) => `${x.prod.name} في ${x.branch.name} باقي ${qtyLabel(x.have, x.prod.sellBy)}`).join("، ")}${short.length > 4 ? `، ولسه ${ar(short.length - 4)} غيرهم` : ""}.`;
-        const lowIng = isFactory ? data.ops.reorder.filter((r) => r.coverDays < 7)[0] : undefined;
+        const lowIng = isFactory && !customer ? data.ops.reorder.filter((r) => r.coverDays < 7)[0] : undefined;
         return lowIng
           ? `أصناف الفروع فوق الحد، بس ${lowIng.name} في المصنع يكفي ${ar(Math.round(lowIng.coverDays))} يوم بس.`
           : "المخزون فوق الحد الأدنى في كل فرع.";
@@ -511,6 +514,10 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
             ? "ورديتك مفتوحة. العدّ الأعمى آخر اليوم في شاشة الورديات."
             : "مفيش وردية مفتوحة باسمك — افتح وردية من شاشة الورديات.";
         }
+        // والزبون واقف: عدد بس — لا أسماء ولا رقم درج، لأي دور
+        if (customer) return openS.length
+          ? `${ar(openS.length)} وردية لسه مفتوحة.`
+          : "كل الورديات مقفولة.";
         return openS.length
           ? `${ar(openS.length)} وردية لسه ما اتقفلتش: ${openS.map((s) => `${s.userName} في ${s.branchName}`).join("، ")}. المتوقع في الأدراج ${egp(data.owner.drawerCashPiasters)} جنيه بنفس حساب القفل.`
           : "كل الورديات مقفولة. مفيش درج مفتوح.";

@@ -77,6 +77,7 @@ export interface OpsDTO {
   ready: boolean; daysOfHistory: number; activeDays: number;
   tomorrowLabel: string;
   tomorrowSalesPiasters: number | null; mapePct: number | null; mapeDays: number;
+  mapeBasis?: "mape" | "wape-fallback" | null;
   forecast: OpsForecastDTO[];
   bestSellers: { productId: string; productName: string; qtyMilli: number; sellBy: string; revenuePiasters: number; sharePct: number }[];
   reorder: { ingredientId: string; name: string; baseUnit: string; stockQtyMilli: number; dailyUseQtyMilli: number; coverDays: number; reorderQtyMilli: number; costPiasters: number;
