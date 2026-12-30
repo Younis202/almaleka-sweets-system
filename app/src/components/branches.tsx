@@ -142,7 +142,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
               <p className="mt-2.5 text-grey text-[16px] leading-relaxed">{below ? "اللي تحت الحد محتاج تحويل من المصنع" : "مفيش صنف تحت الحد في الفرع ده دلوقتي"}</p>
               <div className="mt-5 flex items-center justify-between gap-5 bg-panel2 rounded-[22px] px-7 py-5">
                 <div className="min-w-0">
-                  <div className="text-[21px] font-bold">في الطريق للفرع</div>
+                  <div className="text-[22px] font-bold">في الطريق للفرع</div>
                   <p className="mt-2 text-grey text-[16px] leading-relaxed">
                     {arriving ? "تحويلات معتمدة لسه ما اتستلمتش" : "مفيش تحويلات في الطريق"}
                   </p>
@@ -170,7 +170,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
               <p className="mt-2.5 text-grey text-[16px] leading-relaxed">هدف اليوم {egp(b.targetPiasters)} ج</p>
               <div className="mt-5 flex items-center justify-between gap-5 bg-panel2 rounded-[22px] px-7 py-5">
                 <div className="min-w-0">
-                  <div className="text-[21px] font-bold">الدرج</div>
+                  <div className="text-[22px] font-bold">الدرج</div>
                   <p className="mt-2 text-grey text-[16px] leading-relaxed">
                     {shift ? `وردية مفتوحة · ${shift.userName}` : "مفيش وردية مفتوحة"}
                   </p>
@@ -243,7 +243,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
           <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 pb-7 space-y-3.5">
             {transfers.length === 0 && (
               <div className="bg-panel2 rounded-[22px] px-7 py-6">
-                <div className="text-[21px] font-bold">مفيش تحويلات لسه</div>
+                <div className="text-[22px] font-bold">مفيش تحويلات لسه</div>
                 <p className="mt-2.5 text-grey text-[17px] leading-relaxed">اعمل أول تحويل من المصنع لفرع من زرار «تحويل جديد».</p>
               </div>
             )}
@@ -260,7 +260,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                       {ar(t.code)} · {st.label}
                     </div>
                     <div className="mt-2 text-[17px] font-semibold text-grey"><span data-no-i18n>{t.fromName} ← {t.toName}</span>{t.note ? <> — <span data-no-i18n>{t.note}</span></> : ""}</div>
-                    <div className="facts mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))"}}>
+                    <div className="facts mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(150px,100%),1fr))"}}>
                       {t.lines.map((l, li) => (
                         <div key={li} className="fact"><span>{l.productName}</span><b>{qtyLabel(l.qtyMilli, l.sellBy)}</b></div>
                       ))}
@@ -299,7 +299,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
           <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 pb-7 space-y-3.5">
             {stockRows.length === 0 && (
               <div className="bg-panel2 rounded-[22px] px-7 py-6">
-                <div className="text-[21px] font-bold">المخزون فاضي</div>
+                <div className="text-[22px] font-bold">المخزون فاضي</div>
                 <p className="mt-2.5 text-grey text-[17px] leading-relaxed">اعمل تحويل من المصنع لفرع عشان الأصناف تظهر هنا.</p>
               </div>
             )}
@@ -315,7 +315,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                       {s.itemName}{nearMin ? " — الأقرب للحد الأدنى" : expiring ? " — قرب ينتهي" : ""}
                     </div>
                     <div className="mt-2 text-[17px] font-semibold text-grey">{s.branchName}</div>
-                    <div className="facts mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))"}}>
+                    <div className="facts mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(150px,100%),1fr))"}}>
                       <div className="fact"><span>باقي</span><b>{qtyLabel(s.qtyMilli, s.sellBy)}</b></div>
                       <div className="fact"><span>الحد</span><b>{qtyLabel(s.minStockQtyMilli, s.sellBy)}</b></div>
                       {days !== null && <div className={`fact${expiring ? " danger" : ""}`}><span>الصلاحية</span><b>{days <= 0 ? "ينتهي الليلة" : days === 1 ? "ينتهي بكرة" : `بعد ${daysLabel(days)}`}</b></div>}

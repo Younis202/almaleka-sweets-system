@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { GrowthPayrollEmployeeDTO, Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, unitLabel, formatLocale } from "@/lib/format";
-import { Panel, PinGate, StatusText, bigInputOnSoft as input, daysLabel, useIdempotencyKey, type Tone } from "./shared";
+import { Panel, PinGate, StatusText, bigInputOnSoft as input, daysLabel, useIdempotencyKey, BigField as Field, type Tone } from "./shared";
 import {
   attendanceMarkAction, payrollPayAction, deliveryCreateAction, deliveryAdvanceAction,
   loyaltyRedeemAction, etaQueueAction, etaRetryAction, employeeCreateAction,
@@ -41,14 +41,6 @@ const rowBtn = "min-h-[52px] px-6 rounded-[14px] bg-pinksoft text-accent text-[1
 const row = "rounded-[20px] bg-panel2 px-6 py-5 shrink-0";
 const sub = "text-[16px] text-accentlight mt-1.5 leading-relaxed";
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="block min-w-0">
-      <span className="block text-[16px] font-semibold text-accentlight mb-2.5">{label}</span>
-      {children}
-    </label>
-  );
-}
 
 /** لوح القرار: الرقم اللي يهم النهاردة، تحته حقائق قصيرة، وزر واحد. */
 function Decision({ label, value, unit, facts, action }: {
@@ -59,14 +51,14 @@ function Decision({ label, value, unit, facts, action }: {
     <section className="rounded-[26px] bg-panel2 px-7 py-7 shrink-0 xl:sticky xl:top-0">
       <div className="text-[17px] font-semibold text-accentlight">{label}</div>
       <div className="mt-3 flex items-baseline gap-2.5 flex-wrap">
-        <span className="text-[58px] font-bold leading-none text-accent">{value}</span>
+        <span className="text-[56px] font-bold leading-none text-accent">{value}</span>
         {unit && <span className="text-[20px] font-semibold text-grey">{unit}</span>}
       </div>
       <dl className="mt-6 flex flex-col gap-3">
         {facts.map(([k, v]) => (
           <div key={k} className="flex items-baseline justify-between gap-4">
             <dt className="text-[16px] text-grey">{k}</dt>
-            <dd className="text-[19px] font-bold text-end min-w-0 [overflow-wrap:anywhere]">{v}</dd>
+            <dd className="text-[19px] font-bold text-end min-w-0 [overflow-wrap:normal]">{v}</dd>
           </div>
         ))}
       </dl>
@@ -246,7 +238,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
 
   return (
     <Panel className="flex-1 min-h-0">
-      <div data-qa="tabs" className="px-4 sm:px-8 pt-6 pb-5 shrink-0 flex flex-nowrap overflow-x-auto scroll-thin gap-3" role="tablist" aria-label="الناس والتوصيل">
+      <div data-qa="tabs" className="px-4 sm:px-8 pt-6 pb-5 shrink-0 flex flex-wrap gap-2.5 sm:gap-3" role="tablist" aria-label="الناس والتوصيل">
         {tabs.map(([k, label, count], idx) => (
           <button key={k} id={`growth-tab-${k}`} role="tab" aria-selected={tab === k}
             aria-controls={`growth-panel-${k}`} tabIndex={tab === k ? 0 : -1}
@@ -262,7 +254,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
 
       <div id={`growth-panel-${tab}`} role="tabpanel" aria-labelledby={`growth-tab-${tab}`} className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 pb-8">
         {tab === "people" && (
-          <div className="grid grid-cols-1 xl:grid-cols-[360px_1fr] gap-5 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,330px)_minmax(0,1fr)] gap-5 items-start">
             <Decision
               label="حاضرين النهاردة"
               value={bigNum(present)} unit={`من ${ar(payroll.totalEmployees)}`}
@@ -424,7 +416,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                 <div key={p.id} id={`growth-pay-${p.id}`} className={highlightId === p.id ? `${row} ring-4 ring-accent` : row}>
                   <div className="flex items-center gap-5 flex-wrap">
                     <div className="flex-1 min-w-[min(190px,100%)]">
-                      <div data-no-i18n className="text-[21px] font-bold leading-snug">{p.name}</div>
+                      <div data-no-i18n className="text-[22px] font-bold leading-snug">{p.name}</div>
                       <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(125px,46%),1fr))"}}>
                         <div className="fact"><span>الشغلانة</span><b>{ROLE_LABEL[p.role as Role] ?? p.role}</b></div>
                         {p.active === false && <div className="fact danger"><span>الخدمة</span><b>منتهية — مرتب أخير</b></div>}
@@ -485,7 +477,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                     ))}
                   </div>
                   {p.active !== false && (
-                  <div className="flex gap-2.5 mt-4 flex-wrap" role="group" aria-label={`حضور ${p.name}`}>
+                  <div className="grid grid-cols-2 sm:flex gap-2.5 mt-4 sm:flex-wrap" role="group" aria-label={`حضور ${p.name}`}>
                     {ATTENDANCE.map(([value, label]) => {
                       const marked = attMarks[`${attDate}:${p.id}`]
                         ?? (attDate === todayCairo ? p.todayStatus : (p.attendanceStatus ?? ""));
@@ -638,7 +630,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
         )}
 
         {tab === "delivery" && (
-          <div className="grid grid-cols-1 xl:grid-cols-[360px_1fr] gap-5 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,330px)_minmax(0,1fr)] gap-5 items-start">
             <Decision
               label="طلبات مفتوحة"
               value={bigNum(delivery.openCount)} unit="طلب"
@@ -754,7 +746,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                 return (
                   <div key={o.id} id={`growth-order-${o.id}`} className={`${row} flex items-center gap-4 sm:gap-5 flex-wrap ${highlightId === o.id ? "ring-4 ring-accent" : ""}`}>
                     <div className="flex-1 min-w-[min(220px,100%)]">
-                      <div className="text-[21px] font-bold leading-snug">
+                      <div className="text-[22px] font-bold leading-snug">
                         <span data-no-i18n>{o.customerName}</span>
                         <span className="text-accentlight font-semibold text-[17px]"> · {ar(o.code)}</span>
                       </div>
@@ -899,7 +891,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
         )}
 
         {tab === "loyalty" && (
-          <div className="grid grid-cols-1 xl:grid-cols-[360px_1fr] gap-5 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,330px)_minmax(0,1fr)] gap-5 items-start">
             <Decision
               label="نقط لسه مع الزباين"
               value={bigNum(pointsOut)} unit="نقطة"
@@ -960,7 +952,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                 <div key={c.id} id={`growth-redeem-${c.id}`} className={highlightId === c.id ? `${row} ring-4 ring-accent` : row}>
                   <div className="flex items-center gap-5 flex-wrap">
                     <div className="flex-1 min-w-[min(200px,100%)]">
-                      <div data-no-i18n className="text-[21px] font-bold leading-snug">{c.name}</div>
+                      <div data-no-i18n className="text-[22px] font-bold leading-snug">{c.name}</div>
                       <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(135px,46%),1fr))"}}>
                         <div className="fact"><span>الموبايل</span><b dir="ltr" data-no-i18n>{ar(c.phone)}</b></div>
                         <div className="fact"><span>زيارة</span><b>{ar(c.visits)}</b></div>
@@ -1018,7 +1010,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
         )}
 
         {tab === "eta" && (
-          <div className="grid grid-cols-1 xl:grid-cols-[360px_1fr] gap-5 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,330px)_minmax(0,1fr)] gap-5 items-start">
             <Decision
               label={etaReady ? "مستنية الإرسال" : "الفاتورة الإلكترونية"}
               value={etaReady ? bigNum(etaWaiting) : "غير مهيأة"}
@@ -1059,7 +1051,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                 return (
                   <div key={d.id} className={`${row} flex items-center gap-5 flex-wrap`}>
                     <div className="flex-1 min-w-[min(220px,100%)]">
-                      <div className="text-[21px] font-bold leading-snug">
+                      <div className="text-[22px] font-bold leading-snug">
                         فاتورة <span dir="ltr">{d.code}</span>
                       </div>
                       <div className="flex items-center gap-4 mt-2 flex-wrap">

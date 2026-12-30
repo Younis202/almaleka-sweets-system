@@ -7,7 +7,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 const files=[]; (function walk(d){for(const e of readdirSync(d)){const p=join(d,e);statSync(p).isDirectory()?walk(p):p.endsWith(".tsx")&&files.push(p)}})("src");
 const radii=new Set([14,16,18,20,22,24,26,28,32]);
-const type=new Set([16,17,18,19,20,21,22,23,24,25,26,28,29,30,32,34,36,38,40,52,56,58,76,104]);
+const type=new Set([16,17,18,19,20,22,24,26,28,30,32,34,36,40,56,76,104]);
 const ringWidths=new Set(["1","2","4","8","[3px]"]);
 const ringColors=new Set(["accent","accentlight","danger","pinksoft","black"]);
 const borderOk=new Set(["b","0","panel2"]);
@@ -43,6 +43,10 @@ for(const f of files){const s=readFileSync(f,"utf8");
  const hex=[...s.matchAll(/#[0-9a-fA-F]{6}\b/g)].map(m=>m[0]);
  const allowed=f.endsWith("pos.tsx")?hex.filter(h=>!["#2b141d","#7c2d43","#7a5c68","#ead9de"].includes(h.toLowerCase())):hex;
  if(allowed.length) bad.push(`${f}: hex مرمي ${allowed.join(" ")} — استخدم توكن لون`);
+}
+for(const f of files){const s=readFileSync(f,"utf8");
+ for(const m of s.matchAll(/(?<![\w-])text-(xs|sm|base|lg|xl|[2-9]xl)(?![\w-])/g)) bad.push(`${f}: text-${m[1]} بره سلم الخط`);
+ for(const m of s.matchAll(/(?<![\w-])rounded-(sm|md|lg|xl|2xl|3xl)(?![\w-])/g)) if(m[1]!=="md"&&m[1]!=="xl") bad.push(`${f}: rounded-${m[1]} بره سلم الراديوس`);
 }
 if(bad.length){console.error(bad.join("\n"));process.exit(1)}
 console.log(`design reference OK — ${files.length} ملف، صفر قيم مرمية`);

@@ -71,7 +71,7 @@ export function OpsPlan({ data, go, compact = false }: {
           {shown.map((f) => (
             <div key={f.productId} className="rounded-[22px] bg-panel2 px-6 sm:px-7 py-6 min-w-0">
               <div className="flex flex-col items-start gap-3 min-[560px]:flex-row min-[560px]:justify-between min-[560px]:gap-4">
-                <div data-no-i18n className="text-[23px] font-bold leading-snug min-w-0">{f.productName}</div>
+                <div data-no-i18n className="text-[24px] font-bold leading-snug min-w-0">{f.productName}</div>
                 {f.suggestedBatches !== null && (f.suggestedBatches > 0 ? (
                   <div className="shrink-0 text-start min-[560px]:text-end">
                     <div className="text-[40px] font-bold leading-none text-accent">{ar(f.suggestedBatches)}</div>
@@ -120,13 +120,13 @@ export function OpsPlan({ data, go, compact = false }: {
         <div className="mt-6 grid grid-cols-1 lg:grid-cols-3 gap-4">
           {ops.transferSuggestions.length > 0 && (
             <div className="rounded-[22px] bg-pinksoft px-6 py-6">
-              <div className="text-[21px] font-bold">حوّل بدل ما تنتج</div>
+              <div className="text-[22px] font-bold">حوّل بدل ما تنتج</div>
               <div className="mt-4 flex flex-col gap-2.5">
                 {ops.transferSuggestions.map((t, i) => (
                   <div key={i} className="minirow">
                     <span className="min-w-0"><b data-no-i18n className="block text-[19px] leading-snug">{t.productName}</b>
                       <span data-no-i18n className="block mt-1.5 text-[16px] font-semibold text-grey">{t.fromBranchName} ← {t.toBranchName}</span></span>
-                    <b className="text-[21px] shrink-0">{qtyLabel(t.qtyMilli, t.sellBy)}</b>
+                    <b className="text-[22px] shrink-0">{qtyLabel(t.qtyMilli, t.sellBy)}</b>
                   </div>
                 ))}
               </div>
@@ -136,13 +136,13 @@ export function OpsPlan({ data, go, compact = false }: {
           )}
           {ops.expiryRisk.length > 0 && (
             <div className="rounded-[22px] bg-pinksoft px-6 py-6">
-              <div className="text-[21px] font-bold">مخزون هيبات قبل ما يتباع</div>
+              <div className="text-[22px] font-bold">مخزون هيبات قبل ما يتباع</div>
               <div className="mt-4 flex flex-col gap-2.5">
                 {ops.expiryRisk.map((r, i) => (
                   <div key={i} className="minirow">
                     <span className="min-w-0"><b data-no-i18n className="block text-[19px] leading-snug">{r.productName}</b>
                       <span className="block mt-1.5 text-[16px] font-semibold text-grey"><span data-no-i18n>{r.branchName}</span> · يكفي {num(r.coverDays, 1)} يوم{r.expectedExpiredQtyMilli ? ` · متوقع ينتهي ${qtyLabel(r.expectedExpiredQtyMilli, r.sellBy)}` : ""}</span></span>
-                    <b className="text-[21px] shrink-0">{qtyLabel(r.qtyMilli, r.sellBy)}</b>
+                    <b className="text-[22px] shrink-0">{qtyLabel(r.qtyMilli, r.sellBy)}</b>
                   </div>
                 ))}
               </div>
@@ -152,14 +152,14 @@ export function OpsPlan({ data, go, compact = false }: {
           )}
           {!isCashier && ops.reorder.length > 0 && (
             <div className="rounded-[22px] bg-pinksoft px-6 py-6">
-              <div className="text-[21px] font-bold">خامات قربت تخلص</div>
+              <div className="text-[22px] font-bold">خامات قربت تخلص</div>
               <div className="mt-4 flex flex-col gap-2.5">
                 {ops.reorder.slice(0, 4).map((r) => (
                   <div key={r.ingredientId} className="minirow">
                     <span className="min-w-0"><b data-no-i18n className="block text-[19px] leading-snug">{r.name}</b>
                       <span className="block mt-1.5 text-[16px] font-semibold text-grey">باقي {ingredientQtyLabel(r.stockQtyMilli, r.baseUnit)} · يكفي {num(r.coverDays, 1)} يوم{r.reorderPointQtyMilli != null ? ` · نقطة الطلب ${ingredientQtyLabel(r.reorderPointQtyMilli, r.baseUnit)}` : ""}{isFactory ? "" : ` · ${egp(r.costPiasters)} ج`}</span></span>
                     <span className="shrink-0 text-end"><span className="block text-[16px] font-semibold text-grey">اطلب</span>
-                      <b className="text-[21px]">{ingredientQtyLabel(r.reorderQtyMilli, r.baseUnit)}</b></span>
+                      <b className="text-[22px]">{ingredientQtyLabel(r.reorderQtyMilli, r.baseUnit)}</b></span>
                   </div>
                 ))}
               </div>

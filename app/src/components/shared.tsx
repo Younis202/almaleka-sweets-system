@@ -32,6 +32,52 @@ export const bigInputPanel = "w-full h-[64px] bg-panel rounded-[18px] px-6 text-
 export const bigInputSm = "w-full h-[60px] bg-panel2 rounded-[16px] px-5 text-[19px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint";
 export const bigInputOnSoft = "w-full h-[60px] bg-panel rounded-[16px] px-5 text-[19px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint";
 
+/** مرجع أزرار الملكة الواحد: أساسي مارون، إجراء صف وردي، هادي panel2،
+ *  كبسولة تبويب. التخصيص بالعرض/المكان بس، مش هوية جديدة. */
+export const ds = {
+  btnPrimary: "min-h-[60px] px-7 rounded-[16px] bg-accent text-onaccent text-[19px] font-bold ds-press hover:bg-accentlight disabled:opacity-45",
+  btnAction: "min-h-[52px] px-6 rounded-[14px] bg-pinksoft text-accent text-[18px] font-bold hover:bg-accent hover:text-onaccent disabled:opacity-45 whitespace-nowrap shrink-0",
+  btnGhost: "min-h-[52px] px-6 rounded-[14px] bg-panel2 text-[18px] font-bold hover:text-accent disabled:opacity-45",
+  btnPill: "min-h-[52px] px-6 rounded-full text-[18px] font-bold whitespace-nowrap shrink-0",
+  subtext: "mt-2.5 text-[17px] font-semibold text-accent leading-relaxed",
+};
+export function Subtext({ children }: { children: React.ReactNode }) {
+  return <div className={ds.subtext}>{children}</div>;
+}
+export function PanelTitle({ title, sub }: { title: string; sub?: string }) {
+  return (
+    <div className="px-5 sm:px-8 pt-7 pb-5 shrink-0">
+      <h2 className="text-[26px] font-bold leading-snug">{title}</h2>
+      {sub && <Subtext>{sub}</Subtext>}
+    </div>
+  );
+}
+export function BigField({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="block min-w-0">
+      <span className="block text-[17px] font-semibold text-grey mb-2.5">{label}</span>
+      {children}
+    </label>
+  );
+}
+export function EmptyState({ title, sub }: { title: string; sub?: string }) {
+  return (
+    <div className="bg-panel2 rounded-[24px] px-7 py-7">
+      <div className="text-[22px] font-bold">{title}</div>
+      {sub && <p className="mt-2.5 text-[17px] text-grey leading-relaxed">{sub}</p>}
+    </div>
+  );
+}
+export function ProgressBar({ pct, label }: { pct: number; label: string }) {
+  const v = Math.max(0, Math.min(100, pct));
+  return (
+    <div role="progressbar" aria-label={label} aria-valuenow={Math.round(v)} aria-valuemin={0} aria-valuemax={100}
+      className="h-[14px] rounded-full bg-white/20 overflow-hidden">
+      <div className="h-full rounded-full bg-white" style={{ width: `${v}%` }} />
+    </div>
+  );
+}
+
 export type Tone = "success" | "danger" | "warning" | "info" | "neutral";
 const toneText: Record<Tone, string> = {
   success: "text-success", danger: "text-danger", warning: "text-warn",

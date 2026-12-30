@@ -5,29 +5,13 @@
 import { useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, formatLocale, parseNum } from "@/lib/format";
-import { Panel, PinGate, bigInput, useIdempotencyKey } from "./shared";
+import { Panel, PinGate, bigInput, useIdempotencyKey, BigField , PanelTitle } from "./shared";
 import { moneyOk, piastersOf } from "./money-input";
 import { DEFAULT_DEVICES, connectSerialScale, escposReceipt } from "@/lib/domain/devices";
 import { etaStatus } from "@/lib/domain/accounting";
 import { conversionSettleAction, settingsBatchAction } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
 
-function BigField({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="block min-w-0">
-      <span className="block text-[17px] text-grey mb-2">{label}</span>
-      {children}
-    </label>
-  );
-}
-function PanelTitle({ title, sub }: { title: string; sub?: string }) {
-  return (
-    <div className="px-5 sm:px-8 pt-7 pb-5 shrink-0">
-      <h2 className="text-[25px] font-bold leading-snug">{title}</h2>
-      {sub && <div className="text-[17px] font-semibold text-accent mt-2.5">{sub}</div>}
-    </div>
-  );
-}
 
 const DEVICE_SUB: Record<string, string> = {
   scale: "على الميزان · USB تسلسلي — وبديله وزن يدوي",
@@ -77,13 +61,13 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
   };
 
   return (<>
-    <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-3 gap-5">
+    <div className="flex-1 min-h-0 grid grid-cols-1 min-[1200px]:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] gap-5">
       <Panel className="min-h-0">
         <PanelTitle title="ميزان المراجعة" />
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 flex flex-col gap-4">
           <div className={`flex items-center gap-5 rounded-[22px] px-7 py-6 shrink-0 ${balanced ? "bg-pinksoft ring-2 ring-accent/35" : "bg-panel2"}`}>
             <div className="flex-1 min-w-0">
-              <div className={`text-[23px] font-bold leading-snug ${balanced ? "" : "text-danger"}`}>
+              <div className={`text-[24px] font-bold leading-snug ${balanced ? "" : "text-danger"}`}>
                 {balanced ? "متوازن ✓" : "في فرق"}
               </div>
               <div className="facts compact in-row mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(130px,46%),1fr))"}}>
@@ -99,7 +83,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
             return (
               <div key={r.account} className="flex flex-col items-stretch gap-4 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-5 rounded-[22px] bg-panel2 px-5 min-[560px]:px-7 py-6 shrink-0">
                 <div className="flex-1 min-w-0">
-                  <div className="text-[23px] font-bold leading-snug">{r.account}</div>
+                  <div className="text-[24px] font-bold leading-snug">{r.account}</div>
                   <div className="text-[17px] text-grey mt-2 leading-relaxed">
                     رصيد {side}
                   </div>
@@ -120,7 +104,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
                   <div data-no-i18n className="text-[19px] font-semibold leading-snug">{j.summary}</div>
                   <div className="text-[17px] text-grey mt-2">{new Date(j.createdAt).toLocaleDateString(formatLocale() === "en" ? "en-GB" : "ar-EG")}</div>
                 </div>
-                <div className="text-[21px] font-bold whitespace-nowrap shrink-0">{egp(j.totalPiasters)} ج</div>
+                <div className="text-[22px] font-bold whitespace-nowrap shrink-0">{egp(j.totalPiasters)} ج</div>
               </div>
             ))}
             {data.accounting.journals.length === 0 && (
@@ -159,7 +143,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
           <button role="switch" aria-checked={cert} onClick={() => setCert((v) => !v)}
             className="flex flex-col items-stretch gap-4 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-5 rounded-[22px] bg-panel2 px-5 min-[560px]:px-7 py-6 text-start shrink-0 hover:bg-pinksoft">
             <span className="flex-1 min-w-0">
-              <span className="block text-[21px] font-bold leading-snug">الشهادة الرقمية</span>
+              <span className="block text-[22px] font-bold leading-snug">الشهادة الرقمية</span>
               <span className="block text-[17px] text-grey mt-2">{cert ? "جاهزة ومتوصلة" : "لسه ما اتوصلتش"}</span>
             </span>
             <span className={`text-[19px] font-bold whitespace-nowrap shrink-0 ${cert ? "text-accent" : "text-grey"}`}>{cert ? "جاهزة ✓" : "لسه"}</span>
@@ -167,7 +151,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
           <button role="switch" aria-checked={itemCodes} onClick={() => setItemCodes((v) => !v)}
             className="flex flex-col items-stretch gap-4 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-5 rounded-[22px] bg-panel2 px-5 min-[560px]:px-7 py-6 text-start shrink-0 hover:bg-pinksoft">
             <span className="flex-1 min-w-0">
-              <span className="block text-[21px] font-bold leading-snug">أكواد الأصناف EGS/GS1</span>
+              <span className="block text-[22px] font-bold leading-snug">أكواد الأصناف EGS/GS1</span>
               <span className="block text-[17px] text-grey mt-2">{itemCodes ? "معتمدة على بوابة المصلحة" : "لسه ما اعتمدتش — الكود الداخلي مش GS1"}</span>
             </span>
             <span className={`text-[19px] font-bold whitespace-nowrap shrink-0 ${itemCodes ? "text-accent" : "text-grey"}`}>{itemCodes ? "معتمدة ✓" : "لسه"}</span>
@@ -185,7 +169,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
                 binding: { entityId: "eta-settings" },
                 exec: (token) => run(() => settingsBatchAction(entries, token, "eta-settings")) });
             }}
-            className="h-[68px] rounded-[18px] bg-accent text-onaccent text-[21px] font-bold ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 shrink-0">
+            className="h-[68px] rounded-[18px] bg-accent text-onaccent text-[22px] font-bold ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 shrink-0">
             احفظ
           </button>
           <div className="facts on-panel shrink-0">
@@ -238,7 +222,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
           {DEFAULT_DEVICES.map((d, idx) => (
             <div key={d.kind} className="rounded-[22px] bg-panel2 px-7 py-6 shrink-0">
               <div className="flex-1 min-w-0">
-                <div className="text-[23px] font-bold leading-snug">{d.label}</div>
+                <div className="text-[24px] font-bold leading-snug">{d.label}</div>
                 <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(140px,46%),1fr))"}}>
                   <div className="fact"><span>بيشتغل إزاي</span><b>{DEVICE_SUB[d.kind] ?? "يدوي"}</b></div>
                   {d.paperMm ? <div className="fact"><span>الورق</span><b>{ar(d.paperMm)} مم</b></div> : null}
@@ -261,7 +245,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
             </div>
           )}
           <div className="rounded-[22px] bg-panel2 px-7 py-6 shrink-0">
-            <div className="text-[23px] font-bold leading-snug">من غير جهاز؟</div>
+            <div className="text-[24px] font-bold leading-snug">من غير جهاز؟</div>
             <div className="text-[17px] text-grey mt-2 leading-relaxed">
               كل حاجة ليها بديل يدوي، والشغل ما بيقفش.
             </div>

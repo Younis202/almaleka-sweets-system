@@ -97,7 +97,7 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
       onToken={(t) => { setManagerToken(t); setManagerOpen(false); setPinOpen(true); }} />}
     {pinOpen && <PinGate title={`تسجيل ${ar(batches)} تشغيلة ${r.productName}`} action="production" binding={{ entityId: r.id }}
       onClose={() => setPinOpen(false)} onToken={(t) => { setPinOpen(false); submit(t); }} />}
-    <div className={`${isFactory ? "order-1" : "order-2 mt-5"} grid grid-cols-1 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-5 xl:min-h-[calc(100vh-220px)]`}>
+    <div className={`${isFactory ? "order-1" : "order-2 mt-5"} grid grid-cols-1 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-5 `}>
       {/* ===== حاسبة التشغيلة ===== */}
       <Panel>
         <div className="flex flex-wrap items-start justify-between gap-4 px-5 sm:px-8 pt-7 pb-5 shrink-0">
@@ -131,7 +131,7 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
             return (
               <div key={l.ingredientId} className="flex flex-col items-stretch gap-3 min-[560px]:flex-row min-[560px]:items-center min-[560px]:justify-between min-[560px]:gap-4 bg-panel2 rounded-[22px] px-5 sm:px-7 py-5">
                 <div className="min-w-0">
-                  <div className="text-[23px] font-bold leading-snug">{l.name}</div>
+                  <div className="text-[24px] font-bold leading-snug">{l.name}</div>
                   <div className="facts mt-3">
                     <div className="fact"><span>المخزون</span><b className={short ? "text-danger" : ""}>{short ? `${ingredientQtyLabel(l.stockQtyMilli, l.baseUnit)} — ناقص` : "يكفي"}</b></div>
                     <div className="fact"><span>تكلفة</span><b>{egp(Math.round((need / 1000) * l.costPiastersPerUnit))} ج</b></div>
@@ -143,7 +143,7 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
           })}
           <div className="flex flex-col items-stretch gap-3 min-[560px]:flex-row min-[560px]:items-center min-[560px]:justify-between min-[560px]:gap-4 bg-panel2 rounded-[22px] px-5 sm:px-7 py-5">
             <div className="min-w-0">
-              <div className="text-[23px] font-bold leading-snug">عمالة وتغليف ومصروفات</div>
+              <div className="text-[24px] font-bold leading-snug">عمالة وتغليف ومصروفات</div>
               <div className="facts mt-3">
                 <div className="fact"><span>عمالة</span><b>{egp(r.labourPiasters * batches)} ج</b></div>
                 <div className="fact"><span>تغليف</span><b>{egp(r.packagingPiasters * batches)} ج</b></div>
@@ -162,21 +162,21 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
         <div className="shrink-0 grid grid-cols-2 min-[560px]:grid-cols-3 gap-2.5 sm:gap-4 px-5 sm:px-8 pt-5">
           <div className="bg-panel2 rounded-[22px] px-4 sm:px-7 py-4 sm:py-6 min-w-0">
             <div className="text-[17px] text-grey font-semibold">تكلفة التشغيلة</div>
-            <div className="mt-2 sm:mt-3 text-[clamp(20px,5vw,40px)] font-bold leading-none break-words">{egp(cost)} <span className="text-[19px] text-grey">ج</span></div>
+            <div className="mt-2 sm:mt-3 text-[clamp(20px,5vw,40px)] font-bold leading-none">{egp(cost)} <span className="text-[19px] text-grey">ج</span></div>
           </div>
           <div className="bg-panel2 rounded-[22px] px-4 sm:px-7 py-4 sm:py-6 min-w-0">
             <div className="text-[17px] text-grey font-semibold">تكلفة {unitLabel(r.sellBy)} بعد الهالك</div>
-            <div className="mt-2 sm:mt-3 text-[clamp(20px,5vw,40px)] font-bold leading-none break-words">{egp(unitAfterWaste)} <span className="text-[19px] text-grey">ج</span></div>
+            <div className="mt-2 sm:mt-3 text-[clamp(20px,5vw,40px)] font-bold leading-none">{egp(unitAfterWaste)} <span className="text-[19px] text-grey">ج</span></div>
           </div>
           {isFactory ? (
           <div className="bg-accent text-onaccent rounded-[22px] px-4 sm:px-7 py-4 sm:py-6 min-w-0 col-span-2 min-[560px]:col-span-1">
             <div className="text-[17px] font-semibold text-white/75">تكلفة {unitLabel(r.sellBy)} بالفعلي اللي كتبته</div>
-            <div className="mt-2 sm:mt-3 text-[clamp(20px,5vw,40px)] font-bold leading-none break-words">{egp(actualQtyMilli > 0 ? Math.round((cost * 1000) / actualQtyMilli) : 0)} <span className="text-[19px] text-white/75">ج</span></div>
+            <div className="mt-2 sm:mt-3 text-[clamp(20px,5vw,40px)] font-bold leading-none">{egp(actualQtyMilli > 0 ? Math.round((cost * 1000) / actualQtyMilli) : 0)} <span className="text-[19px] text-white/75">ج</span></div>
           </div>
           ) : (
           <div className="bg-accent text-onaccent rounded-[22px] px-4 sm:px-7 py-4 sm:py-6 min-w-0 col-span-2 min-[560px]:col-span-1">
             <div className="text-[17px] font-semibold text-white/75">هامش {unitLabel(r.sellBy)} · {pct(margin)}</div>
-            <div className="mt-2 sm:mt-3 text-[clamp(20px,5vw,40px)] font-bold leading-none break-words">{egp(marginPerUnit)} <span className="text-[19px] text-white/75">ج</span></div>
+            <div className="mt-2 sm:mt-3 text-[clamp(20px,5vw,40px)] font-bold leading-none">{egp(marginPerUnit)} <span className="text-[19px] text-white/75">ج</span></div>
           </div>
           )}
         </div>

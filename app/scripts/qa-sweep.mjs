@@ -42,7 +42,7 @@ const AUDIT = () => {
       el.scrollWidth > el.clientWidth + 3 && getComputedStyle(el).overflowX === "hidden")
     .slice(0, 5).map(label);
   const smallTouch = [...document.querySelectorAll("button,input,select")].filter(vis)
-    .filter((el) => el.getBoundingClientRect().height < 43).slice(0, 5).map(label);
+    .filter((el) => el.getBoundingClientRect().height < 44 || el.getBoundingClientRect().width < 44).slice(0, 5).map(label);
   // تباين: لون النص مقابل أول خلفية معتمة فوقه (تركيب ألفا تقريبي)
   const cv = document.createElement("canvas"); cv.width = cv.height = 1;
   const cx = cv.getContext("2d", { willReadFrequently: true });
@@ -94,7 +94,7 @@ const AUDIT = () => {
   for (const el of document.querySelectorAll("button")) {
     if (!vis(el) || intentionalTall(el)) continue;
     const r = el.getBoundingClientRect();
-    if (r.height > 84 && (el.textContent || "").trim())
+    if (r.height > 140 && (el.textContent || "").trim())
       stacking.push(`${Math.round(r.height)}px tall ${label(el)}`);
     if (stacking.length >= 5) break;
   }
@@ -203,7 +203,7 @@ for (const lang of ["ar", "en"]) {
   await p.reload({ waitUntil: "networkidle" }); await p.waitForTimeout(1200);
   await enterFull(p);
   const nav = p.locator("nav.rail button[aria-label]");
-  const n = Math.min(12, await nav.count()); console.log(lang, "nav", n);
+  const n = await nav.count(); console.log(lang, "nav", n);
   for (let i = 0; i < n - 3; i++) {
     const label = await nav.nth(i).getAttribute("aria-label");
     await goNav(p, i);

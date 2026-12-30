@@ -42,13 +42,13 @@ export default function LoginForm({ demoRoles = [], needsBootstrap }:
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
-  const keyCls = "h-[clamp(54px,7.5vh,72px)] bg-panel rounded-[18px] text-[30px] font-bold ds-elev-card hover:bg-pinksoft disabled:opacity-40";
+  const keyCls = "h-[clamp(50px,7.5vh,72px)] bg-panel rounded-[18px] text-[30px] font-bold ds-elev-card hover:bg-pinksoft disabled:opacity-40";
   return (
     <div data-theme={theme} className="relative min-h-[100dvh] lg:h-screen grid grid-cols-1 lg:grid-cols-2 bg-porcelain lg:overflow-hidden text-ink">
       {/* النصف المارون */}
-      <section className="bg-brand text-white px-6 sm:px-10 2xl:px-16 py-5 lg:py-8 2xl:py-12 flex flex-col">
+      <section className="bg-brand text-white px-5 sm:px-10 2xl:px-16 py-4 lg:py-8 2xl:py-12 flex flex-col">
         <div className="flex items-center justify-between">
-          <span className="inline-flex items-center gap-3 text-[21px] font-semibold"><Crown size={28}/> الملكة</span>
+          <span className="inline-flex items-center gap-3 text-[22px] font-semibold"><Crown size={28}/> الملكة</span>
           {demo && <span className="text-[19px] text-white/85">بيانات تجريبية للعرض</span>}
         </div>
         <div className="my-auto py-3 lg:py-0">
@@ -58,7 +58,7 @@ export default function LoginForm({ demoRoles = [], needsBootstrap }:
       </section>
 
       {/* النصف الأبيض: كود + رقم + كيباد */}
-      <section className="px-6 sm:px-10 2xl:px-16 py-6 lg:py-8 2xl:py-12 flex flex-col overflow-y-auto scroll-thin">
+      <section className="px-5 sm:px-10 2xl:px-16 py-5 lg:py-8 2xl:py-12 flex flex-col overflow-y-auto scroll-thin">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <h1 className="text-[clamp(30px,2.4vw,40px)] font-bold leading-tight">تسجيل الدخول</h1>
           <span className="flex items-center gap-2.5 shrink-0">
@@ -93,15 +93,15 @@ export default function LoginForm({ demoRoles = [], needsBootstrap }:
           {error ? <p role="alert" className="text-[18px] font-semibold text-danger min-h-7 leading-relaxed">{error}</p>
             : <p className="min-h-7 text-[18px] text-grey">{pending ? "بيتحقق…" : ""}</p>}
         </div>
-        <div className="grid grid-cols-3 gap-4 mt-4">
+        <div className="grid grid-cols-3 gap-3 sm:gap-4 mt-3 sm:mt-4">
           {["1","2","3","4","5","6","7","8","9"].map((d) => (
             <button key={d} onClick={() => press(d)} disabled={pending} className={keyCls}>{arFor(locale, d)}</button>
           ))}
           <button onClick={() => setPin((p) => p.slice(0, -1))} disabled={pending}
-            className="h-[clamp(54px,7.5vh,72px)] bg-panel rounded-[18px] text-[clamp(20px,5vw,26px)] font-bold ds-elev-card hover:bg-pinksoft disabled:opacity-40">مسح</button>
+            className="h-[clamp(50px,7.5vh,72px)] bg-panel rounded-[18px] text-[clamp(20px,5vw,26px)] font-bold ds-elev-card hover:bg-pinksoft disabled:opacity-40">مسح</button>
           <button onClick={() => press("0")} disabled={pending} className={keyCls}>{arFor(locale, 0)}</button>
           <button onClick={submit} disabled={pending || !code.trim() || pin.length < 4}
-            className="h-[clamp(54px,7.5vh,72px)] bg-accent text-onaccent rounded-[18px] ds-press text-[clamp(21px,5.5vw,28px)] font-bold hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-40">دخول</button>
+            className="h-[clamp(50px,7.5vh,72px)] bg-accent text-onaccent rounded-[18px] ds-press text-[clamp(21px,5.5vw,28px)] font-bold hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-40">دخول</button>
         </div>
         {needsBootstrap && <p role="status" className="mt-8 rounded-[18px] bg-panel2 px-6 py-5 text-[18px] leading-relaxed">
           لسه مفيش مستخدمين — أول مالك بيتعمل مرة واحدة من الخادم بأمر الإعداد، وبعدها الدخول من هنا.</p>}

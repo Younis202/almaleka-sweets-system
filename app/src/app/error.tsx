@@ -13,7 +13,7 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
   return (
     <div data-theme={theme} className="min-h-[100dvh] grid grid-cols-1 lg:grid-cols-2 bg-porcelain text-ink">
       <section className="bg-brand text-white px-6 sm:px-10 py-8 flex flex-col">
-        <span className="inline-flex items-center gap-3 text-[21px] font-semibold"><Crown size={28} /> الملكة</span>
+        <span className="inline-flex items-center gap-3 text-[22px] font-semibold"><Crown size={28} /> الملكة</span>
         <div className="my-auto py-8">
           <span className="hidden lg:block"><Crown size={72} strokeWidth={1.4} /></span>
           <p className="lg:mt-6 text-[clamp(32px,8vw,60px)] font-bold leading-[1.25]">حصلت مشكلة<br />في تحميل الشاشة</p>

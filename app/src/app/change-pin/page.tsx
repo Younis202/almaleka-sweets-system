@@ -39,7 +39,7 @@ export default function ChangePinPage() {
   return (
     <div data-theme={theme} className="relative min-h-[100dvh] lg:h-screen grid grid-cols-1 lg:grid-cols-2 bg-porcelain lg:overflow-hidden text-ink">
       <section className="bg-brand text-white px-6 sm:px-10 2xl:px-16 py-5 lg:py-8 2xl:py-12 flex flex-col">
-        <span className="inline-flex items-center gap-3 text-[21px] font-semibold"><Crown size={28}/> حلواني الملكة</span>
+        <span className="inline-flex items-center gap-3 text-[22px] font-semibold"><Crown size={28}/> حلواني الملكة</span>
         <div className="my-auto">
           <p className="text-[clamp(32px,8.5vw,76px)] lg:text-[clamp(44px,4vw,76px)] font-bold leading-[1.3]">الرقم الحالي<br/>مؤقت — بدّله<br/>قبل أي شغل</p>
           <p className="mt-5 lg:mt-9 text-[clamp(19px,5vw,24px)] text-white/85 leading-relaxed">

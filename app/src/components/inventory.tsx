@@ -4,7 +4,7 @@
 import { useMemo, useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, qtyLabel } from "@/lib/format";
-import { Panel, PinGate, bigInput, daysLabel, useIdempotencyKey } from "./shared";
+import { Panel, PinGate, bigInput, daysLabel, useIdempotencyKey, BigField } from "./shared";
 import { milliOf, moneyOk, piastersOf, qtyOk, qtyOkOrEmpty } from "./money-input";
 import { adjustAction, expenseAction, purchaseAction, purchaseCancelAction,
   purchaseReturnAction, wasteAction } from "@/app/actions";
@@ -20,14 +20,6 @@ const expiryLabel = (iso: string | null) => {
   return { text: `تنتهي بعد ${daysLabel(Math.ceil(hours / 24))}`, level: "ok" as const };
 };
 
-function BigField({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="block min-w-0">
-      <span className="block text-[17px] text-grey mb-2">{label}</span>
-      {children}
-    </label>
-  );
-}
 
 export default function Inventory({ data, notify }: { data: Snapshot; notify: Notify }) {
   const shops = data.branches.filter((b) => b.kind === "SHOP");
@@ -148,7 +140,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
   };
 
   return (
-    <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-5">
+    <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-5">
       <Panel className="min-h-0">
         <div className="px-5 sm:px-8 pt-7 pb-5 shrink-0">
           <h2 className="text-[28px] font-bold leading-snug">التشغيلات — الأقرب انتهاءً الأول</h2>
@@ -182,7 +174,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
               <div key={i.id}
                 className={`flex flex-col items-stretch gap-4 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-5 rounded-[22px] px-5 min-[560px]:px-7 py-6 shrink-0 ${hero ? "bg-pinksoft ring-2 ring-accent/35" : "bg-panel2"}`}>
                 <div className="flex-1 min-w-0">
-                  <div className="text-[23px] font-bold leading-snug">{i.itemName}{i.isIngredient ? " (خامة)" : ""}</div>
+                  <div className="text-[24px] font-bold leading-snug">{i.itemName}{i.isIngredient ? " (خامة)" : ""}</div>
                   <div className="facts compact in-row mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(145px,46%),1fr))"}}>
                     <div className="fact"><span>المكان</span><b>{i.branchName}</b></div>
                     <div className={`fact${exp.level === "danger" ? " danger" : ""}`}><span>الصلاحية</span><b>{exp.text}</b></div>
@@ -220,7 +212,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
           ]).map((t, i) => (
             <div key={t.label} className={`bg-panel2 rounded-[22px] px-4 sm:px-7 py-4 sm:py-6 min-w-0 ${i === 2 ? "col-span-2 min-[560px]:col-span-1" : ""}`}>
               <div className="text-[17px] text-grey">{t.label}</div>
-              <div className="text-[clamp(19px,5vw,38px)] font-bold leading-tight mt-2 sm:mt-3 break-words">{t.value}</div>
+              <div className="text-[clamp(19px,5vw,38px)] font-bold leading-tight mt-2 sm:mt-3">{t.value}</div>
               <div className="hidden sm:block text-[17px] text-grey mt-2">{t.sub}</div>
             </div>
           ))}
@@ -274,7 +266,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
                     idempotencyKey: buyKey.key, stepUpToken: stepToken, managerToken }),
                   () => { setBuyQty(""); setUnitCost(""); buyKey.rotate(); }));
             }}
-            className="h-[68px] rounded-[18px] bg-accent text-onaccent text-[21px] font-bold ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none shrink-0">
+            className="h-[68px] rounded-[18px] bg-accent text-onaccent text-[22px] font-bold ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none shrink-0">
             {pending ? "بيسجّل…" : "سجّل الشراء"}
           </button>
           </>)}
@@ -341,7 +333,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
             {purchase.lines.map((l) => (
               <div key={l.id} className="flex flex-col items-stretch gap-4 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-5 rounded-[22px] bg-panel2 px-5 min-[560px]:px-7 py-6 shrink-0">
                 <div className="flex-1 min-w-0">
-                  <div className="text-[21px] font-bold leading-snug">{l.ingredientName}</div>
+                  <div className="text-[22px] font-bold leading-snug">{l.ingredientName}</div>
                   <div className="text-[17px] font-semibold text-accent mt-2.5">
                     اتشرى {qtyLabel(l.qtyMilli, "WEIGHT")} · اترجع {qtyLabel(l.returnedQtyMilli, "WEIGHT")}
                   </div>

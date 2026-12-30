@@ -5,7 +5,7 @@
 import { useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, formatLocale } from "@/lib/format";
-import { Panel, PinGate, bigInput, bigInputPanel, useIdempotencyKey } from "./shared";
+import { Panel, PinGate, bigInput, bigInputPanel, useIdempotencyKey, BigField } from "./shared";
 import { moneyOk, moneyOkOrEmpty, piastersOf } from "./money-input";
 import { cakeAdvanceAction, cakeCancelAction, cakeCollectAction, cakeCreateAction } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
@@ -33,14 +33,6 @@ const pickupLabel = (iso: string) => {
 export const isLate = (c: { status: string; pickupAt: string }) =>
   (c.status === "NEW" || c.status === "PREP") && new Date(c.pickupAt).getTime() < Date.now() + 2 * 3600_000;
 
-function BigField({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="block min-w-0">
-      <span className="block text-[17px] text-grey mb-2">{label}</span>
-      {children}
-    </label>
-  );
-}
 
 export default function Cakes({ data, branchId, notify }: {
   data: Snapshot; branchId: string; notify: Notify;
@@ -96,7 +88,7 @@ export default function Cakes({ data, branchId, notify }: {
   );
 
   return (
-    <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-5">
+    <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-5">
       <Panel className="min-h-0">
         <div className="px-5 sm:px-8 pt-7 pb-5 shrink-0">
           <h2 className="text-[28px] font-bold leading-snug">الطلبات حسب الحالة</h2>
@@ -123,7 +115,7 @@ export default function Cakes({ data, branchId, notify }: {
               <div
                 className={`flex flex-col items-stretch gap-4 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-5 rounded-[22px] px-5 min-[560px]:px-7 py-6 ${hero ? "bg-pinksoft ring-2 ring-accent/35" : "bg-panel2"}`}>
                 <div className="flex-1 min-w-0">
-                  <div className="text-[23px] font-bold leading-snug"><span data-no-i18n>{o.customerName}</span> — <span data-no-i18n>{o.description}</span></div>
+                  <div className="text-[24px] font-bold leading-snug"><span data-no-i18n>{o.customerName}</span> — <span data-no-i18n>{o.description}</span></div>
                   <div className="facts compact in-row mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(145px,46%),1fr))"}}>
                     <div className="fact"><span>الحالة</span><b className={lateRow ? "text-danger" : ""}>{lateRow ? "متأخر" : st.label}</b></div>
                     <div className="fact"><span>التسليم</span><b>{pickupLabel(o.pickupAt)}</b></div>
@@ -220,7 +212,7 @@ export default function Cakes({ data, branchId, notify }: {
           ]).map((t, i) => (
             <div key={t.label} className={`bg-panel2 rounded-[22px] px-4 sm:px-7 py-4 sm:py-6 min-w-0 ${i === 2 ? "col-span-2 min-[560px]:col-span-1" : ""}`}>
               <div className="text-[17px] text-grey">{t.label}</div>
-              <div className="text-[clamp(19px,5vw,38px)] font-bold leading-tight mt-2 sm:mt-3 break-words">{t.value}</div>
+              <div className="text-[clamp(19px,5vw,38px)] font-bold leading-tight mt-2 sm:mt-3">{t.value}</div>
               <div className="hidden sm:block text-[17px] text-grey mt-2">{t.sub}</div>
             </div>
           ))}
@@ -290,7 +282,7 @@ export default function Cakes({ data, branchId, notify }: {
             </BigField>
           </div>
           <button onClick={submit} disabled={pending || !form.customerName || !form.pickupAt || !moneyOk(form.total) || piastersOf(form.total) <= 0 || !moneyOkOrEmpty(form.deposit) || piastersOf(form.deposit) > piastersOf(form.total)}
-            className="h-[68px] rounded-[18px] bg-accent text-onaccent text-[21px] font-bold ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none shrink-0">
+            className="h-[68px] rounded-[18px] bg-accent text-onaccent text-[22px] font-bold ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none shrink-0">
             {pending ? "بيسجّل…" : "سجّل الطلب"}
           </button>
         </div>

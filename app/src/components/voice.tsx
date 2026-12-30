@@ -1266,7 +1266,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
     </button>
     {open && <div aria-hidden onClick={() => close()} className="fixed inset-0 z-30 bg-black/45" />}
     {open && <div ref={dialogRef} id="voice-dialog" role="dialog" aria-modal="true" aria-label={L("الصوت", "Voice")}
-      className="fixed inset-x-3 top-[150px] sm:top-[96px] lg:inset-x-auto lg:left-1/2 lg:-translate-x-1/2 lg:top-[92px] z-40 w-auto lg:w-[1160px] max-w-none lg:max-w-[calc(100vw-48px)] max-h-[calc(100dvh-170px)] sm:max-h-[calc(100dvh-120px)] lg:max-h-[calc(100dvh-120px)] overflow-y-auto scroll-thin bg-porcelain text-ink rounded-[32px] ds-elev-modal p-4 sm:p-6">
+      className="fixed inset-x-2.5 top-2.5 sm:inset-x-3 sm:top-[96px] lg:inset-x-auto lg:left-1/2 lg:-translate-x-1/2 lg:top-[92px] z-40 w-auto lg:w-[1160px] max-w-none lg:max-w-[calc(100vw-48px)] max-h-[calc(100dvh-20px)] sm:max-h-[calc(100dvh-120px)] lg:max-h-[calc(100dvh-120px)] overflow-y-auto scroll-thin bg-porcelain text-ink rounded-[28px] sm:rounded-[32px] ds-elev-modal p-3.5 sm:p-6">
       <div className="flex flex-wrap items-center px-3 pb-5 gap-x-4 gap-y-3">
         <span className="text-[24px] font-bold whitespace-nowrap">{L("الصوت", "Voice")}</span>
         <div className="ms-auto flex items-center gap-2" role="group" aria-label={L("لغة الكلام", "Speech language")}>
@@ -1295,7 +1295,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
           <div aria-live="polite" className="mt-7 w-full min-h-[118px] rounded-[22px] bg-panel2 px-5 sm:px-7 py-6 text-start flex items-center">
             {answer
               ? <div className="w-full">
-                  <p className="text-[24px] sm:text-[29px] leading-[1.75] font-bold">{answer}</p>
+                  <p className="text-[24px] sm:text-[28px] leading-[1.75] font-bold">{answer}</p>
                   <RagCitations citations={citations} locale={en ? "en" : "ar"} />
                 </div>
               : text
@@ -1323,7 +1323,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
               {choices.map((c) => (
                 <button key={c.label} onClick={c.run} disabled={busy}
                   className="text-start min-h-[72px] rounded-[18px] bg-panel2 text-ink px-6 py-4 hover:bg-white focus-visible:outline-4">
-                  <span data-no-i18n className="block text-[21px] font-bold leading-snug">{c.label}</span>
+                  <span data-no-i18n className="block text-[22px] font-bold leading-snug">{c.label}</span>
                   {c.sub && <span className="block mt-1 text-[16px] text-grey">{c.sub}</span>}
                 </button>))}
               <button onClick={() => handle(L("إلغاء", "cancel"))}
@@ -1354,14 +1354,14 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
                 className="mt-7 h-[76px] w-full px-6 rounded-[18px] bg-panel2 text-ink outline-none text-[26px] font-bold text-center tracking-[.4em] placeholder:text-faint focus-visible:ring-4" />}
             <div className="flex gap-3 mt-6">
               <button onClick={() => void confirm()} disabled={busy || (needsPin && pin.length < 4)}
-                className="flex-1 min-h-[72px] rounded-[18px] bg-white text-brand font-bold text-[21px] inline-flex items-center justify-center gap-2.5 disabled:opacity-40 focus-visible:outline-4">
+                className="flex-1 min-h-[72px] rounded-[18px] bg-white text-brand font-bold text-[22px] inline-flex items-center justify-center gap-2.5 disabled:opacity-40 focus-visible:outline-4">
                 <Check size={24} /> {busy ? L("بيتنفذ…", "Working…") : L("أكّد", "Confirm")}</button>
               <button onClick={() => handle(L("إلغاء", "cancel"))} disabled={busy}
-                className="flex-1 min-h-[72px] rounded-[18px] bg-panel2 text-ink font-bold text-[21px] disabled:opacity-40">{L("إلغاء", "Cancel")}</button>
+                className="flex-1 min-h-[72px] rounded-[18px] bg-panel2 text-ink font-bold text-[22px] disabled:opacity-40">{L("إلغاء", "Cancel")}</button>
             </div>
           </> : null}
         </section> : <section className="bg-panel rounded-[28px] px-5 sm:px-8 py-7 flex flex-col">
-          <h2 className="text-[25px] font-bold">{L("جرّب تقول", "Try saying")}</h2>
+          <h2 className="text-[24px] font-bold">{L("جرّب تقول", "Try saying")}</h2>
           <div className="flex flex-col gap-3 mt-5">
             {examples.map((e) => {
               const cmd = en ? e.commandEn : e.command;

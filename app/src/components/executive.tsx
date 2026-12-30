@@ -313,13 +313,13 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
     </article>);
 
   if (mode==="simple") return (
-    <div className="min-h-[100dvh] xl:h-[100dvh] overflow-y-auto xl:overflow-hidden flex flex-col bg-porcelain text-ink px-4 sm:px-6 xl:px-10 pt-6 xl:pt-8 pb-6 xl:pb-8">
+    <div className="min-h-[100dvh] overflow-y-auto scroll-thin flex flex-col bg-porcelain text-ink px-4 sm:px-6 xl:px-10 pt-6 xl:pt-8 pb-6 xl:pb-8">
       <header className="shrink-0 flex flex-wrap items-center gap-x-4 gap-y-3 xl:gap-8 relative pb-5 xl:pb-7">
         <div>
           <h1 className="text-[clamp(28px,2.6vw,44px)] font-bold leading-tight">{new Date().getHours()<12?"صباح الخير":"مساء الخير"}</h1>
           <p className="text-grey text-[18px]"><span data-no-i18n>{data.user.name}</span> · الملكة · {data.todayLabel}{data.demoData?" · بيانات تجريبية للعرض":""}</p>
         </div>
-        <span className="hidden min-[1400px]:block absolute left-1/2 -translate-x-1/2 text-[21px] font-semibold text-grey">النهاردة · كل الفروع</span>
+        <span className="hidden min-[1400px]:block absolute left-1/2 -translate-x-1/2 text-[22px] font-semibold text-grey">النهاردة · كل الفروع</span>
         <div className="ms-auto flex flex-wrap items-center gap-2.5">
           {headerExtra}
           <button onClick={()=>onSwitch("full")}
@@ -328,19 +328,19 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
         </div>
       </header>
 
-      <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-[minmax(0,58fr)_minmax(0,42fr)] gap-6">
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,58fr)_minmax(0,42fr)] gap-6">
         {/* البطل المارون يمين */}
         <section className="bg-brand text-white flex flex-col rounded-[32px] px-6 sm:px-9 2xl:px-12 py-7 2xl:py-10 min-h-0">
           <div className="shrink-0">
-            <div className="text-[21px] text-white/85">مبيعات الفترة</div>
-            <div className="text-[clamp(48px,4.6vw,92px)] font-bold leading-tight mt-4">{egp(data.owner.monthSalesPiasters)} <span className="text-[36px] font-semibold">ج</span></div>
-            <div className="grid grid-cols-2 2xl:grid-cols-4 gap-4 mt-6">
+            <div className="text-[22px] text-white/85">مبيعات الفترة</div>
+            <div className="text-[clamp(38px,9.5vw,92px)] whitespace-nowrap font-bold leading-tight mt-4">{egp(data.owner.monthSalesPiasters)} <span className="text-[36px] font-semibold">ج</span></div>
+            <div className="grid grid-cols-2 min-[900px]:grid-cols-4 gap-4 mt-6">
               {[[ "قرارات مستنية", ar(decisions.length) ],[ "تميّز التشغيل", ar(erxExcellence(data).score) ],
                 [ "الأدراج", `${egp(data.owner.drawerCashPiasters)} ج` ],
                 [ "ورديات مفتوحة", ar(data.shifts.filter(s=>s.status==="OPEN").length) ]].map(([l,v])=>(
                 <span key={l} className="block min-w-0 rounded-[20px] bg-white/13 px-4 sm:px-6 py-5">
                   <span className="block text-[18px] text-white/80">{l}</span>
-                  <span className="block text-[clamp(22px,2vw,36px)] font-bold mt-4 leading-none break-words">{v}</span>
+                  <span className="block text-[clamp(22px,2vw,36px)] font-bold mt-4 leading-none">{v}</span>
                 </span>))}
             </div>
           </div>
@@ -350,7 +350,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
               [ "هامش الفترة", pct(data.owner.monthSalesPiasters?((data.owner.monthSalesPiasters-data.owner.monthCostPiasters)/data.owner.monthSalesPiasters)*100:0) ]].map(([l,v])=>(
               <span key={l} className="block min-w-0 rounded-[20px] bg-black/20 px-4 sm:px-6 py-5">
                 <span className="block text-[18px] text-white/80">{l}</span>
-                <span className="block text-[clamp(21px,1.8vw,32px)] font-bold mt-3 leading-none break-words">{v}</span>
+                <span className="block text-[clamp(21px,1.8vw,32px)] font-bold mt-3 leading-none">{v}</span>
               </span>))}
           </div>
           {/* السؤال هو شغلانة البسيط — على الموبايل يفضل لازق تحت عينه مش تحت أرقام */}
@@ -454,7 +454,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
         ? "bg-pinksoft self-end"
         : done ? "bg-panel2 self-start opacity-80"
         : `bg-panel ds-elev-panel self-start${m.priority==="URGENT" ? " ring-2 ring-danger/60" : ""}`}`}>
-      <b data-no-i18n className="text-[23px] sm:text-[25px] leading-snug block">{m.title}</b>
+      <b data-no-i18n className="text-[24px] sm:text-[24px] leading-snug block">{m.title}</b>
       <p data-no-i18n className="text-[19px] mt-3 leading-relaxed text-grey">{m.body}</p>
       <div className="flex flex-wrap items-center gap-2.5 mt-5">
         <span className={`px-4 py-1.5 rounded-full text-[16px] font-semibold ${acked?"bg-panel":"bg-panel2"}`}>
@@ -479,16 +479,16 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
     </article>);};
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-visible scroll-thin grid grid-cols-1 lg:grid-cols-[280px_minmax(0,1fr)] 2xl:grid-cols-[330px_minmax(0,1fr)_420px] gap-6">
+    <div className="flex-1 min-h-0 overflow-y-auto scroll-thin grid grid-cols-1 lg:grid-cols-[280px_minmax(0,1fr)] lg:grid-rows-[auto_auto] min-[1600px]:grid-rows-[minmax(0,1fr)_auto] 2xl:grid-cols-[330px_minmax(0,1fr)_420px] 2xl:grid-rows-[minmax(0,1fr)] gap-6">
       {/* القنوات */}
-      <aside className="bg-panel rounded-[32px] px-5 sm:px-7 py-8 flex flex-col min-h-0">
+      <aside className="bg-panel rounded-[32px] px-5 sm:px-7 py-8 flex flex-col min-h-0 overflow-y-auto scroll-thin">
         <h2 className="text-[30px] font-bold shrink-0">القنوات</h2>
-        <div className="grid grid-cols-2 lg:flex lg:flex-col gap-4 mt-6 lg:overflow-y-auto scroll-thin pe-1">
+        <div className="grid grid-cols-1 min-[560px]:grid-cols-2 lg:flex lg:flex-col gap-4 mt-6 lg:flex-1 lg:min-h-0 lg:overflow-y-auto scroll-thin pe-1">
           {channels.map(([c,label,sub])=>{
             const active = channel===c; const n = openIn(c);
             return (
             <button key={c} onClick={()=>setChannel(c)} aria-pressed={active} aria-controls="exec-messages"
-              className={`text-start px-5 lg:px-7 py-5 lg:py-6 rounded-[22px] shrink-0 min-w-0 ${active
+              className={`text-start px-5 lg:px-6 py-4 lg:py-4 rounded-[22px] shrink-0 min-w-0 ${active
                 ? "bg-brand text-white ds-press"
                 : "bg-panel2 hover:text-accent"}`}>
               <span className="block text-[24px] font-bold leading-snug">{label}</span>
@@ -503,7 +503,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
           <div className="fact"><span>اتقفلت</span><b>{ar(data.messages.filter(m=>m.status==="DONE").length)}</b></div>
         </div>
         {privileged && <button onClick={()=>onSwitch("simple")}
-          className="mt-auto pt-6 self-start min-h-[52px] px-6 rounded-full bg-panel2 font-bold text-[18px] inline-flex items-center gap-2.5 hover:text-accent shrink-0">
+          className="mt-6 self-start min-h-[52px] px-6 rounded-full bg-panel2 font-bold text-[18px] inline-flex items-center gap-2.5 hover:text-accent shrink-0">
           <Crown size={21}/> ارجع للبسيط</button>}
       </aside>
 
@@ -513,7 +513,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
           <h2 className="text-[32px] font-bold">{channelName}</h2>
           <span className="text-[17px] text-grey">آخر {ar(shown.length)} رسالة · {ar(openIn(channel))} مفتوحة</span>
         </div>
-        <div id="exec-messages" className="flex-1 min-h-0 overflow-y-auto scroll-thin flex flex-col gap-5 mt-7 pe-1">
+        <div id="exec-messages" className="flex-1 min-h-0 overflow-y-auto scroll-thin flex flex-col gap-5 mt-7 pe-1 pb-2">
           {shown.length?shown.map(bubble):<p className="text-[19px] text-grey py-8">لسه مفيش رسايل هنا.</p>}
         </div>
         <button onClick={()=>document.getElementById("msg-title")?.focus()}
@@ -522,7 +522,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
       </section>
 
       {/* القواعد + رسالة جديدة */}
-      <aside className="bg-panel rounded-[32px] px-5 sm:px-8 py-8 overflow-y-auto scroll-thin min-h-0">
+      <aside className="bg-panel rounded-[32px] px-5 sm:px-8 py-8 overflow-y-auto scroll-thin min-h-0 lg:col-span-2 2xl:col-span-1">
         <h2 className="text-[30px] font-bold">القواعد</h2>
         <ol className="mt-6 flex flex-col">
           {["الإعلان العام للمالك والمدير بس",

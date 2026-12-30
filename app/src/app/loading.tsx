@@ -5,7 +5,7 @@ export default function Loading() {
   return (
     <div className="min-h-[100dvh] grid grid-cols-1 lg:grid-cols-2 bg-porcelain text-ink" role="status" aria-label="بيحمّل">
       <section className="bg-brand text-white px-6 sm:px-10 py-8 flex flex-col">
-        <span className="inline-flex items-center gap-3 text-[21px] font-semibold"><Crown size={28} /> الملكة</span>
+        <span className="inline-flex items-center gap-3 text-[22px] font-semibold"><Crown size={28} /> الملكة</span>
         <div className="my-auto py-8">
           <span className="block animate-pulse"><Crown size={72} strokeWidth={1.4} /></span>
           <p className="mt-6 text-[clamp(32px,8vw,60px)] font-bold leading-[1.25]">حلواني الملكة</p>

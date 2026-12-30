@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, pct, unitLabel } from "@/lib/format";
-import { Panel, PinGate, bigInput } from "./shared";
+import { Panel, PinGate, bigInput, BigField , PanelTitle } from "./shared";
 import { bpsOf, intOkOrEmpty, milliOf, moneyOk, moneyOkOrEmpty, pctOk, pctOkOrEmpty, piastersOf, pinDigits, qtyOkOrEmpty } from "./money-input";
 import {
   catalogSettingsAction, settingsBatchAction,
@@ -17,22 +17,6 @@ import Catalog from "./catalog";
 import { ROLE_LABEL, ROLES, canManageUser, type Role } from "@/lib/domain/core";
 
 const edgeInput = "w-[104px] sm:w-[150px] h-[60px] bg-panel rounded-[16px] px-4 text-center text-[22px] font-bold outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint shrink-0";
-function BigField({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="block min-w-0">
-      <span className="block text-[17px] text-grey mb-2">{label}</span>
-      {children}
-    </label>
-  );
-}
-function PanelTitle({ title, sub }: { title: string; sub?: string }) {
-  return (
-    <div className="px-5 sm:px-8 pt-7 pb-5 shrink-0">
-      <h2 className="text-[25px] font-bold leading-snug">{title}</h2>
-      {sub && <div className="text-[17px] font-semibold text-accent mt-2.5">{sub}</div>}
-    </div>
-  );
-}
 
 export default function Settings({ data, notify }: { data: Snapshot; notify: Notify }) {
   const { locale } = useI18n();
@@ -148,7 +132,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto scroll-thin pe-1">
-    <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 xl:min-h-[calc(100dvh-220px)]">
+    <div className="grid grid-cols-1 min-[1200px]:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] gap-5 ">
       <Panel className="min-h-0">
         <PanelTitle title="المستخدمون والصلاحيات" />
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 flex flex-col gap-4">
@@ -160,7 +144,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
                 className={`rounded-[22px] px-5 sm:px-7 py-6 shrink-0 ${highlightId === u.id ? "ring-4 ring-accent bg-pinksoft" : hero ? "bg-pinksoft ring-2 ring-accent/35" : "bg-panel2"}`}>
                 <div className="flex flex-col min-[560px]:flex-row min-[560px]:items-center gap-4 min-[560px]:gap-5">
                   <div className="flex-1 min-w-0">
-                    <div data-no-i18n className="text-[23px] font-bold leading-snug">{u.name}</div>
+                    <div data-no-i18n className="text-[24px] font-bold leading-snug">{u.name}</div>
                     <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(120px,46%),1fr))"}}>
                       <div className="fact"><span>الدور</span><b>{ROLE_LABEL[u.role as Role] ?? u.role}</b></div>
                       <div className="fact"><span>المكان</span><b data-no-i18n>{hero ? "كل حاجة" : u.branchName ?? "كل الفروع"}</b></div>
@@ -274,7 +258,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
           {data.products.filter((p) => p.active).map((p) => (
             <div key={p.id} className="flex items-center gap-3 sm:gap-5 rounded-[22px] bg-panel2 px-4 sm:px-7 py-5 sm:py-6 shrink-0">
               <div className="flex-1 min-w-0">
-                <div className="text-[23px] font-bold leading-snug">{p.name}</div>
+                <div className="text-[24px] font-bold leading-snug">{p.name}</div>
                 <div className="text-[17px] text-grey mt-2">لكل {unitLabel(p.sellBy)} · الحالي {egp(p.pricePiasters)} ج</div>
               </div>
               <input value={priceEdits[p.id] ?? ""} placeholder={ar(p.pricePiasters / 100)}
@@ -286,7 +270,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
           {shops.map((b) => (
             <div key={b.id} className="flex items-center gap-3 sm:gap-5 rounded-[22px] bg-panel2 px-4 sm:px-7 py-5 sm:py-6 shrink-0">
               <div className="flex-1 min-w-0">
-                <div className="text-[23px] font-bold leading-snug">هدف {b.name}</div>
+                <div className="text-[24px] font-bold leading-snug">هدف {b.name}</div>
                 <div className="text-[17px] text-grey mt-2">في اليوم · الحالي {egp(b.targetPiasters)} ج</div>
               </div>
               <input value={targetEdits[b.id] ?? ""} placeholder={ar(b.targetPiasters / 100)}
@@ -296,7 +280,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
           ))}
           <div className="flex items-center gap-3 sm:gap-5 rounded-[22px] bg-panel2 px-4 sm:px-7 py-5 sm:py-6 shrink-0">
             <div className="flex-1 min-w-0">
-              <div className="text-[23px] font-bold leading-snug">حد الهالك</div>
+              <div className="text-[24px] font-bold leading-snug">حد الهالك</div>
               <div className="text-[17px] text-grey mt-2">الحالي {pct(data.wasteLimitBps / 100)} — فوقه بيتنبّه المالك</div>
             </div>
             <input value={wasteLimit} onChange={(e) => setWasteLimit(e.target.value)}
@@ -314,7 +298,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
           ] as const).map(([k, label, ph]) => (
             <div key={k} className="flex items-center gap-3 sm:gap-5 rounded-[22px] bg-panel2 px-4 sm:px-7 py-5 sm:py-6 shrink-0">
               <div className="flex-1 min-w-0">
-                <div className="text-[23px] font-bold leading-snug">{label}</div>
+                <div className="text-[24px] font-bold leading-snug">{label}</div>
                 <div className="text-[17px] font-semibold text-accent mt-2.5">
                   {settingOf({ leadDays: "ops.leadDays", leadSigmaDays: "ops.leadSigmaDays",
                     serviceLevel: "ops.serviceLevel", orderCost: "ops.orderCostPiasters",
@@ -340,7 +324,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
             </div>
           )}
           <button onClick={savePrices} disabled={pending || !pricesDirty}
-            className="w-full h-[68px] rounded-[18px] bg-accent text-onaccent text-[21px] font-bold ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none">
+            className="w-full h-[68px] rounded-[18px] bg-accent text-onaccent text-[22px] font-bold ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none">
             {pending ? "بيحفظ…" : "احفظ الأسعار والأهداف"}
           </button>
         </div>
@@ -351,7 +335,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 pb-7 flex flex-col gap-4">
           <div className="flex flex-col min-[560px]:flex-row min-[560px]:items-center gap-4 min-[560px]:gap-5 rounded-[22px] bg-panel2 px-5 sm:px-7 py-6 shrink-0">
             <div className="flex-1 min-w-0">
-              <div className="text-[23px] font-bold leading-snug">أرقام عملاء التورت</div>
+              <div className="text-[24px] font-bold leading-snug">أرقام عملاء التورت</div>
               <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(120px,46%),1fr))"}}>
                 <div className="fact"><span>المسح بعد التسليم</span><b>{ar(180)} يوم</b></div>
                 <div className="fact"><span>الطلب نفسه</span><b>بيبقى للحسابات</b></div>
@@ -367,7 +351,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
           </div>
           <div className="flex flex-col min-[560px]:flex-row min-[560px]:items-center gap-4 min-[560px]:gap-5 rounded-[22px] bg-panel2 px-5 sm:px-7 py-6 shrink-0">
             <div className="flex-1 min-w-0">
-              <div className="text-[23px] font-bold leading-snug">كثافة اللمس</div>
+              <div className="text-[24px] font-bold leading-snug">كثافة اللمس</div>
               <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(120px,46%),1fr))"}}>
                 <div className="fact"><span>الوضع</span><b>{touch ? "لمس — أزرار أكبر" : "تشغيل — كثافة عادية"}</b></div>
                 <div className="fact"><span>بيتحفظ</span><b>على الجهاز ده</b></div>
@@ -380,13 +364,13 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
           </div>
           <div className="flex items-center gap-3 sm:gap-5 rounded-[22px] bg-panel2 px-4 sm:px-7 py-5 sm:py-6 shrink-0">
             <div className="flex-1 min-w-0">
-              <div className="text-[23px] font-bold leading-snug">سجل التدقيق</div>
+              <div className="text-[24px] font-bold leading-snug">سجل التدقيق</div>
               <div className="text-[17px] text-grey mt-2">{ar(data.audit[0]?.seq ?? 0)} حدث · مربوط بسلسلة</div>
             </div>
             <div className="text-[28px] font-bold text-accent whitespace-nowrap shrink-0">{pct(data.wasteLimitBps / 100)}</div>
           </div>
           <div className="rounded-[22px] bg-panel2 px-5 sm:px-7 py-6 shrink-0">
-            <div className="text-[23px] font-bold leading-snug">
+            <div className="text-[24px] font-bold leading-snug">
               {data.demoData ? "بيانات تجريبية للعرض" : "تشغيل حقيقي"}
             </div>
             <div className="text-[17px] text-grey mt-2 leading-relaxed">
