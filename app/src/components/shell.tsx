@@ -989,12 +989,6 @@ function Today({ data, branchId, setBranchId, day, setDay, go }: {
   const shownAlerts = allDecisions ? alerts : alerts.slice(0, 5);
   const drawer = data.shifts.filter(x=>x.status==="OPEN"&&(branchId==="all"||x.branchId===branchId))
     .reduce((a,x)=>a+(x.expectedNowPiasters??0),0);
-  const verdict = day === "today"
-    ? sales === 0
-      ? `البيع لسه ما بدأش، وعندك ${ar(alerts.length)} قرارات النهاردة`
-      : `بيعنا النهاردة ${egp(sales)} ج، وعندك ${ar(alerts.length)} قرارات`
-    : `بيعنا أمس ${egp(sales)} ج، وعندك ${ar(alerts.length)} قرارات`;
-
   return (
     <div className="flex-1 min-h-0 pe-1">
       {/* التاريخ والفلاتر أول view ويمشوا مع السكرول */}
@@ -1012,72 +1006,77 @@ function Today({ data, branchId, setBranchId, day, setDay, go }: {
         ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-6 items-stretch">
-        {/* الحكم والأرقام والفروع */}
-        <section className="bg-brand text-white rounded-[32px] px-6 sm:px-11 py-9 sm:py-10 flex flex-col">
-          <h2 className="text-[clamp(30px,2.6vw,48px)] font-bold leading-snug max-w-[640px]">{verdict}</h2>
-          <p className="mt-6 text-[20px] text-white/85">
-            {day === "today" ? "امبارح" : "النهاردة"}: {egp(other)} ج
-            {branchId !== "all" && <> · {branchName}</>}
-          </p>
-          <div className="grid grid-cols-2 min-[900px]:grid-cols-4 gap-4 mt-8">
-            {[[ `مبيعات ${day === "today" ? "اليوم" : "أمس"}`, `${egp(sales)} ج` ],
-              [ "الفواتير", ar(invoices) ],
+      {/* البطل: شريط على قد محتواه — رقم المبيعات وبلاطاته والفروع، صفر فراغ ميت */}
+      <section className="bg-brand text-white rounded-[32px] px-6 sm:px-10 py-8">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,1.7fr)] gap-6 lg:gap-8 items-stretch">
+          <div className="min-w-0 flex flex-col justify-center">
+            <span className="text-[19px] font-semibold text-white/80">مبيعات {day === "today" ? "اليوم" : "أمس"}{branchId !== "all" && <> · {branchName}</>}</span>
+            <b className="block text-[clamp(52px,4vw,76px)] font-bold leading-none mt-3">{egp(sales)} <span className="text-[26px]">ج</span></b>
+            <div className="flex flex-wrap gap-2.5 mt-5">
+              <span className="rounded-full bg-white/13 px-4 py-2 text-[17px] font-bold">{day === "today" ? "امبارح" : "النهاردة"}: {egp(other)} ج</span>
+              <span className="rounded-full bg-white/13 px-4 py-2 text-[17px] font-bold">هامش الفترة {pct(margin)}</span>
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-3.5">
+            {[[ "الفواتير", ar(invoices) ],
               [ "الهالك", pct(wastePct, 1) ],
               [ "الأدراج دلوقتي", `${egp(drawer)} ج` ]].map(([l,v])=>(
-              <span key={l} className="block min-w-0 rounded-[20px] bg-white/13 px-4 sm:px-6 py-5">
-                <span className="block text-[18px] text-white/80">{l}</span>
-                <span className="block text-[28px] sm:text-[36px] font-bold mt-4 leading-none">{v}</span>
+              <span key={l} className="flex min-w-0 flex-col justify-center rounded-[20px] bg-white/13 px-4 sm:px-5 py-5">
+                <span className="block text-[17px] font-semibold text-white/80">{l}</span>
+                <span className="block text-[26px] sm:text-[34px] font-bold mt-3 leading-none">{v}</span>
               </span>))}
           </div>
-          <h3 className="text-[26px] sm:text-[30px] font-bold mt-10 mb-6">الفروع من الهدف · هامش الفترة {pct(margin)}</h3>
-          <div className="grid grid-cols-1 min-[900px]:grid-cols-3 gap-4 mt-auto">
-            {branchRows.map(r=>(
-              <div key={r.branchId} className="rounded-[20px] bg-white/13 px-5 py-5 min-w-0">
-                <div className="flex items-baseline justify-between gap-3">
-                  <span className="text-[19px] font-semibold min-w-0">{r.branchName}</span>
-                  <span className="text-[26px] font-bold shrink-0 whitespace-nowrap">{pct(r.targetPct)}</span>
-                </div>
-                <div className="h-[12px] rounded-full bg-white/25 mt-4 overflow-hidden" role="progressbar" aria-label={`${r.branchName} من الهدف`} aria-valuenow={Math.round(r.targetPct)} aria-valuemin={0} aria-valuemax={100}>
-                  <div className="h-full rounded-full bg-white" style={{width:`${Math.min(100,Math.max(0,r.targetPct))}%`}}/>
-                </div>
-              </div>))}
+          <div className="min-w-0 flex flex-col">
+            <h3 className="text-[20px] font-bold mb-3.5">الفروع من الهدف</h3>
+            <div className="grid grid-cols-1 min-[640px]:grid-cols-3 gap-3.5 flex-1">
+              {branchRows.map(r=>(
+                <div key={r.branchId} className="flex flex-col justify-center rounded-[20px] bg-white/13 px-5 py-4 min-w-0">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="text-[18px] font-semibold min-w-0">{r.branchName}</span>
+                    <span className="text-[24px] font-bold shrink-0 whitespace-nowrap">{pct(r.targetPct)}</span>
+                  </div>
+                  <div className="h-[12px] rounded-full bg-white/25 mt-3.5 overflow-hidden" role="progressbar" aria-label={`${r.branchName} من الهدف`} aria-valuenow={Math.round(r.targetPct)} aria-valuemin={0} aria-valuemax={100}>
+                    <div className="h-full rounded-full bg-white" style={{width:`${Math.min(100,Math.max(0,r.targetPct))}%`}}/>
+                  </div>
+                </div>))}
+            </div>
           </div>
-        </section>
+        </div>
+      </section>
 
-        {/* محتاج قرارك: كروت بأزرار بعرضها زي ما اعتمدها يونس */}
-        <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-9 py-7 sm:py-9 flex flex-col">
-          <div className="flex items-baseline justify-between gap-4">
-            <h2 className="text-[32px] font-bold">محتاج تصرف دلوقتي</h2>
-            <span className="text-[17px] font-semibold text-accent">{ar(alerts.length)} قبل آخر اليوم</span>
-          </div>
-          <div className="mt-6 flex flex-col gap-4">
-            {shownAlerts.map((a) => (
-              <article key={a.text} className="rounded-[22px] bg-panel2 px-6 sm:px-7 py-6 shrink-0">
-                <b className="text-[24px] block leading-snug">{a.text}</b>
-                <span className="block mt-2.5 text-[17px] text-grey">
-                  {a.level} · {a.meta}
-                </span>
-                <button onClick={() => go(a.screen)}
-                  className={`mt-5 w-full min-h-[58px] px-7 rounded-[16px] font-bold text-[18px] ${a.primary || a.action === "اطلب تحويل"
-                    ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
-                    : "bg-panel text-ink ds-elev-card hover:text-accent"}`}>{a.action}</button>
-              </article>
-            ))}
-          </div>
-          {alerts.length > 5 && !allDecisions && (
-            <button onClick={() => setAllDecisions(true)}
-              className="mt-auto pt-5 self-start min-h-[52px] text-[18px] font-bold text-accent hover:text-ink">
-              كل القرارات ←
-            </button>
-          )}
-        </section>
-      </div>
+      {/* محتاج تصرف: كروت بأزرارها في شبكة متوازنة، مش عمود ممدود */}
+      <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-9 py-7 sm:py-8 mt-6">
+        <div className="flex items-baseline justify-between gap-4">
+          <h2 className="text-[32px] font-bold">محتاج تصرف دلوقتي</h2>
+          <span className="text-[17px] font-semibold text-accent">{ar(alerts.length)} قبل آخر اليوم</span>
+        </div>
+        <div className="mt-6 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-6 gap-4">
+          {shownAlerts.map((a, i) => (
+            <article key={a.text} className={`rounded-[22px] bg-panel2 px-6 sm:px-7 py-6 flex flex-col xl:col-span-2 ${shownAlerts.length === 5 && i >= 3 ? "xl:col-span-3" : ""} ${shownAlerts.length === 4 ? "xl:col-span-3" : ""}`}>
+              <b className="text-[24px] block leading-snug">{a.text}</b>
+              <span className="block mt-2.5 text-[17px] text-grey">
+                {a.level} · {a.meta}
+              </span>
+              <span className="block flex-1 min-h-5" aria-hidden />
+              <button onClick={() => go(a.screen)}
+                className={`w-full min-h-[58px] px-7 rounded-[16px] font-bold text-[18px] ${a.primary || a.action === "اطلب تحويل"
+                  ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
+                  : "bg-panel text-ink ds-elev-card hover:text-accent"}`}>{a.action}</button>
+            </article>
+          ))}
+        </div>
+        {alerts.length > 5 && !allDecisions && (
+          <button onClick={() => setAllDecisions(true)}
+            className="mt-5 min-h-[52px] text-[18px] font-bold text-accent hover:text-ink">
+            كل القرارات ←
+          </button>
+        )}
+      </section>
 
       <div className="mt-6"><OpsPlan data={data} go={(s) => go(s as Screen)} variant="today" /></div>
 
       {/* إيقاع اليوم: تورت + ٧ أيام + بالساعة، صفوف بس */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6 pb-2 items-stretch">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6 pb-2 items-start">
         <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-8 py-7 sm:py-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-[26px] font-bold">التورت دلوقتي</h2>

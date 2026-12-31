@@ -100,7 +100,7 @@ export function OpsPlan({ data, go, compact = false, variant }: {
 
           {ops.ready && shown.length > 0 && (
             <div className="mt-7">
-              <div className="flex flex-col gap-3">
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
                 {planRows.map((f, i) => (
                   <div key={f.productId} className="rounded-[22px] bg-panel2 px-5 sm:px-7 py-6">
                     <div className="flex items-center gap-4">
@@ -127,19 +127,8 @@ export function OpsPlan({ data, go, compact = false, variant }: {
                       ليه؟ شوف التفاصيل
                     </button>
                     {whyId === f.productId && (
-                      <div className="mt-4 rounded-[18px] bg-panel px-5 sm:px-7 py-6">
-                        <div className="flex flex-wrap items-baseline justify-between gap-3">
-                          <b data-no-i18n className="text-[24px] leading-snug">{f.productName}</b>
-                          {f.suggestedBatches !== null && (
-                            <span className="text-[17px] font-bold text-accent">
-                              {f.suggestedBatches > 0 ? `تشغيلة مقترحة ${ar(f.suggestedBatches)}` : "مفيش تشغيلة مقترحة"}
-                            </span>)}
-                        </div>
-                        <p className="mt-2 text-[20px] font-semibold">
-                          متوقع بكرة {f.forecastQtyMilli > 0 ? qtyLabel(f.forecastQtyMilli, f.sellBy) : "—"}، والمخزون {qtyLabel(f.stockQtyMilli, f.sellBy)}
-                          {f.coverDays !== null && <> · يكفي {num(f.coverDays, 1)} يوم</>}
-                        </p>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-5">
+                      <div className="mt-4 rounded-[18px] bg-panel px-5 sm:px-6 py-5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           {whyTiles(f).map(([l, v, danger]) => (
                             <span key={l} className="block min-w-0 rounded-[16px] bg-panel2 px-5 py-4">
                               <span className="block text-[16px] font-semibold text-accent">{l}</span>
@@ -171,7 +160,7 @@ export function OpsPlan({ data, go, compact = false, variant }: {
         </section>
 
         {(ops.transferSuggestions.length > 0 || ops.expiryRisk.length > 0 || ops.reorder.length > 0) && (
-          <div className="grid grid-cols-1 lg:grid-cols-[repeat(auto-fit,minmax(min(380px,100%),1fr))] gap-6 mt-6 items-stretch">
+          <div className="grid grid-cols-1 lg:grid-cols-[repeat(auto-fit,minmax(min(380px,100%),1fr))] gap-6 mt-6 items-start">
             {ops.transferSuggestions.length > 0 && (
               <section className="bg-pinksoft rounded-[32px] px-5 sm:px-8 py-7 flex flex-col">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -201,15 +190,19 @@ export function OpsPlan({ data, go, compact = false, variant }: {
                 </div>
                 <div className="flex flex-col gap-3 mt-5">
                   {expiryRows.map((r, i) => (
-                    <div key={i} className="flex items-center justify-between gap-4 rounded-[18px] bg-panel px-5 py-4">
-                      <span className="min-w-0">
-                        <b data-no-i18n className="block text-[20px] leading-snug">{r.productName}</b>
-                        <span className="block mt-1 text-[16px] font-semibold text-grey">
-                          <span data-no-i18n>{r.branchName}</span> · يكفي {num(r.coverDays, 1)} يوم
-                          {r.expectedExpiredQtyMilli ? ` · متوقع ينتهي ${qtyLabel(r.expectedExpiredQtyMilli, r.sellBy)}` : ""}
-                        </span>
-                      </span>
-                      <b className="text-[22px] shrink-0">{qtyLabel(r.qtyMilli, r.sellBy)}</b>
+                    <div key={i} className="rounded-[18px] bg-panel px-5 py-4">
+                      <b data-no-i18n className="block text-[21px] leading-snug">{r.productName}</b>
+                      <div className="grid grid-cols-2 gap-2.5 mt-3.5">
+                        {[[ "الفرع", r.branchName, true ],
+                          [ "الكمية", qtyLabel(r.qtyMilli, r.sellBy), false ],
+                          [ "يكفي", `${num(r.coverDays, 1)} يوم`, false ],
+                          ...(r.expectedExpiredQtyMilli ? [[ "متوقع ينتهي", qtyLabel(r.expectedExpiredQtyMilli, r.sellBy), false ]] : [])
+                        ].map(([l, v, noI18n]) => (
+                          <span key={l as string} className="block min-w-0 rounded-[14px] bg-panel2 px-4 py-3">
+                            <span className="block text-[15px] font-semibold text-accent">{l}</span>
+                            <b data-no-i18n={noI18n ? true : undefined} className="block text-[19px] font-bold mt-1 leading-snug">{v}</b>
+                          </span>))}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -231,19 +224,22 @@ export function OpsPlan({ data, go, compact = false, variant }: {
                 </div>
                 <div className="flex flex-col gap-3 mt-5">
                   {reorderRows.map((r) => (
-                    <div key={r.ingredientId} className="flex items-center justify-between gap-4 rounded-[18px] bg-panel px-5 py-4">
-                      <span className="min-w-0">
-                        <b data-no-i18n className="block text-[20px] leading-snug">{r.name}</b>
-                        <span className="block mt-1 text-[16px] font-semibold text-grey">
-                          باقي {ingredientQtyLabel(r.stockQtyMilli, r.baseUnit)} · يكفي {num(r.coverDays, 1)} يوم
-                          {r.reorderPointQtyMilli != null ? ` · نقطة الطلب ${ingredientQtyLabel(r.reorderPointQtyMilli, r.baseUnit)}` : ""}
-                          {` · ${egp(r.costPiasters)} ج`}
-                        </span>
-                      </span>
-                      <span className="shrink-0 text-end">
-                        <span className="block text-[16px] font-semibold text-grey">اطلب</span>
-                        <b className="text-[22px]">{ingredientQtyLabel(r.reorderQtyMilli, r.baseUnit)}</b>
-                      </span>
+                    <div key={r.ingredientId} className="rounded-[18px] bg-panel px-5 py-4">
+                      <div className="flex items-baseline justify-between gap-4">
+                        <b data-no-i18n className="text-[21px] leading-snug min-w-0">{r.name}</b>
+                        <span className="shrink-0 rounded-full bg-brand text-white px-4 py-1.5 text-[17px] font-bold">اطلب {ingredientQtyLabel(r.reorderQtyMilli, r.baseUnit)}</span>
+                      </div>
+                      <div className={`grid gap-2.5 mt-3.5 ${r.reorderPointQtyMilli != null ? "grid-cols-2" : "grid-cols-3"}`}>
+                        {[[ "باقي", ingredientQtyLabel(r.stockQtyMilli, r.baseUnit) ],
+                          [ "يكفي", `${num(r.coverDays, 1)} يوم` ],
+                          ...(r.reorderPointQtyMilli != null ? [[ "نقطة الطلب", ingredientQtyLabel(r.reorderPointQtyMilli, r.baseUnit) ]] : []),
+                          [ "التكلفة", `${egp(r.costPiasters)} ج` ]
+                        ].map(([l, v]) => (
+                          <span key={l} className="block min-w-0 rounded-[14px] bg-panel2 px-4 py-3">
+                            <span className="block text-[15px] font-semibold text-accent">{l}</span>
+                            <b className="block text-[19px] font-bold mt-1 leading-snug">{v}</b>
+                          </span>))}
+                      </div>
                     </div>
                   ))}
                 </div>
