@@ -36,7 +36,7 @@ function Decisions({ data, go }: { data: Snapshot; go: (s: Screen) => void }) {
     { id: "plan", label: "خطة", count: actions.filter((a) => a.lane === "plan").length },
   ];
   return (
-    <section className="bg-panel border border-hairline rounded-[24px] shadow-[var(--shadow-card)] p-5 sm:p-6">
+    <section className="bg-panel border border-hairline rounded-xl shadow-[var(--shadow-card)] p-5 sm:p-6">
       <div className="flex flex-wrap items-start gap-3">
         <div className="flex-1 min-w-0">
           <h2 className="display text-[22px] font-black leading-tight">محتاج تصرف دلوقتي</h2>
@@ -46,12 +46,12 @@ function Decisions({ data, go }: { data: Snapshot; go: (s: Screen) => void }) {
         </div>
         <span className="badge badge-accent">{ar(actions.filter((a) => a.lane === "now").length)} عاجل</span>
       </div>
-      <div className="flex gap-1 mt-4 bg-panel2/70 rounded-full p-1 overflow-x-auto scroll-thin" role="tablist" aria-label="تصنيف القرارات">
+      <div className="flex gap-1 mt-4 bg-panel2/70 rounded-[10px] p-1 overflow-x-auto scroll-thin" role="tablist" aria-label="تصنيف القرارات">
         {tabs.map((t) => (
           <button key={t.id} role="tab" aria-selected={lane === t.id}
             onClick={() => { setLane(t.id); setAll(false); }}
-            className={`flex-1 whitespace-nowrap h-10 px-4 rounded-full text-sm font-semibold transition-colors ${lane === t.id
-              ? "bg-panel text-ink shadow-sm" : "text-grey hover:text-ink"}`}>
+            className={`flex-1 whitespace-nowrap h-10 px-4 rounded-[10px] text-sm font-semibold transition-colors ${lane === t.id
+              ? "bg-accent text-onaccent" : "text-grey hover:text-ink"}`}>
             {t.label} <span className="text-faint font-bold">{ar(t.count)}</span>
           </button>
         ))}
@@ -78,7 +78,7 @@ function Decisions({ data, go }: { data: Snapshot; go: (s: Screen) => void }) {
                 ? <span className="font-black whitespace-nowrap">{egp(a.impactPiasters)} ج</span>
                 : null}
               <button onClick={() => go(a.screen as Screen)}
-                className="flex items-center gap-1 h-10 ps-4 pe-3 rounded-full bg-[#2B1B20] text-white text-sm font-bold shrink-0 hover:bg-accent transition-colors">
+                className="flex items-center gap-1 h-10 ps-4 pe-3 rounded-[10px] border border-hairline bg-panel text-ink text-sm font-bold shrink-0 hover:border-accent hover:text-accent transition-colors">
                 {a.action} <ChevronLeft size={15} className="ltr:rotate-180" />
               </button>
             </li>
@@ -99,7 +99,7 @@ function KpiCard({ icon: Icon, label, value, delta, up, sub, tint }: {
   delta?: string; up?: boolean; sub: string; tint: string;
 }) {
   return (
-    <section className="bg-panel border border-hairline rounded-[24px] shadow-[var(--shadow-card)] p-5 min-w-0">
+    <section className="bg-panel border border-hairline rounded-xl shadow-[var(--shadow-card)] p-5 min-w-0">
       <div className="flex items-center gap-2.5">
         <span aria-hidden className={`grid place-items-center w-8 h-8 rounded-[10px] shrink-0 ${tint}`}>
           <Icon size={16} strokeWidth={2} />
@@ -109,7 +109,7 @@ function KpiCard({ icon: Icon, label, value, delta, up, sub, tint }: {
       <div className="flex items-end gap-2.5 mt-3.5 flex-wrap">
         <b className="text-[30px] leading-none font-black tracking-tight">{value}</b>
         {delta ? (
-          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-black ${up
+          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[10px] text-xs font-black ${up
             ? "bg-successsoft text-successdeep" : "bg-danger-soft text-danger"}`}>
             {up ? <TrendingUp size={13} /> : <TrendingDown size={13} />}{delta}
           </span>
@@ -180,21 +180,21 @@ export function Today({ data, branchId, setBranchId, day, setDay, go }: {
         {role !== "FACTORY" ? (
           <div className="flex items-center gap-2 flex-wrap">
             <select aria-label="الفرع" value={branchId} onChange={(e) => setBranchId(e.target.value)}
-              className="!rounded-full !h-11 bg-panel border !border-hairline font-semibold text-sm shadow-[var(--shadow-card)]">
+              className="!rounded-[10px] !h-11 bg-panel border !border-hairline font-semibold text-sm shadow-[var(--shadow-card)]">
               <option value="all">كل الفروع</option>
               {shops.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
-            <div className="flex bg-panel border border-hairline rounded-full p-1 shadow-[var(--shadow-card)]" role="tablist" aria-label="اليوم">
+            <div className="flex bg-panel border border-hairline rounded-[10px] p-1 shadow-[var(--shadow-card)]" role="tablist" aria-label="اليوم">
               {[["today", "اليوم"], ["yesterday", "أمس"]].map(([v, l]) => (
                 <button key={v} role="tab" aria-selected={day === v} onClick={() => setDay(v)}
-                  className={`h-9 px-5 rounded-full text-sm font-bold transition-colors ${day === v
-                    ? "bg-[#2B1B20] text-white" : "text-grey hover:text-ink"}`}>{l}</button>
+                  className={`h-9 px-5 rounded-[10px] text-sm font-bold transition-colors ${day === v
+                    ? "bg-accent text-onaccent" : "text-grey hover:text-ink"}`}>{l}</button>
               ))}
             </div>
           </div>
         ) : null}
         <button onClick={() => go(role === "FACTORY" ? "production" : "pos")}
-          className="h-11 px-6 rounded-full bg-[#2B1B20] text-white font-bold shadow-sm hover:bg-accent transition-colors">
+          className="h-11 px-6 rounded-[10px] bg-accent text-onaccent font-bold shadow-sm hover:bg-accent transition-colors">
           {role === "FACTORY" ? "الإنتاج" : "افتح الكاشير"}
         </button>
       </div>
@@ -235,7 +235,7 @@ export function Today({ data, branchId, setBranchId, day, setDay, go }: {
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px] gap-4 items-start">
         <div className="flex flex-col gap-4 min-w-0">
           {role !== "FACTORY" ? (
-            <section className="bg-panel border border-hairline rounded-[24px] shadow-[var(--shadow-card)] p-5 sm:p-6">
+            <section className="bg-panel border border-hairline rounded-xl shadow-[var(--shadow-card)] p-5 sm:p-6">
               <div className="flex flex-wrap items-start gap-3">
                 <div className="flex-1 min-w-0">
                   <h2 className="display text-[22px] font-black leading-tight">تقدم البيع</h2>
@@ -250,7 +250,7 @@ export function Today({ data, branchId, setBranchId, day, setDay, go }: {
                   </p>
                 ) : null}
                 <Sparkline points={data.hourly.map((v) => Math.max(1, v / 100))}
-                  id="today-spark" height={190} />
+                  id="today-spark" height={190} currentHourDot />
               </div>
               <div className="flex justify-between mt-2 text-xs text-faint font-semibold">
                 {["٨ ص", "١٠", "١٢", "٢", "٤", "٦", "٨ م"].map((d) => <span key={d}>{d}</span>)}
@@ -261,13 +261,12 @@ export function Today({ data, branchId, setBranchId, day, setDay, go }: {
         </div>
 
         {/* بانل جانبي دافي */}
-        <aside className="rounded-[28px] p-4 sm:p-5 flex flex-col gap-3 border border-hairline
-          bg-[linear-gradient(160deg,var(--c-peachsoft)_0%,var(--c-panel2)_55%,var(--c-surface)_100%)]">
+        <aside className="rounded-xl p-4 sm:p-5 flex flex-col gap-3 border border-hairline bg-panel">
           <div className="px-1.5 pt-1">
             <h2 className="display text-[22px] font-black leading-tight">حالة الشغل</h2>
             <p className="text-sm text-grey mt-0.5">{branchName} · {data.todayLabel}</p>
           </div>
-          <section className="bg-panel/95 rounded-[20px] p-5 shadow-[var(--shadow-card)]">
+          <section className="bg-panel2 rounded-xl p-5 border border-hairline">
             <ul className="flex flex-col gap-4">
               {workRows.map((r) => (
                 <li key={r.label}>
@@ -284,13 +283,13 @@ export function Today({ data, branchId, setBranchId, day, setDay, go }: {
               ))}
             </ul>
           </section>
-          <section className="bg-panel/95 rounded-[20px] p-2 shadow-[var(--shadow-card)]">
+          <section className="bg-panel rounded-xl p-2 border border-hairline">
             <h3 className="px-3.5 pt-3 pb-1 font-black">روح على طول</h3>
             <ul>
               {links.map((l) => (
                 <li key={l.screen}>
                   <button onClick={() => go(l.screen)}
-                    className="w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl text-start hover:bg-peachsoft/60 transition-colors min-h-0">
+                    className="w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl text-start hover:bg-panel2 transition-colors min-h-0">
                     <span aria-hidden className="grid place-items-center w-9 h-9 rounded-full bg-peachsoft text-accent shrink-0">
                       <l.icon size={16} strokeWidth={2} />
                     </span>
@@ -355,7 +354,7 @@ export function Owner({ data, go }: { data: Snapshot; go: (s: Screen) => void })
             id="owner-daily" height={150} />
           <div className="flex items-end gap-[3px] h-10 mt-3" aria-hidden>
             {o.daily.map((v, i) => (
-              <div key={i} className="flex-1 bg-peach/70 min-w-0"
+              <div key={i} className="flex-1 bg-accent/70 min-w-0"
                 style={{ height: `${Math.max(6, (v / maxDaily) * 100)}%` }} />
             ))}
           </div>

@@ -122,7 +122,13 @@ export function Tabs<T extends string>({ value, options, onChange }: {
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <p className="text-sm text-grey py-8 text-center">{children}</p>;
+  return (
+    <div className="flex flex-col items-center justify-center py-8 gap-2 text-center">
+      <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"
+        className="w-8 h-8 text-faint"><path d="M4 19V5m0 14h16M8 15l3-4 3 2 4-6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      <p className="text-sm text-grey">{children}</p>
+    </div>
+  );
 }
 
 /** KPI جوه بانل الرسم (TraceRocket/القديم): نقطة + ليبل + رقم، فواصل هيرلاين. */
@@ -135,7 +141,7 @@ export function KpiRow({ items }: {
       {items.map((it, i) => (
         <div key={i} className={`pb-4 pe-4 min-w-0 ${i ? "border-s border-hairline ps-4" : ""}`}>
           <span className="flex items-center gap-1.5 text-xs text-grey whitespace-nowrap overflow-hidden">
-            <i aria-hidden className="w-[6px] h-[6px] rounded-full bg-peachdeep shrink-0" />{it.label}
+            <i aria-hidden className="w-[6px] h-[6px] rounded-full bg-accent shrink-0" />{it.label}
           </span>
           <b className={`block mt-1.5 text-[22px] leading-none ${it.tone ? `text-${it.tone}` : ""}`}>{it.value}</b>
         </div>
@@ -154,8 +160,8 @@ export function StatusBars({ items }: {
         <div key={s.label} className={`status-bar ${s.peach ? "peach" : ""} !h-[44px]`}>
           <i style={{ width: `${Math.min(100, s.max ? (s.value / s.max) * 100 : 0)}%` }} aria-hidden />
           <span className="absolute inset-0 flex items-center gap-2.5 px-3.5 text-sm">
-            <b className={`font-semibold ${s.value === 0 ? "" : s.peach ? "text-teal" : "text-peachsoft"}`}>{s.label}</b>
-            {s.meta ? <span className={`text-xs ${s.value === 0 ? "text-grey" : s.peach ? "text-teal/75" : "text-peachsoft/80"}`}>{s.meta}</span> : null}
+            <b className={`font-semibold ${s.value === 0 ? "" : s.peach ? "text-teal" : "text-white"}`}>{s.label}</b>
+            {s.meta ? <span className={`text-xs ${s.value === 0 ? "text-grey" : s.peach ? "text-teal/75" : "text-white/80"}`}>{s.meta}</span> : null}
             <b className="ms-auto text-base">{ar(s.value)}</b>
           </span>
         </div>

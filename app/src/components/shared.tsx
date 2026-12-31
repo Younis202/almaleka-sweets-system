@@ -62,8 +62,10 @@ export function BigField({ label, children }: { label: string; children: React.R
 }
 export function EmptyState({ title, sub }: { title: string; sub?: string }) {
   return (
-    <div className="card-muted px-5 py-6 text-center">
-      <div className="font-bold">{title}</div>
+    <div className="border border-dashed border-hairline rounded-xl px-5 py-8 text-center bg-panel">
+      <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"
+        className="w-8 h-8 mx-auto text-faint"><path d="M4 19V5m0 14h16M8 15l3-4 3 2 4-6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      <div className="font-bold mt-2.5">{title}</div>
       {sub && <p className="mt-1 text-sm text-grey">{sub}</p>}
     </div>
   );
@@ -98,7 +100,7 @@ export function StatusText({ tone, children }: { tone: Tone; children: React.Rea
 }
 
 /** خط مبيعات رفيع بلون الملكة وملء بيتلاشى. */
-export function Sparkline({ points, id, height = 92 }: { points: number[]; id: string; height?: number }) {
+export function Sparkline({ points, id, height = 140, currentHourDot = false }: { points: number[]; id: string; height?: number; currentHourDot?: boolean }) {
   const w = 420, h = 110, rawMax = Math.max(...points), rawMin = Math.min(...points);
   const flat = rawMax - rawMin < rawMax * 0.05;
   const max = flat ? rawMax * 1.6 + 1 : rawMax * 1.12, min = flat ? 0 : rawMin * 0.72;
@@ -108,7 +110,7 @@ export function Sparkline({ points, id, height = 92 }: { points: number[]; id: s
     <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" style={{ width: "100%", height }} aria-hidden>
       <defs>
         <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="var(--c-chart)" stopOpacity=".38" />
+          <stop offset="0%" stopColor="var(--c-chart)" stopOpacity=".14" />
           <stop offset="100%" stopColor="var(--c-chart)" stopOpacity="0" />
         </linearGradient>
       </defs>
@@ -118,6 +120,10 @@ export function Sparkline({ points, id, height = 92 }: { points: number[]; id: s
       <path d={`${line} L${w},${h} L0,${h} Z`} fill={`url(#${id})`} />
       <path d={line} fill="none" stroke="var(--c-chart)" strokeWidth="2.5" vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round" />
       <circle cx={xy[xy.length - 1][0]} cy={xy[xy.length - 1][1]} r="4" fill="var(--c-chart)" stroke="var(--c-surface)" strokeWidth="2" />
+      {currentHourDot ? (() => {
+        const idx = Math.min(points.length - 1, Math.max(0, new Date().getHours()));
+        return <circle cx={xy[idx][0]} cy={xy[idx][1]} r="5" fill="var(--c-accent)" stroke="var(--c-surface)" strokeWidth="2" />;
+      })() : null}
     </svg>
   );
 }
@@ -202,7 +208,7 @@ export function ShowMore({ children, initial = 10, step = 20 }: {
       {items.slice(0, n)}
       {n < items.length && (
         <button onClick={() => setN((v) => v + step)}
-          className="w-full min-h-[48px] border-t border-hairline text-accent text-base font-bold hover:bg-peachsoft shrink-0">
+          className="w-full min-h-[48px] border-t border-hairline text-accent text-base font-bold hover:bg-panel2 shrink-0">
           شوف الباقي — لسه {ar(items.length - n)}
         </button>
       )}

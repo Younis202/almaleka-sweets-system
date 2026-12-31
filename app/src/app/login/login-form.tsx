@@ -52,12 +52,12 @@ export default function LoginForm({ demoRoles = [], needsBootstrap }:
       <div className="w-full max-w-[1180px] grid grid-cols-1 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] bg-panel sm:rounded-[12px] ds-elev-panel overflow-hidden">
       <section className="bg-brand text-nighttext px-6 sm:px-10 py-6 lg:py-10 flex flex-col gap-6 lg:justify-between">
         <div className="flex items-center justify-between gap-4">
-          <span className="inline-flex items-center gap-3"><span className="grid place-items-center w-10 h-10 rounded-[3px] bg-peach text-teal"><Crown size={22}/></span><span className="display text-2xl text-peach">الملكة</span></span>
+          <span className="inline-flex items-center gap-3"><span className="grid place-items-center w-10 h-10 rounded-[3px] bg-white/15 text-white"><Crown size={22}/></span><span className="display text-2xl text-white">الملكة</span></span>
           <span data-no-i18n className="text-base font-semibold text-nightgrey">نسخة {APP_VERSION}</span>
         </div>
         <div className="flex lg:flex-col items-center lg:items-start gap-4 lg:gap-6">
-          <Crown size={56} strokeWidth={1.4} className="shrink-0 text-peach" />
-          <p className="display text-[clamp(38px,6vw,64px)] leading-[1.25] text-peach">حلواني الملكة</p>
+          <Crown size={56} strokeWidth={1.4} className="shrink-0 text-white" />
+          <p className="display text-[clamp(38px,6vw,64px)] leading-[1.25] text-white">حلواني الملكة</p>
         </div>
         {demo && <p className="text-lg font-semibold text-nightgrey">بيانات تجريبية للعرض</p>}
       </section>
@@ -70,7 +70,7 @@ export default function LoginForm({ demoRoles = [], needsBootstrap }:
             <FullscreenButton />
             <LanguageToggle />
             <button type="button" onClick={toggleTheme} aria-label="تبديل الثيم" title={theme === "dark" ? "الوضع الفاتح" : "الوضع الغامق"}
-              className="h-[54px] w-[54px] rounded-full grid place-items-center bg-panel text-grey ds-elev-card hover:text-ink">
+              className="h-[54px] w-[54px] rounded-[10px] grid place-items-center bg-panel text-grey ds-elev-card hover:text-ink">
               {theme === "dark" ? <Sun size={24} /> : <Moon size={24} />}
             </button>
           </span>
@@ -93,7 +93,7 @@ export default function LoginForm({ demoRoles = [], needsBootstrap }:
           <span className="block text-lg font-semibold text-grey">الرقم السري</span>
           <div className="flex gap-3.5 h-14 items-center mt-2" aria-label="الرقم المدخل">
             {Array.from({ length: Math.max(4, pin.length) }).map((_, i) => (
-              <i key={i} className={`w-[18px] h-[18px] rounded-full ${pin.length > i ? "bg-accent" : "bg-faint/40"}`} />
+              <i key={i} className={`w-[18px] h-[18px] rounded-[10px] ${pin.length > i ? "bg-accent" : "bg-faint/40"}`} />
             ))}
           </div>
           {error ? <p role="alert" className="text-lg font-semibold text-danger min-h-7 leading-relaxed">{error}</p>

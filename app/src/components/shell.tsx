@@ -206,8 +206,8 @@ export default function Shell({ data, screen }: { data: Snapshot; screen: Screen
     .replace(" والمستخدمون","").replace(" والأجهزة","").replace(" والتوصيل","");
   const capsuleLink = (n: typeof NAV[number]) => (
     <Link key={n.id} href={ROUTES[n.id]} aria-current={screen === n.id ? "page" : undefined}
-      className={`flex items-center gap-1.5 px-3 h-10 rounded-full text-sm font-semibold whitespace-nowrap transition-colors ${screen === n.id
-        ? "bg-[#2B1B20] text-white shadow-sm" : "text-grey hover:bg-panel2 hover:text-ink"}`}>
+      className={`flex items-center gap-1.5 px-3 h-10 rounded-[10px] text-sm font-semibold whitespace-nowrap transition-colors ${screen === n.id
+        ? "bg-accent text-onaccent shadow-sm" : "text-grey hover:bg-panel2 hover:text-ink"}`}>
       {screen === n.id ? <n.icon size={16} strokeWidth={2} /> : null}
       {shortLabel(n.label)}
     </Link>
@@ -244,24 +244,34 @@ export default function Shell({ data, screen }: { data: Snapshot; screen: Screen
         <header className="sticky top-0 z-40 bg-porcelain/90 backdrop-blur
           px-4 sm:px-6 xl:px-8 pt-4 pb-2 flex items-center gap-3 flex-wrap">
           <Link href={ROUTES.today} className="flex items-center gap-2.5 shrink-0" aria-label="حلواني الملكة">
-            <span className="grid place-items-center w-10 h-10 rounded-xl bg-accent text-onaccent shadow-sm">
+            <span className="grid place-items-center w-10 h-10 rounded-[10px] bg-accent text-onaccent">
               <Crown size={21} />
             </span>
             <span className="display text-xl font-black leading-none">الملكة</span><span className="sr-only">{title}</span>
           </Link>
           <nav aria-label="الشاشات"
-            className="hidden lg:flex items-center gap-0.5 bg-panel border border-hairline rounded-full p-1 shadow-[var(--shadow-card)]">
+            className="hidden lg:flex items-center gap-0.5 bg-panel border border-hairline rounded-[10px] p-1 shadow-[var(--shadow-card)]">
             {primary.map(capsuleLink)}
             {rest.length ? (
               <span className="relative">
                 <button onClick={() => setMoreOpen((v) => !v)} aria-expanded={moreOpen}
-                  className={`flex items-center gap-1 px-3 h-10 rounded-full text-sm font-semibold ${rest.some((n) => n.id === screen)
-                    ? "bg-[#2B1B20] text-white" : "text-grey hover:bg-panel2 hover:text-ink"}`}>
+                  className={`flex items-center gap-1 px-3 h-10 rounded-[10px] text-sm font-semibold ${rest.some((n) => n.id === screen)
+                    ? "bg-accent text-onaccent" : "text-grey hover:bg-panel2 hover:text-ink"}`}>
                   المزيد <Ellipsis size={16} />
                 </button>
                 {moreOpen ? (
-                  <span className="absolute end-0 top-[calc(100%+10px)] z-50 block w-64 bg-panel border border-hairline rounded-2xl shadow-[var(--shadow-pop)] p-2">
-                    {rest.map(namedLink)}<span className="flex items-center justify-between border-t border-hairline mt-2 pt-2 px-2">{tools}</span>
+                  <span className="absolute end-0 top-[calc(100%+10px)] z-50 block w-72 bg-panel border border-hairline rounded-xl shadow-[var(--shadow-pop)] p-2 max-h-[75dvh] overflow-y-auto">
+                    {GROUPS.map((g) => {
+                      const items = rest.filter((n) => n.group === g);
+                      if (!items.length) return null;
+                      return (
+                        <span key={g} className="block mb-2">
+                          <span className="block text-xs font-bold text-grey uppercase tracking-wider px-3.5 pt-2 pb-1">{g}</span>
+                          {items.map(namedLink)}
+                        </span>
+                      );
+                    })}
+                    <span className="flex items-center justify-between border-t border-hairline mt-2 pt-2 px-2">{tools}</span>
                   </span>
                 ) : null}
               </span>
@@ -269,7 +279,7 @@ export default function Shell({ data, screen }: { data: Snapshot; screen: Screen
           </nav>
           <div className="ms-auto flex items-center gap-2">
             <label className="hidden md:flex items-center gap-2 bg-panel border border-hairline
-              rounded-full ps-4 pe-3 h-11 w-44 xl:w-52 shadow-[var(--shadow-card)]">
+              rounded-[10px] ps-4 pe-3 h-11 w-44 xl:w-52 shadow-[var(--shadow-card)]">
               <Search size={17} className="text-faint shrink-0" />
               <input value={searchQ} onChange={(e) => setSearchQ(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && goSearch()}
@@ -287,7 +297,7 @@ export default function Shell({ data, screen }: { data: Snapshot; screen: Screen
               notify={notify} refresh={() => router.refresh()} />
             <span className="hidden sm:flex items-center gap-2.5 ps-1"
               title={`${data.todayLabel} · نسخة ${APP_VERSION}`}>
-              <span className="grid place-items-center w-10 h-10 rounded-full bg-peach text-accent text-sm font-black shrink-0">
+              <span className="grid place-items-center w-10 h-10 rounded-full bg-panel2 border border-hairline text-accent text-sm font-black shrink-0">
                 {data.user.name.trim().charAt(0)}
               </span>
               <span className="hidden xl:block leading-tight">
@@ -300,7 +310,7 @@ export default function Shell({ data, screen }: { data: Snapshot; screen: Screen
             
           </div>
           <label className="flex md:hidden basis-full items-center gap-2 bg-panel border border-hairline
-            rounded-full ps-4 pe-3 h-11">
+            rounded-[10px] ps-4 pe-3 h-11">
             <Search size={17} className="text-faint shrink-0" />
             <input value={searchQ} onChange={(e) => setSearchQ(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && goSearch()}
@@ -341,19 +351,19 @@ export default function Shell({ data, screen }: { data: Snapshot; screen: Screen
       </div>
 
       {/* شريط سفلي موبايل */}
-      <nav aria-label="الشاشات" className="lg:hidden fixed inset-x-3 bottom-3 z-50 bg-panel/95 backdrop-blur border border-hairline rounded-full shadow-[var(--shadow-pop)] px-2 py-1.5 flex justify-around">
+      <nav aria-label="الشاشات" className="lg:hidden fixed inset-x-3 bottom-3 z-50 bg-panel/95 backdrop-blur border border-hairline rounded-[10px] shadow-[var(--shadow-pop)] px-2 py-1.5 flex justify-around">
         {MOBILE_PRIMARY[role].map((id) => {
           const n = NAV.find((x) => x.id === id)!;
           return (
             <Link key={id} href={ROUTES[id]} aria-current={screen === id ? "page" : undefined}
-              className={`flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-full text-xs font-semibold
-                ${screen === id ? "bg-[#2B1B20] text-white" : "text-grey"}`}>
+              className={`flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-[10px] text-xs font-semibold
+                ${screen === id ? "bg-accent text-onaccent" : "text-grey"}`}>
               <n.icon size={22} />{n.label.split(" ")[0]}
             </Link>
           );
         })}
         <button onClick={() => setMenuOpen(true)} aria-label="كل الشاشات"
-          className="flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-full text-xs font-semibold text-grey min-h-0">
+          className="flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-[10px] text-xs font-semibold text-grey min-h-0">
           <Ellipsis size={22} />المزيد
         </button>
       </nav>
@@ -361,7 +371,7 @@ export default function Shell({ data, screen }: { data: Snapshot; screen: Screen
       {menuOpen && (
         <div className="lg:hidden fixed inset-0 z-[70] bg-black/45" role="dialog"
           aria-modal="true" aria-label="كل الشاشات" onClick={() => setMenuOpen(false)}>
-          <div className="absolute inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto rounded-t-[28px]
+          <div className="absolute inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto rounded-t-xl
             bg-panel text-ink p-5 sheet-in" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-3">
               <h2>كل الشاشات</h2>

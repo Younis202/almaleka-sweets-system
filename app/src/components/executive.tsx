@@ -524,7 +524,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
               "كل رسالة ليها مسؤول واحد",
               "«شفتها» وبعدين «خلصت»، ومفيش حذف"].map((r,i)=>(
               <li key={r} className="flex items-center gap-3 py-3">
-                <span className="w-7 h-7 rounded-full bg-panel2 grid place-items-center text-sm font-bold shrink-0">{ar(i+1)}</span>
+                <span className="w-7 h-7 rounded-[10px] bg-panel2 grid place-items-center text-sm font-bold shrink-0">{ar(i+1)}</span>
                 <span>{r}</span>
               </li>))}
           </ol>

@@ -1260,8 +1260,8 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
   return <div className="relative">
     <button ref={triggerRef} onClick={toggle} aria-label={L("اتكلم", "Speak")} title={L("اتكلم", "Speak")}
       aria-expanded={open} aria-haspopup="dialog" aria-controls="voice-dialog"
-      className="flex items-center gap-2.5 h-11 ps-1.5 pe-2 min-[431px]:pe-5 rounded-full text-[15px] font-bold bg-accent text-onaccent shadow-sm hover:bg-accentlight transition-colors focus-visible:outline-4 focus-visible:outline-offset-2">
-      <span className="w-8 h-8 rounded-full bg-white/18 grid place-items-center shrink-0"><Mic size={21} /></span>
+      className="flex items-center gap-2.5 h-11 ps-1.5 pe-2 min-[431px]:pe-5 rounded-[10px] text-[15px] font-bold bg-accent text-onaccent shadow-sm hover:bg-accentlight transition-colors focus-visible:outline-4 focus-visible:outline-offset-2">
+      <span className="w-8 h-8 rounded-[10px] bg-white/18 grid place-items-center shrink-0"><Mic size={21} /></span>
       <span className="max-[430px]:hidden">{L("اتكلم", "Speak")}</span>
     </button>
     {open && <div aria-hidden onClick={() => close()} className="fixed inset-0 z-30 bg-black/45" />}
@@ -1316,7 +1316,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
 
         {/* التأكيد الغامق يظهر وقت التنفيذ بس — غير كده أمثلة شغل */}
         {(choices.length > 0 || actionable) ? <section className="bg-night text-nighttext rounded-[3px] px-5 sm:px-8 py-7 sm:py-8 flex flex-col">
-          <span className="self-start px-5 py-2 rounded-full bg-white/12 text-base font-semibold">{L("تأكيد قبل التنفيذ", "Confirm before it runs")}</span>
+          <span className="self-start px-5 py-2 rounded-[10px] bg-white/12 text-base font-semibold">{L("تأكيد قبل التنفيذ", "Confirm before it runs")}</span>
           {choices.length ? <>
             <p className="mt-8 text-3xl font-bold leading-snug">{answer || L("قصدك أنهي واحد؟", "Which one?")}</p>
             <div className="flex flex-col gap-3 mt-6">

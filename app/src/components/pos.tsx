@@ -411,10 +411,10 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
     const w = window.open("", "_blank", "width=360,height=640");
     if (!w) { notify("المتصفح منع نافذة الطباعة", true); return; }
     w.document.write(`<html dir="rtl" lang="ar"><head><title>إيصال ${esc(r.code)}</title><style>
-      @page{size:80mm auto;margin:4mm} body{font-family:"IBM Plex Sans Arabic",sans-serif;width:72mm;margin:0 auto;color:#122B28}
-      h1{font-size:22px;text-align:center;margin:4px 0;color:#173E3A} .c{text-align:center;color:#576B66;font-size:13px}
-      table{width:100%;border-collapse:collapse;font-size:15px} td{padding:5px 0;border-bottom:2px solid #DFE6E2} td:last-child{text-align:left;font-weight:700}
-      .tot{font-size:20px;font-weight:800} small{color:#576B66}</style></head><body>
+      @page{size:80mm auto;margin:4mm} body{font-family:"IBM Plex Sans Arabic",sans-serif;width:72mm;margin:0 auto;color:#111827}
+      h1{font-size:22px;text-align:center;margin:4px 0;color:#8B1A2F} .c{text-align:center;color:#6B7280;font-size:13px}
+      table{width:100%;border-collapse:collapse;font-size:15px} td{padding:5px 0;border-bottom:2px solid #E5E7EB} td:last-child{text-align:left;font-weight:700}
+      .tot{font-size:20px;font-weight:800} small{color:#6B7280}</style></head><body>
       <h1>حلواني الملكة</h1><p class="c">${esc(branch.name)} · ${ar(r.code)}<br>${new Date().toLocaleString("ar-EG")}</p>
       <table>${rows}
       <tr><td>المجموع</td><td>${egp(r.subtotal)} ج</td></tr>
@@ -664,10 +664,10 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                         <div className="text-xl font-bold">{l.productName}</div>
                         <p className="mt-2 text-grey text-base leading-relaxed">اتشرى {qtyLabel(l.qtyMilli, l.sellBy)}{l.returnedQtyMilli ? ` · رجع قبل كده ${qtyLabel(l.returnedQtyMilli, l.sellBy)}` : ""}</p>
                       </div>
-                      <div className="flex items-center gap-1 shrink-0 rounded-full bg-panel border border-hairline p-1">
-                        <button aria-label="قلل المرتجع" disabled={q <= 0} onClick={() => setRetQty((v) => ({ ...v, [l.id]: Math.max(0, q - stepOf(l.sellBy)) }))} className="qty-btn w-[42px] h-[42px] shrink-0 rounded-full bg-panel2 text-ink grid place-items-center disabled:opacity-40"><Minus size={18} /></button>
+                      <div className="flex items-center gap-1 shrink-0 rounded-[10px] bg-panel border border-hairline p-1">
+                        <button aria-label="قلل المرتجع" disabled={q <= 0} onClick={() => setRetQty((v) => ({ ...v, [l.id]: Math.max(0, q - stepOf(l.sellBy)) }))} className="qty-btn w-[42px] h-[42px] shrink-0 rounded-[10px] bg-panel2 text-ink grid place-items-center disabled:opacity-40"><Minus size={18} /></button>
                         <span className="min-w-[48px] px-1 text-center text-base font-bold text-ink">{ar(q / 1000)}</span>
-                        <button aria-label="زوّد المرتجع" disabled={q >= left} onClick={() => setRetQty((v) => ({ ...v, [l.id]: Math.min(left, q + stepOf(l.sellBy)) }))} className="qty-btn w-[42px] h-[42px] shrink-0 rounded-full bg-panel2 text-ink grid place-items-center disabled:opacity-40"><Plus size={18} /></button>
+                        <button aria-label="زوّد المرتجع" disabled={q >= left} onClick={() => setRetQty((v) => ({ ...v, [l.id]: Math.min(left, q + stepOf(l.sellBy)) }))} className="qty-btn w-[42px] h-[42px] shrink-0 rounded-[10px] bg-panel2 text-ink grid place-items-center disabled:opacity-40"><Plus size={18} /></button>
                       </div>
                     </div>
                   );
@@ -677,7 +677,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
               <div className="flex flex-wrap gap-3">
                 {["الزبون غيّر رأيه", "عيب في الصنف", "اتحسب غلط", "جودة مش عاجباه"].map((r) => (
                   <button key={r} onClick={() => setRetReason(r)} aria-pressed={retReason === r}
-                    className={`h-[52px] px-6 rounded-full font-bold text-base ${retReason === r ? "bg-accent text-onaccent" : "bg-panel2 text-grey hover:text-ink"}`}>{r}</button>
+                    className={`h-[52px] px-6 rounded-[10px] font-bold text-base ${retReason === r ? "bg-accent text-onaccent" : "bg-panel2 text-grey hover:text-ink"}`}>{r}</button>
                 ))}
               </div>
               <div className="flex gap-1.5 p-1.5 rounded-[3px] bg-panel2 mt-6">
@@ -777,10 +777,10 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                       <p className="text-grey text-base leading-relaxed min-w-0">
                         {p.sellBy === "WEIGHT" ? `${ar(qtyMilli / 1000)} كجم` : qtyLabel(qtyMilli, p.sellBy)} · {egp(p.pricePiasters)} ج/{unitLabel(p.sellBy)}
                       </p>
-                      <div className="flex items-center gap-1 shrink-0 rounded-full bg-panel border border-hairline p-1">
-                        <button aria-label="قلل" onClick={() => bump(p.id, p.sellBy, -1)} className="qty-btn w-[42px] h-[42px] shrink-0 rounded-full bg-panel2 text-ink grid place-items-center"><Minus size={18} /></button>
+                      <div className="flex items-center gap-1 shrink-0 rounded-[10px] bg-panel border border-hairline p-1">
+                        <button aria-label="قلل" onClick={() => bump(p.id, p.sellBy, -1)} className="qty-btn w-[42px] h-[42px] shrink-0 rounded-[10px] bg-panel2 text-ink grid place-items-center"><Minus size={18} /></button>
                         <span className="min-w-[40px] px-0.5 text-center text-base font-bold text-ink">{ar(qtyMilli / 1000)}</span>
-                        <button aria-label="زوّد" onClick={() => bump(p.id, p.sellBy, 1)} className="qty-btn w-[42px] h-[42px] shrink-0 rounded-full bg-panel2 text-ink grid place-items-center"><Plus size={18} /></button>
+                        <button aria-label="زوّد" onClick={() => bump(p.id, p.sellBy, 1)} className="qty-btn w-[42px] h-[42px] shrink-0 rounded-[10px] bg-panel2 text-ink grid place-items-center"><Plus size={18} /></button>
                       </div>
                     </div>
                   </div>
