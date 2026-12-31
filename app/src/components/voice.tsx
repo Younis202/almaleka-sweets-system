@@ -1260,8 +1260,8 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
   return <div className="relative">
     <button ref={triggerRef} onClick={toggle} aria-label={L("اتكلم", "Speak")} title={L("اتكلم", "Speak")}
       aria-expanded={open} aria-haspopup="dialog" aria-controls="voice-dialog"
-      className="flex items-center gap-3 h-[46px] ps-1.5 pe-2 min-[431px]:pe-5 text-base font-bold bg-peach text-teal hover:bg-peachsoft focus-visible:outline-4 focus-visible:outline-offset-2">
-      <span className="w-[34px] h-[34px] bg-accent text-onaccent grid place-items-center shrink-0"><Mic size={21} /></span>
+      className="flex items-center gap-2.5 h-11 ps-1.5 pe-2 min-[431px]:pe-5 rounded-full text-[15px] font-bold bg-accent text-onaccent shadow-sm hover:bg-accentlight transition-colors focus-visible:outline-4 focus-visible:outline-offset-2">
+      <span className="w-8 h-8 rounded-full bg-white/18 grid place-items-center shrink-0"><Mic size={21} /></span>
       <span className="max-[430px]:hidden">{L("اتكلم", "Speak")}</span>
     </button>
     {open && <div aria-hidden onClick={() => close()} className="fixed inset-0 z-30 bg-black/45" />}
