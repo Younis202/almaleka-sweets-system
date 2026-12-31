@@ -515,7 +515,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
         {visible.length === 0 ? (
           <p className="text-grey text-[18px] px-6 pt-8">مفيش أصناف في القسم ده.</p>
         ) : (
-          <div className={`flow-list grid grid-cols-2 xl:grid-cols-3 auto-rows-[minmax(172px,auto)] content-start gap-3 sm:gap-4 xl:gap-5 px-1 sm:px-2 pt-2 pb-2 ${mode !== "sale" ? "opacity-55" : ""}`}>
+          <div className={`flow-list grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 auto-rows-[minmax(124px,auto)] content-start gap-3 sm:gap-4 xl:gap-5 px-1 sm:px-2 pt-2 pb-2 ${mode !== "sale" ? "opacity-55" : ""}`}>
             {visible.map((p, i) => {
               const stock = p.stockByBranch[branchId] ?? 0;
               const low = stock < p.minStockQtyMilli;
@@ -523,7 +523,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
               return (
                 <button key={p.id} id={`pos-product-${p.id}`} onClick={() => add(p.id, p.sellBy)} disabled={out || mode !== "sale"} aria-disabled={out || mode !== "sale"}
                   className={`pos-tile relative text-start h-full min-h-0 flex flex-col rounded-[26px] bg-panel overflow-hidden ds-elev-card active:translate-y-px ${highlightId === p.id ? "ring-4 ring-accent" : cart[p.id] ? "ring-[3px] ring-accent" : ""} disabled:opacity-45`}>
-                  <span className="relative block shrink-0 h-[52px] sm:h-[64px] xl:h-[68px] overflow-hidden" style={{ background: PRODUCT_STRIP[i % PRODUCT_STRIP.length] }}>
+                  <span className="relative block shrink-0 h-[36px] overflow-hidden" style={{ background: PRODUCT_STRIP[i % PRODUCT_STRIP.length] }}>
                     <span className="absolute top-1/2 -translate-y-1/2 start-3 sm:start-5 rounded-[14px] bg-nightpanel text-white px-2.5 sm:px-3 xl:px-4 py-1.5 sm:py-2 text-[16px] sm:text-[16px] xl:text-[18px] font-bold whitespace-nowrap">{egp(p.pricePiasters)} ج / {unitLabel(p.sellBy)}</span>
                   </span>
                   <span className="flex items-center justify-between gap-2 sm:gap-3 px-3.5 sm:px-4 xl:px-6 py-3 sm:py-4 w-full flex-1 min-h-0">
@@ -533,7 +533,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                         {out ? "خلص من الفرع" : `باقي ${qtyLabel(stock, p.sellBy)}${low ? " — قرب يخلص" : ""}`}
                       </span>
                     </span>
-                    <span className="shrink-0 w-10 h-10 sm:w-12 sm:h-12 xl:w-[54px] xl:h-[54px] rounded-full bg-accent text-onaccent grid place-items-center ds-press"><Plus size={26} strokeWidth={2.4} /></span>
+                    <span className="shrink-0 w-10 h-10 sm:w-12 sm:h-12 xl:w-[40px] xl:h-[40px] rounded-full bg-accent text-onaccent grid place-items-center ds-press"><Plus size={26} strokeWidth={2.4} /></span>
                   </span>
                 </button>
               );
@@ -941,7 +941,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                     المجموع {egp(subtotalPiasters)} ج{discountPiasters ? ` · خصم −${egp(discountPiasters)} ج` : ""}
                   </p>
                 </div>
-                <b className="text-[clamp(30px,8vw,52px)] lg:text-[clamp(40px,3vw,52px)] font-bold leading-none text-white shrink-0 text-end whitespace-nowrap">{egp(totalPiasters)} <span className="text-[20px] text-grey">ج</span></b>
+                <b className="text-[clamp(26px,8vw,40px)] lg:text-[clamp(26px,3vw,40px)] font-bold leading-none text-white shrink-0 text-end whitespace-nowrap">{egp(totalPiasters)} <span className="text-[20px] text-grey">ج</span></b>
               </div>
 
               {/* الدفع شريط واحد ملزق */}

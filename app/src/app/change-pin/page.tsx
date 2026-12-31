@@ -41,7 +41,7 @@ export default function ChangePinPage() {
       <section className="bg-brand text-white px-6 sm:px-10 2xl:px-16 py-5 lg:py-8 2xl:py-12 flex flex-col">
         <span className="inline-flex items-center gap-3 text-[22px] font-semibold"><Crown size={28}/> حلواني الملكة</span>
         <div className="my-auto">
-          <p className="text-[clamp(32px,8.5vw,76px)] lg:text-[clamp(44px,4vw,76px)] font-bold leading-[1.3]">الرقم الحالي<br/>مؤقت — بدّله<br/>قبل أي شغل</p>
+          <p className="text-[clamp(26px,8.5vw,40px)] lg:text-[clamp(26px,4vw,40px)] font-bold leading-[1.3]">الرقم الحالي<br/>مؤقت — بدّله<br/>قبل أي شغل</p>
           <p className="mt-5 lg:mt-9 text-[clamp(19px,5vw,24px)] text-white/85 leading-relaxed">
             رقمك السري ليك لوحدك، وبيتأكد بيه على أي فلوس أو اعتماد.</p>
         </div>
@@ -49,7 +49,7 @@ export default function ChangePinPage() {
 
       <section className="px-6 sm:px-10 2xl:px-16 py-6 lg:py-8 2xl:py-12 flex flex-col overflow-y-auto scroll-thin">
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <h1 className="text-[clamp(30px,7vw,48px)] lg:text-[clamp(34px,2.8vw,48px)] font-bold leading-tight">تغيير الرقم السري</h1>
+          <h1 className="text-[clamp(26px,7vw,40px)] lg:text-[clamp(26px,2.8vw,40px)] font-bold leading-tight">تغيير الرقم السري</h1>
           <span className="flex items-center gap-2.5 shrink-0">
             <LanguageToggle />
             <button type="button" onClick={toggleTheme} aria-label="تبديل الثيم" title={theme === "dark" ? "الوضع الفاتح" : "الوضع الغامق"}

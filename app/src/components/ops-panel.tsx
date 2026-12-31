@@ -119,7 +119,7 @@ export function OpsPlan({ data, go, compact = false, variant }: {
                         [ "يكفي", f.coverDays !== null ? `${num(f.coverDays, 1)} يوم` : "—", f.coverDays !== null && f.coverDays < 1 ]].map(([l, v, danger]) => (
                         <span key={l as string} className="block min-w-0 rounded-[18px] bg-panel px-4 sm:px-5 py-4">
                           <span className="block text-[16px] font-semibold text-accent">{l}</span>
-                          <span className={`block text-[21px] sm:text-[24px] font-bold mt-2 leading-snug ${danger ? "text-danger" : ""}`}>{v}</span>
+                          <span className={`block text-[20px] sm:text-[24px] font-bold mt-2 leading-snug ${danger ? "text-danger" : ""}`}>{v}</span>
                         </span>))}
                     </div>
                     <button onClick={() => setWhyId(f.productId)}
@@ -183,7 +183,7 @@ export function OpsPlan({ data, go, compact = false, variant }: {
                 <div className="flex flex-col gap-3 mt-5">
                   {expiryRows.map((r, i) => (
                     <div key={i} className="rounded-[18px] bg-panel px-5 py-4">
-                      <b data-no-i18n className="block text-[21px] leading-snug">{r.productName}</b>
+                      <b data-no-i18n className="block text-[20px] leading-snug">{r.productName}</b>
                       <div className="grid grid-cols-2 gap-2.5 mt-3.5">
                         {[[ "الفرع", r.branchName, true ],
                           [ "الكمية", qtyLabel(r.qtyMilli, r.sellBy), false ],
@@ -218,7 +218,7 @@ export function OpsPlan({ data, go, compact = false, variant }: {
                   {reorderRows.map((r) => (
                     <div key={r.ingredientId} className="rounded-[18px] bg-panel px-5 py-4">
                       <div className="flex items-baseline justify-between gap-4">
-                        <b data-no-i18n className="text-[21px] leading-snug min-w-0">{r.name}</b>
+                        <b data-no-i18n className="text-[20px] leading-snug min-w-0">{r.name}</b>
                         <span className="shrink-0 rounded-full bg-brand text-white px-4 py-1.5 text-[17px] font-bold">اطلب {ingredientQtyLabel(r.reorderQtyMilli, r.baseUnit)}</span>
                       </div>
                       <div className={`grid gap-2.5 mt-3.5 ${r.reorderPointQtyMilli != null ? "grid-cols-2" : "grid-cols-3"}`}>

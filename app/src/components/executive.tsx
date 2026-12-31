@@ -317,7 +317,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
     <div className="min-h-[100dvh] overflow-y-auto scroll-thin flex flex-col bg-porcelain text-ink px-4 sm:px-6 xl:px-10 pt-6 xl:pt-8 pb-6 xl:pb-8">
       <header className="shrink-0 flex flex-wrap items-center gap-x-4 gap-y-3 xl:gap-8 relative pb-5 xl:pb-7">
         <div>
-          <h1 className="text-[clamp(28px,2.6vw,44px)] font-bold leading-tight">{new Date().getHours()<12?"صباح الخير":"مساء الخير"}</h1>
+          <h1 className="text-[clamp(26px,2.6vw,40px)] font-bold leading-tight">{new Date().getHours()<12?"صباح الخير":"مساء الخير"}</h1>
           <p className="text-grey text-[18px]"><span data-no-i18n>{data.user.name}</span> · الملكة · {data.todayLabel}{data.demoData?" · بيانات تجريبية للعرض":""}</p>
         </div>
         <span className="hidden min-[1400px]:block absolute left-1/2 -translate-x-1/2 text-[22px] font-semibold text-grey">النهاردة · كل الفروع</span>
@@ -334,7 +334,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
         <section className="bg-brand text-white flex flex-col rounded-[32px] px-6 sm:px-9 2xl:px-12 py-7 2xl:py-10 min-h-0">
           <div className="shrink-0">
             <div className="text-[22px] text-white/85">مبيعات الفترة</div>
-            <div className="text-[clamp(38px,9.5vw,92px)] whitespace-nowrap font-bold leading-tight mt-4">{egp(data.owner.monthSalesPiasters)} <span className="text-[36px] font-semibold">ج</span></div>
+            <div className="text-[clamp(26px,9.5vw,40px)] whitespace-nowrap font-bold leading-tight mt-4">{egp(data.owner.monthSalesPiasters)} <span className="text-[36px] font-semibold">ج</span></div>
             <div className="grid grid-cols-2 min-[900px]:grid-cols-4 gap-4 mt-6">
               {[[ "قرارات مستنية", ar(decisions.length) ],[ "تميّز التشغيل", ar(erxExcellence(data).score) ],
                 [ "الأدراج", `${egp(data.owner.drawerCashPiasters)} ج` ],

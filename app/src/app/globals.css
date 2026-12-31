@@ -313,3 +313,104 @@
  main.flex{overflow:visible!important;overscroll-behavior:auto}
  body{overflow-y:visible}
 }
+
+/* ===== Refined ٧٨: لغة واحدة هادية على السيستم كله =====
+   درس سكرينات القديم: سطح فاتح، خط صغير، هيرلاين، أرقام في صف،
+   جداول رفيعة، أكسنت واحد، براح. صفر كروت عملاقة/تخمة. */
+:root{
+ --c-porcelain:#f6f3f0;--c-slab:#ffffff;--c-panel:#ffffff;--c-panel2:#f4efe9;
+ --c-ink:#2a2023;--c-grey:#7a6a63;--c-faint:#9a8a82;--c-hairline:#e7ded6;
+ --c-pinksoft:#f7ecef;--c-rail:#f6f3f0;
+ --r-tile:10px;--r-control:10px;--r-row:12px;--r-nav:12px;--r-card:14px;--r-hero:16px;--r-dialog:16px;--r-panel:16px;
+ --shadow-press:none;--shadow-press-lg:none;--shadow-press-soft:none;--shadow-press-dark:none;
+ --shadow-panel:none;--shadow-card:none;--shadow-accent:none;--shadow-hero:none;
+ --shadow-pop:0 8px 28px rgb(60 30 35/.14);--shadow-modal:0 18px 48px rgb(40 15 25/.24);
+}
+[data-theme="dark"]{
+ --c-porcelain:#20181b;--c-slab:#2a2024;--c-panel:#2a2024;--c-panel2:#33272c;
+ --c-hairline:#453239;--c-pinksoft:#38242c;--c-rail:#20181b;
+}
+@layer base{
+ body{font-size:15px;line-height:1.55}
+ small{font-size:13px}
+ button,input,select{min-height:40px}
+ button{min-width:40px}
+ input[type="checkbox"],input[type="radio"]{width:20px;height:20px;min-height:20px;min-width:20px}
+ progress{height:6px}
+ tbody td{padding-block:.6rem} thead th{padding-block:.55rem;font-size:13px}
+ @media (min-width:1024px){
+  body{font-size:15px}
+  tbody td{padding-block:.6rem} thead th{padding-block:.55rem}
+  button,input,select{min-height:40px}
+ }
+ @media (max-width:640px){body{font-size:15px}}
+}
+@media (min-width:1024px){:root{--spacing:.22rem}}
+@media (min-width:1600px){:root{--spacing:.22rem}}
+@media (max-width:1023px){:root{--spacing:.22rem}}
+@layer components{
+ button:where(:not(.pos-tile):not(.seg-btn):not(.qty-btn):not(.plain-btn)){box-shadow:none}
+ button:active:not(:disabled){transform:none}
+ nav.rail button[aria-current="true"]{box-shadow:none}
+ .subtext{margin-top:.3rem;font-size:13px}
+ .facts{gap:0}
+ .fact{background:transparent;border-radius:0;padding:10px 14px;border-inline-start:1px solid var(--c-hairline)}
+ .fact:first-child{border-inline-start:0;padding-inline-start:0}
+ .facts.on-panel .fact{background:transparent}
+ .fact span{font-size:12.5px;font-weight:600;color:var(--c-faint);margin-bottom:3px}
+ .fact b{font-size:19px;font-weight:700}
+ .facts.compact .fact{padding:8px 12px;border-radius:0}
+ .facts.compact .fact span{font-size:12.5px}
+ .facts.compact .fact b{font-size:16px}
+ .facts.on-accent .fact{background:transparent;border-inline-start-color:rgb(255 255 255/.25)}
+ .minirow{background:transparent;border-radius:0;padding:9px 2px;border-top:1px solid var(--c-hairline)}
+}
+@layer utilities{
+ .rounded-xl{border-radius:14px} .rounded-md{border-radius:10px}
+ .border-hairline{border-color:var(--c-hairline)}
+ div.text-grey,p.text-grey{margin-top:.3rem;font-size:13.5px}
+ .text-\[16px\]{font-size:13.5px} .text-\[17px\]{font-size:14px} .text-\[18px\]{font-size:14.5px}
+ .text-\[19px\]{font-size:15px} .text-\[20px\]{font-size:15.5px} .text-\[21px\]{font-size:16px}
+ .text-\[22px\]{font-size:16.5px} .text-\[24px\]{font-size:17px} .text-\[26px\]{font-size:18px}
+ .text-\[28px\]{font-size:19px} .text-\[30px\]{font-size:20px} .text-\[32px\]{font-size:21px}
+ .text-\[34px\]{font-size:22px} .text-\[36px\]{font-size:23px} .text-\[38px\]{font-size:24px}
+ .text-\[40px\]{font-size:25px} .text-\[42px\]{font-size:26px} .text-\[44px\]{font-size:27px}
+ .text-\[46px\]{font-size:28px} .text-\[48px\]{font-size:29px} .text-\[52px\]{font-size:31px}
+ .text-\[56px\]{font-size:33px} .text-\[60px\]{font-size:35px} .text-\[64px\]{font-size:37px}
+ @media (min-width:1024px){
+  small{font-size:13px} .fact span{font-size:12.5px}
+  .text-\[16px\]{font-size:13.5px} .text-\[17px\]{font-size:14px}
+  .text-\[18px\]{font-size:14.5px} .text-\[19px\]{font-size:15px} .text-\[20px\]{font-size:15.5px}
+ }
+ main h1{font-size:21px!important}
+ main h2{font-size:16.5px!important}
+ main h3{font-size:15px!important}
+ /* بانلز: أبيض بهيرلاين، راديوس هادي، من غير ظل */
+ main section.bg-panel,main div.bg-panel,main aside.bg-panel,
+ main section.bg-pinksoft,main div.bg-pinksoft{
+  border:1px solid var(--c-hairline);box-shadow:none!important}
+ .bg-brand{box-shadow:none!important}
+ /* ريل أرفع وأهدى */
+ nav.rail button{width:42px!important;height:42px!important;border-radius:12px!important}
+ nav.rail button svg{width:20px;height:20px}
+ @media (min-width:768px){nav.rail{width:62px!important;padding-inline:10px!important}}
+ @media (max-width:767px){
+  nav.rail button{width:44px!important;height:48px!important}
+  .fact{padding:9px 10px}.fact span{font-size:12px}.fact b{font-size:17px}
+  table{font-size:14px}
+ }
+ .facts{grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))}
+}
+@layer utilities{
+ header h1{font-size:21px!important}
+ /* كروت panel2 العملاقة بقت أسطح بيضاء بهيرلاين — صفر تخمة بيج */
+ main article.bg-panel2,main div.bg-panel2,main section.bg-panel2,main li.bg-panel2{
+  background:var(--c-panel);border:1px solid var(--c-hairline)}
+ main .bg-pinksoft article,main .bg-pinksoft div.bg-panel{border:1px solid var(--c-hairline)}
+ /* بلاطات كاشير refined: شريط لون رفيع، جسم أبيض هادي */
+ .pos-tile{border:1px solid var(--c-hairline);border-radius:14px!important}
+ .pos-tile>span:first-child{height:34px!important}
+ .invoice-dark{border-radius:16px!important}
+ /* حقائق جوه كروت: من غير صناديق بيضاء منفصلة */
+ .facts .fact{background:transparent!important}
+}

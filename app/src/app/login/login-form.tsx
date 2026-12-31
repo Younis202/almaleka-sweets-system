@@ -56,14 +56,14 @@ export default function LoginForm({ demoRoles = [], needsBootstrap }:
         </div>
         <div className="my-auto py-3 lg:py-0">
           <span className="hidden lg:block"><Crown size={72} strokeWidth={1.4} /></span>
-          <p className="lg:mt-6 text-[clamp(30px,8vw,64px)] lg:text-[clamp(38px,3.6vw,64px)] font-bold leading-[1.2]">حلواني الملكة</p>
+          <p className="lg:mt-6 text-[clamp(26px,8vw,40px)] lg:text-[clamp(26px,3.6vw,40px)] font-bold leading-[1.2]">حلواني الملكة</p>
         </div>
       </section>
 
       {/* النصف الأبيض: كود + رقم + كيباد */}
       <section className="px-5 sm:px-10 2xl:px-16 py-5 lg:py-8 2xl:py-12 flex flex-col overflow-y-auto scroll-thin">
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <h1 className="text-[clamp(30px,2.4vw,40px)] font-bold leading-tight">تسجيل الدخول</h1>
+          <h1 className="text-[clamp(26px,2.4vw,40px)] font-bold leading-tight">تسجيل الدخول</h1>
           <span className="flex items-center gap-2.5 shrink-0">
             <FullscreenButton />
             <LanguageToggle />
