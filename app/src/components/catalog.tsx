@@ -76,7 +76,7 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
   };
 
   return (
-    <div className="flex flex-col gap-5 pb-2">
+    <div className="flex flex-col gap-3 pb-2">
       <PageHeader title="الكتالوج والموردون" />
       <StatStrip items={[
         { label: "أصناف نشطة", value: ar(data.products.filter((x) => x.active).length) },
@@ -179,7 +179,7 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
           )}
 
           {tab === "recipe" && (
-            <div className="flex flex-col gap-5">
+            <div className="flex flex-col gap-3">
               {noRecipe.length === 0 ? (
                 <p className="text-grey py-4 text-center">كل الأصناف عندها وصفات — اعمل صنف جديد الأول وبعدين وصفته.</p>
               ) : (<>
@@ -288,7 +288,7 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
           )}
 
           {tab === "pay" && (
-            <div className="flex flex-col gap-5">
+            <div className="flex flex-col gap-3">
               <div>
                 <DataTable head={["المورد", "مشتريات", "اتدفع", "المستحق", ""]}
                   empty={data.ops.supplierBalances.length === 0 ? "مفيش موردين لسه — اعمل مورد من تبويب «مورد جديد»." : undefined}>
@@ -471,7 +471,7 @@ function CatalogEdit({ data, pending, run, gate, initialKind, initialId }: {
       inputMode={numeric ? "decimal" : undefined} className={inp} placeholder={numeric ? "٠" : undefined} /></F>
   );
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-3">
       <Tabs<"product" | "ingredient" | "supplier" | "recipe"> value={kind} onChange={(k) => { setKind(k); setId(""); }} options={[
         { value: "product", label: "صنف" },
         { value: "ingredient", label: "خامة" },

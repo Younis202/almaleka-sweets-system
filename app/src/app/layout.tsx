@@ -7,8 +7,7 @@ import "@fontsource/ibm-plex-sans/400.css";
 import "@fontsource/ibm-plex-sans/500.css";
 import "@fontsource/ibm-plex-sans/600.css";
 import "@fontsource/ibm-plex-sans/700.css";
-import "@fontsource/amiri/400.css";
-import "@fontsource/amiri/700.css";
+import "./fonts.css"; /* Amiri مضمّن base64 (OFL) — صفر dependency، pull لوحده يشتغل. */
 import "./globals.css";
 import { cookies } from "next/headers";
 import { I18nProvider } from "@/lib/i18n";

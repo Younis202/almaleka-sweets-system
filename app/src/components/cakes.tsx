@@ -106,7 +106,7 @@ export default function Cakes({ data, branchId, notify }: {
     : ["العميل", "التسليم", "الفرع", "الإجمالي", "العربون", "الباقي", "الحالة", ""];
 
   return (
-    <div className="flex flex-col gap-5 pb-2">
+    <div className="flex flex-col gap-3 pb-2">
       <PageHeader title="طلبات التورت" sub={branchName} />
       <StatStrip items={isFactory ? [
         { label: "طلبات مفتوحة", value: ar(open.length) },
@@ -120,7 +120,7 @@ export default function Cakes({ data, branchId, notify }: {
         { label: "متأخر", value: ar(late), tone: late ? "danger" : undefined },
       ]} />
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-5 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-3 items-start">
         <Section title="الطلبات حسب الحالة">
           <Tabs value={filter}
             onChange={(f) => { setFilter(f); setVisible(7); }}
@@ -201,7 +201,7 @@ export default function Cakes({ data, branchId, notify }: {
                                   <input value={refund} onChange={(e) => setRefund(e.target.value)} inputMode="numeric" placeholder="٠" className={moneyInp} />
                                 </F>
                                 <F label="طريقة الرد — نفس طريقة العربون">
-                                  <div className="flex items-center min-h-10 px-3 rounded-lg bg-panel2 font-semibold" aria-label="طريقة الرد">
+                                  <div className="flex items-center min-h-10 px-3 rounded-[3px] bg-panel2 font-semibold" aria-label="طريقة الرد">
                                     {{ CASH: "نقدي من الدرج", CARD: "فيزا", WALLET: "محفظة", BANK: "بنك / محفظة" }[o.depositMethod ?? "CASH"] ?? "نقدي من الدرج"}
                                   </div>
                                 </F>

@@ -1,8 +1,8 @@
 "use client";
-/* Shell الملكة ٨٢: ريل بترولي عميق، النشط خوخي، عنوان سيريف، بحث وبحث صوتي ثابتان.
-   sidebar بأسماء الشاشات مقسمة مجموعات وترتيب ثابت،
-   routes حقيقية (/pos /production …)، الدور يحدد أول صفحة، مفيش بوابة —
-   «البسيط» شاشة لوحده في الناف. على الموبايل شريط سفلي + قائمة كاملة. */
+/* Shell الملكة ٨٣ (research/85): ريل أيقونات رفيع ٦٤ زي TraceRocket/Geopulse
+   والملكة القديمة — أيقونات بس، النشط مربع خوخي بشريط حافة، أدوات وأفاتار تحت.
+   توب بار هيرلاين: عنوان سيريف + نسخة، بحث في النص، صوت على الطرف.
+   الأسماء تعيش في قائمة الموبايل الكاملة بس. routes حقيقية، الدور يحدد أول صفحة. */
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -68,7 +68,7 @@ function Toast({ toast }: { toast: { msg: string; error: boolean } | null }) {
   if (!toast) return null;
   return (
     <div role="status" className={`fixed bottom-24 md:bottom-6 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 z-[90]
-      max-w-[92vw] rounded-xl px-5 py-3 font-semibold shadow-lg sheet-in
+      max-w-[92vw] px-5 py-3 font-semibold  sheet-in
       ${toast.error ? "bg-danger text-white" : "bg-night text-nighttext"}`}>
       {toast.msg}
     </div>
@@ -199,15 +199,25 @@ export default function Shell({ data, screen }: { data: Snapshot; screen: Screen
   };
 
   const navLink = (n: typeof NAV[number]) => (
+    <Link key={n.id} href={ROUTES[n.id]} title={n.label} aria-label={n.label}
+      aria-current={screen === n.id ? "page" : undefined}
+      className={`relative grid place-items-center w-11 h-11 shrink-0 ${screen === n.id
+        ? "bg-peach text-teal" : "text-nightgrey hover:bg-white/10 hover:text-nighttext"}`}>
+      {screen === n.id
+        ? <i aria-hidden className="absolute inset-y-0 -start-[10px] w-[3px] bg-peach" /> : null}
+      <n.icon size={20} strokeWidth={1.8} />
+    </Link>
+  );
+  const namedLink = (n: typeof NAV[number]) => (
     <Link key={n.id} href={ROUTES[n.id]} aria-current={screen === n.id ? "page" : undefined}
-      className={`flex items-center gap-3 rounded-md px-3 py-2.5 font-semibold text-sm
-        ${screen === n.id ? "bg-peach text-teal" : "text-nightgrey hover:bg-white/10 hover:text-nighttext"}`}>
-      <n.icon size={20} strokeWidth={2} className="shrink-0" />
+      className={`flex items-center gap-3 px-3 py-2.5 font-semibold text-sm ${screen === n.id
+        ? "bg-peach text-teal" : "text-nightgrey hover:bg-white/10 hover:text-nighttext"}`}>
+      <n.icon size={20} strokeWidth={1.8} className="shrink-0" />
       {n.label}
     </Link>
   );
   const tools = (
-    <div className="flex items-center gap-1">
+    <div className="flex flex-col items-center gap-1">
       <FullscreenButton />
       <LanguageToggle />
       <button title={theme === "dark" ? "الوضع الفاتح" : "الوضع الغامق"}
@@ -223,45 +233,33 @@ export default function Shell({ data, screen }: { data: Snapshot; screen: Screen
 
   return (
     <div data-theme={theme} className="min-h-[100dvh] flex bg-porcelain text-ink">
-      {/* Sidebar ديسكتوب/تاب */}
-      <aside className="hidden md:flex flex-col w-64 shrink-0 bg-rail text-nighttext
-        sticky top-0 h-[100dvh] overflow-y-auto">
-        <div className="flex items-center gap-3 px-5 pt-6 pb-5">
-          <span className="grid place-items-center w-10 h-10 rounded-lg bg-peach text-teal shrink-0">
-            <Crown size={22} />
-          </span>
-          <span className="min-w-0">
-            <span className="display block text-[22px] leading-none text-nighttext">حلواني الملكة</span>
-            <span data-no-i18n className="block mt-1.5 text-xs text-nightgrey">نسخة {APP_VERSION}</span>
-          </span>
-        </div>
-        <nav aria-label="الشاشات" className="flex-1 px-3 pb-4 flex flex-col gap-5">
-          {GROUPS.map((g) => {
-            const items = nav.filter((n) => n.group === g);
-            if (!items.length) return null;
-            return (
-              <div key={g}>
-                <p className="px-3 mb-1.5 text-xs font-bold text-peach/80">{g}</p>
-                <div className="flex flex-col gap-0.5">{items.map(navLink)}</div>
-              </div>
-            );
-          })}
+      {/* ريل أيقونات رفيع — ديسكتوب/تاب */}
+      <aside className="hidden md:flex flex-col items-center w-16 shrink-0 bg-rail text-nighttext
+        sticky top-0 h-[100dvh] overflow-y-auto scroll-thin py-4">
+        <span title="حلواني الملكة" className="grid place-items-center w-11 h-11 bg-peach text-teal shrink-0">
+          <Crown size={22} />
+        </span>
+        <nav aria-label="الشاشات" className="flex-1 flex flex-col items-center gap-1 mt-5">
+          {nav.map(navLink)}
         </nav>
-        <div className="border-t border-white/15 px-4 py-3.5 [&_.btn-quiet]:text-nightgrey [&_.btn-quiet:hover]:bg-white/10 [&_.btn-quiet:hover]:text-nighttext [&_button]:!h-[40px] [&_button]:!w-auto [&_button]:!min-w-[40px] [&_button]:!px-3 [&_button]:!rounded-md [&_button]:!text-sm">
-          <p className="text-sm font-semibold truncate text-nighttext">{data.user.name}</p>
-          <p className="text-xs text-nightgrey mb-2">{data.todayLabel}</p>
+        <div className="flex flex-col items-center gap-2 mt-4 [&_.btn-quiet]:text-nightgrey [&_.btn-quiet:hover]:bg-white/10 [&_.btn-quiet:hover]:text-nighttext [&_button]:!h-11 [&_button]:!w-11 [&_button]:!min-w-0 [&_button]:!px-0 [&_button]:!rounded-none [&_button]:!bg-transparent [&_button]:!text-nightgrey [&_button:hover]:!bg-white/10 [&_button:hover]:!text-nighttext">
           {tools}
+          <span title={`${data.user.name} · ${data.todayLabel} · نسخة ${APP_VERSION}`}
+            className="grid place-items-center w-9 h-9 bg-white/12 text-nighttext text-sm font-bold shrink-0">
+            {data.user.name.trim().charAt(0)}
+          </span>
         </div>
       </aside>
 
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-40 bg-porcelain/92 backdrop-blur
-          px-4 sm:px-6 xl:px-8 pt-5 pb-4 flex items-center gap-3 flex-wrap">
-          <h1 className="text-[30px] leading-none">{title}</h1>
+        <header className="sticky top-0 z-40 bg-porcelain/95 backdrop-blur border-b border-hairline
+          px-4 sm:px-6 xl:px-8 py-3.5 flex items-center gap-4 flex-wrap">
+          <h1 className="leading-none">{title}</h1>
+          <span data-no-i18n className="text-xs text-faint -ms-2">نسخة {APP_VERSION}</span>
           {data.demoData
             ? <span className="badge">بيانات تجريبية</span> : null}
           <label className="flex order-3 basis-full sm:order-none sm:basis-auto sm:flex-1
-            sm:max-w-sm items-center gap-2 rounded-lg bg-panel ds-elev-card px-3.5 h-11">
+            sm:max-w-md items-center gap-2 bg-panel2 px-3.5 h-10">
             <Search size={18} className="text-faint shrink-0" />
             <input value={searchQ} onChange={(e) => setSearchQ(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && goSearch()}
@@ -281,8 +279,8 @@ export default function Shell({ data, screen }: { data: Snapshot; screen: Screen
           </div>
         </header>
 
-        <main className="flex-1 min-w-0 w-full max-w-[1520px] mx-auto px-4 sm:px-6 xl:px-8
-          py-2 pb-28 md:pb-10">
+        <main className="flex-1 min-w-0 w-full max-w-[1560px] mx-auto px-4 sm:px-6 xl:px-8
+          py-5 pb-28 md:pb-10">
           {screen === "today" && <Today data={data} branchId={branchId}
             setBranchId={setBranchId} day={day} setDay={setDay} go={go} />}
           {screen === "simple" && <Executive data={data} notify={notify}
@@ -295,7 +293,7 @@ export default function Shell({ data, screen }: { data: Snapshot; screen: Screen
           {screen === "branches" && <Branches data={data} notify={notify} />}
           {screen === "cakes" && <Cakes data={data} branchId={branchId} notify={notify} />}
           {screen === "catalog" && (
-            <div className="flex flex-col gap-5">
+            <div className="flex flex-col gap-3">
               <Catalog data={data} notify={notify} />
               <PricesPanel data={data} notify={notify} />
             </div>
@@ -321,14 +319,14 @@ export default function Shell({ data, screen }: { data: Snapshot; screen: Screen
           const n = NAV.find((x) => x.id === id)!;
           return (
             <Link key={id} href={ROUTES[id]} aria-current={screen === id ? "page" : undefined}
-              className={`flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-lg text-xs font-semibold
+              className={`flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-[3px] text-xs font-semibold
                 ${screen === id ? "text-peach" : "text-nightgrey"}`}>
               <n.icon size={22} />{n.label.split(" ")[0]}
             </Link>
           );
         })}
         <button onClick={() => setMenuOpen(true)} aria-label="كل الشاشات"
-          className="flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-lg text-xs font-semibold text-nightgrey min-h-0">
+          className="flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-[3px] text-xs font-semibold text-nightgrey min-h-0">
           <Ellipsis size={22} />المزيد
         </button>
       </nav>
@@ -337,7 +335,7 @@ export default function Shell({ data, screen }: { data: Snapshot; screen: Screen
         <div className="md:hidden fixed inset-0 z-[70] bg-black/45" role="dialog"
           aria-modal="true" aria-label="كل الشاشات" onClick={() => setMenuOpen(false)}>
           <div className="absolute inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto
-            bg-rail text-nighttext rounded-t-2xl p-5 sheet-in [&_.btn-quiet]:text-nightgrey" onClick={(e) => e.stopPropagation()}>
+            bg-rail text-nighttext p-5 sheet-in [&_.btn-quiet]:text-nightgrey" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-3">
               <h2>كل الشاشات</h2>
               <button aria-label="اقفل" onClick={() => setMenuOpen(false)}
@@ -349,11 +347,11 @@ export default function Shell({ data, screen }: { data: Snapshot; screen: Screen
               return (
                 <div key={g} className="mb-4">
                   <p className="text-xs font-bold text-peach/80 mb-1.5">{g}</p>
-                  <div className="flex flex-col gap-0.5">{items.map(navLink)}</div>
+                  <div className="flex flex-col gap-0.5">{items.map(namedLink)}</div>
                 </div>
               );
             })}
-            <div className="border-t border-white/15 pt-3 flex items-center justify-between">
+            <div className="border-t border-white/15 pt-3 flex items-center justify-between [&>div]:!flex-row">
               <span className="text-sm font-semibold">{data.user.name}</span>
               {tools}
             </div>

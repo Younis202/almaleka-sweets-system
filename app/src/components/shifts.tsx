@@ -90,7 +90,7 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
   };
 
   return (
-    <div className="flex flex-col gap-5 pb-2">
+    <div className="flex flex-col gap-3 pb-2">
       <PageHeader title="الورديات والدرج" sub={isCashier ? myBranch?.name : undefined} />
       <StatStrip items={isCashier ? [
         { label: "ورديتك", value: open.some((s) => s.userId === data.user.id) ? "مفتوحة" : "مقفولة" },
@@ -103,8 +103,8 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
         { label: "مقفولة بفرق", value: ar(variances.length), tone: variances.length ? "danger" : undefined },
       ]} />
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-5 items-start">
-        <div className="flex flex-col gap-5 min-w-0">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-3 items-start">
+        <div className="flex flex-col gap-3 min-w-0">
           <Section title="الورديات">
             <DataTable
               head={["الفرع والكاشير", "اتفتحت", "فواتير", "العهدة", "مبيعات نقدية", "في الدرج", "الفرق", "الحالة", ""]}

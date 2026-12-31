@@ -1,6 +1,6 @@
 "use client";
-/** مرجع مكونات الملكة ٨٢: بانل أبيض بلا حدود على بورسلين (Geopulse)،
- *  هيرلاين في الغامق (TraceRocket)، حالة = نقطة + بادج، رسم خوخي. */
+/** مرجع مكونات الملكة ٨٣ (research/85): بانل مربع هيرلاين ملزق،
+ *  حالة = نقطة + كلمة/بادج مستطيل، رسم خوخي، أشرطة مهشرة. */
 import { useEffect, useRef, useState } from "react";
 import { verifyManagerPinAction, verifyPinAction } from "@/app/actions";
 import { ar, formatLocale } from "@/lib/format";
@@ -27,7 +27,7 @@ export const PRODUCT_STRIP = Array.from({ length: 9 }, (_, i) => `var(--c-strip-
 
 /** الحقل الكبير الواحد: على لوح أبيض يبقى panel2، وعلى وردي يبقى panel.
  *  التخصيص فوقه بالحجم/الوزن بس، مش نسخة جديدة في كل ملف. */
-export const bigInput = "w-full h-11 bg-panel rounded-lg px-3 text-base outline-none";
+export const bigInput = "w-full h-11 bg-panel2 px-3 text-base outline-none";
 export const bigInputPanel = bigInput;
 export const bigInputSm = bigInput;
 export const bigInputOnSoft = bigInput;
@@ -38,7 +38,7 @@ export const ds = {
   btnPrimary: "btn btn-primary",
   btnAction: "btn btn-ghost btn-sm",
   btnGhost: "btn btn-ghost",
-  btnPill: "btn btn-quiet btn-sm rounded-full",
+  btnPill: "btn btn-quiet btn-sm",
   subtext: "mt-0.5 text-sm text-grey",
 };
 export function Subtext({ children }: { children: React.ReactNode }) {
@@ -72,7 +72,7 @@ export function ProgressBar({ pct, label }: { pct: number; label: string }) {
   const v = Math.max(0, Math.min(100, pct));
   return (
     <div role="progressbar" aria-label={label} aria-valuenow={Math.round(v)} aria-valuemin={0} aria-valuemax={100}
-      className="status-bar !h-[12px]">
+      className="status-bar !h-[6px]">
       <i style={{ width: `${v}%` }} />
     </div>
   );
@@ -126,8 +126,7 @@ export function Sparkline({ points, id, height = 92 }: { points: number[]; id: s
  *  بكلاس تاني لنفس الخاصية — كده مفيش حاجة لـ ! في أي مكان. */
 export function Panel({ children, className = "", id }: { children: React.ReactNode; className?: string; id?: string }) {
   const bg = /(^|\s)bg-/.test(className) ? "" : "bg-panel";
-  const shadow = /(^|\s)shadow-/.test(className) ? "" : "ds-elev-panel";
-  return <section id={id} className={`${bg} rounded-[10px] ${shadow} min-h-0 flex flex-col overflow-hidden ${className}`}>{children}</section>;
+    return <section id={id} className={`${bg} border border-hairline min-h-0 flex flex-col overflow-hidden ${className}`}>{children}</section>;
 }
 
 /** بوابة رقم سري لعملية حساسة — نفس تأكيد الصوت، للمس كمان.
@@ -171,19 +170,19 @@ export function PinGate({ title, action, onToken, onClose, manager, binding }: {
         if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
         else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
       }}>
-      <div ref={boxRef} className="w-full max-w-[440px] rounded-2xl bg-panel px-8 py-8 ds-elev-modal">
+      <div ref={boxRef} className="w-full max-w-[440px] bg-panel border border-hairline px-8 py-8 ds-elev-modal">
         <h3 className="text-2xl font-bold leading-snug">{title}</h3>
         <p className="mt-2.5 text-base leading-relaxed text-grey">{manager ? "المبلغ فوق حدك — المدير يدخّل رقمه السري والموافقة تتسجل باسمه" : "أكّد برقمك السري عشان العملية تتسجل باسمك"}</p>
         <input ref={ref} value={pin} onChange={(e) => setPin(pinDigits(e.target.value))}
           onKeyDown={(e) => { if (e.key === "Enter") void submit(); }}
           type="password" inputMode="numeric" autoComplete="off" aria-label={manager ? "رقم المدير السري" : "الرقم السري"} placeholder="••••"
-          className="mt-6 h-[72px] w-full px-6 rounded-xl bg-panel2 outline-none text-3xl font-bold text-center tracking-[.4em] placeholder:text-faint focus:ring-[3px] focus:ring-accentlight/50" />
+          className="mt-6 h-[72px] w-full px-6 bg-panel2 outline-none text-3xl font-bold text-center tracking-[.4em] placeholder:text-faint focus:ring-[3px] focus:ring-accentlight/50" />
         {err && <p role="alert" className="mt-3 text-base font-semibold text-danger">{err}</p>}
         <div className="mt-6 flex gap-3">
           <button disabled={busy || pin.length < 4} onClick={() => void submit()}
-            className="flex-1 h-[60px] rounded-xl bg-accent text-onaccent text-lg font-bold ds-press disabled:opacity-45">أكّد ونفّذ</button>
+            className="flex-1 h-[60px] bg-accent text-onaccent text-lg font-bold ds-press disabled:opacity-45">أكّد ونفّذ</button>
           <button disabled={busy} onClick={onClose}
-            className="h-[60px] px-7 rounded-xl bg-panel2 text-lg font-bold">إلغاء</button>
+            className="h-[60px] px-7 bg-panel2 text-lg font-bold">إلغاء</button>
         </div>
       </div>
     </div>
@@ -203,7 +202,7 @@ export function ShowMore({ children, initial = 10, step = 20 }: {
       {items.slice(0, n)}
       {n < items.length && (
         <button onClick={() => setN((v) => v + step)}
-          className="w-full min-h-[48px] rounded-xl bg-panel2 text-accent text-base font-bold hover:bg-peachsoft shrink-0">
+          className="w-full min-h-[48px] border-t border-hairline text-accent text-base font-bold hover:bg-peachsoft shrink-0">
           شوف الباقي — لسه {ar(items.length - n)}
         </button>
       )}

@@ -92,7 +92,7 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
   const runsShown = allRuns ? data.production : data.production.slice(0, 6);
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto scroll-thin pe-1 flex flex-col gap-5 pb-2">
+    <div className="flex-1 min-h-0 overflow-y-auto scroll-thin pe-1 flex flex-col gap-3 pb-2">
     <PageHeader title="الإنتاج والوصفات" />
     {/* مسؤول المصنع بيفتح على شغلانته (تسجيل التشغيلة) مش على تقرير — الخطة بعده.
         المالك/المدير بيفتحوا على الخطة لأن قرارهم هو الإنتاج نفسه. */}
@@ -107,7 +107,7 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
       onClose={() => setPinOpen(false)} onToken={(t) => { setPinOpen(false); submit(t); }} />}
 
     {/* ===== الحاسبة والوصفات جنب بعض — البطل هو التشغيلة ===== */}
-    <div className={`${isFactory ? "order-1" : "order-2"} grid grid-cols-1 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-5 items-start`}>
+    <div className={`${isFactory ? "order-1" : "order-2"} grid grid-cols-1 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-3 items-start`}>
       <Section title={`حاسبة التشغيلة — ${r.productName}`}
         actions={(
           <span className="flex flex-wrap items-center gap-2">
@@ -235,7 +235,7 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
     </div>
 
     {/* ===== الهالك والتشغيلات تحت، قد بعض ===== */}
-    <div className="order-3 grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+    <div className="order-3 grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
       <Section title="الهالك حسب الصنف"
         actions={<StatusBadge>الحد {pct(data.wasteLimitBps / 100)}</StatusBadge>}>
         {wasteByItem.length === 0 ? <Empty>لسه مفيش هالك متسجل من تشغيلات.</Empty> : (

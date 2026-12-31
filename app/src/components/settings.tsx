@@ -136,7 +136,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
   };
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-3">
       <Tabs value={tab} onChange={setTab} options={[
         { value: "users", label: "المستخدمون والصلاحيات" },
         { value: "targets", label: "الأهداف وحد الهالك" },

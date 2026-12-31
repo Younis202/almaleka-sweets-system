@@ -34,7 +34,6 @@
     "qa:today74": "node scripts/qa-today74.mjs"
   },
   "dependencies": {
-    "@fontsource/amiri": "^5.3.1",
     "@fontsource/ibm-plex-sans": "^5.3.1",
     "@fontsource/ibm-plex-sans-arabic": "^5.2.0",
     "@prisma/adapter-better-sqlite3": "^7.10.1",

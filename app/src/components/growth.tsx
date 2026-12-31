@@ -230,7 +230,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
   ]).filter((t) => canPeople || (t.value !== "people" && t.value !== "eta"));
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-3">
       <Tabs value={tab} options={tabOptions} onChange={setTab} />
 
       {tab === "people" && (<>

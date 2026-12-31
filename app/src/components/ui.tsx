@@ -1,6 +1,7 @@
 "use client";
-/* Primitives الملكة ٨٢ — بانل Geopulse/TraceRocket واحد لكل الشاشات:
-   عنوان سيريف + ⋯، KPI ليبل فوق رقم كبير، جدول كثيف، تبويب مقسّم. */
+/* Primitives الملكة ٨٣ — بنية المراجع من جوه (research/85):
+   بانل مربع هيرلاين بلا ظل، هيدر قسم ١٥ + ⋯، KPI صف ملزق بفواصل،
+   تبويبات نصية على هيرلاين، جدول هيدر muted وبادج مستطيل. */
 import type { ReactNode } from "react";
 import { Ellipsis } from "lucide-react";
 import { ar } from "@/lib/format";
@@ -23,11 +24,11 @@ export function Section({ title, sub, actions, children, className = "" }: {
   title?: string; sub?: string; actions?: ReactNode; children: ReactNode; className?: string;
 }) {
   return (
-    <section className={`card p-5 sm:p-6 ${className}`}>
+    <section className={`card p-5 ${className}`}>
       {title ? (
-        <div className="flex flex-wrap items-start justify-between gap-3 mb-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
-            <h2 className="flex items-center gap-2.5"><i className="w-2 h-2 rounded-full bg-peach shrink-0" aria-hidden />{title}</h2>
+            <h2>{title}</h2>
             {sub ? <p className="text-sm text-grey mt-0.5">{sub}</p> : null}
           </div>
           {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
@@ -84,7 +85,7 @@ export function RowMenu({ children, label = "أكشنز تانية" }: {
         className="btn btn-quiet btn-sm !px-2 list-none [&::-webkit-details-marker]:hidden">
         <Ellipsis size={18} />
       </summary>
-      <div className="absolute end-0 top-full mt-1 z-30 card ds-elev-pop p-1.5 !rounded-lg flex flex-col min-w-44 sheet-in">
+      <div className="absolute end-0 top-full mt-1 z-30 card ds-elev-pop p-1.5 flex flex-col min-w-44 sheet-in">
         {children}
       </div>
     </details>
@@ -107,13 +108,13 @@ export function Tabs<T extends string>({ value, options, onChange }: {
   onChange: (v: T) => void;
 }) {
   return (
-    <div className="inline-flex max-w-full gap-1 overflow-x-auto rounded-lg bg-panel2 p-1" role="tablist">
+    <div className="flex max-w-full gap-3 overflow-x-auto border-b border-hairline" role="tablist">
       {options.map((o) => (
         <button key={o.value} role="tab" aria-selected={value === o.value}
           onClick={() => onChange(o.value)}
-          className={`btn btn-sm whitespace-nowrap !rounded-md ${value === o.value
-            ? "bg-panel text-ink ds-elev-card font-bold" : "btn-quiet"}`}>
-          {o.label}{o.count != null ? ` · ${ar(o.count)}` : ""}
+          className={`min-h-0 whitespace-nowrap px-0.5 pb-2.5 -mb-px text-sm border-b-2 ${value === o.value
+            ? "tab-on text-ink font-bold" : "border-transparent text-grey font-medium hover:text-ink"}`}>
+          {o.label}{o.count != null ? <span className="text-faint font-medium"> · {ar(o.count)}</span> : null}
         </button>
       ))}
     </div>
@@ -122,4 +123,43 @@ export function Tabs<T extends string>({ value, options, onChange }: {
 
 export function Empty({ children }: { children: ReactNode }) {
   return <p className="text-sm text-grey py-8 text-center">{children}</p>;
+}
+
+/** KPI جوه بانل الرسم (TraceRocket/القديم): نقطة + ليبل + رقم، فواصل هيرلاين. */
+export function KpiRow({ items }: {
+  items: { label: string; value: ReactNode; tone?: "danger" | "warn" | "success" }[];
+}) {
+  return (
+    <div className="grid border-b border-hairline mb-4"
+      style={{ gridTemplateColumns: `repeat(${items.length},minmax(0,1fr))` }}>
+      {items.map((it, i) => (
+        <div key={i} className={`pb-4 pe-4 min-w-0 ${i ? "border-s border-hairline ps-4" : ""}`}>
+          <span className="flex items-center gap-1.5 text-xs text-grey whitespace-nowrap overflow-hidden">
+            <i aria-hidden className="w-[6px] h-[6px] rounded-full bg-peachdeep shrink-0" />{it.label}
+          </span>
+          <b className={`block mt-1.5 text-[22px] leading-none ${it.tone ? `text-${it.tone}` : ""}`}>{it.value}</b>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** أشرطة حالة مهشرة كاملة العرض: الليبل والميتا والرقم جوه الشريط نفسه. */
+export function StatusBars({ items }: {
+  items: { label: string; value: number; max: number; meta?: string; peach?: boolean }[];
+}) {
+  return (
+    <div className="flex flex-col gap-2.5">
+      {items.map((s) => (
+        <div key={s.label} className={`status-bar ${s.peach ? "peach" : ""} !h-[44px]`}>
+          <i style={{ width: `${Math.min(100, s.max ? (s.value / s.max) * 100 : 0)}%` }} aria-hidden />
+          <span className="absolute inset-0 flex items-center gap-2.5 px-3.5 text-sm">
+            <b className={`font-semibold ${s.value === 0 ? "" : s.peach ? "text-teal" : "text-peachsoft"}`}>{s.label}</b>
+            {s.meta ? <span className={`text-xs ${s.value === 0 ? "text-grey" : s.peach ? "text-teal/75" : "text-peachsoft/80"}`}>{s.meta}</span> : null}
+            <b className="ms-auto text-base">{ar(s.value)}</b>
+          </span>
+        </div>
+      ))}
+    </div>
+  );
 }

@@ -120,7 +120,7 @@ export function OpsPlan({ data, go, compact = false, variant }: {
     : activeTab === "reorder" ? ops.reorder.length - reorderShown.length : 0;
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-3">
       <Section title={`خطة بكرة — ${ops.tomorrowLabel}`}
         actions={<StatusBadge>{ar(ops.activeDays)} يوم بيع</StatusBadge>}>
         {ops.ready ? (

@@ -9,7 +9,7 @@ import { ar, egp, pct, formatLocale } from "@/lib/format";
 import { translateText } from "@/lib/i18n";
 import { Sparkline } from "./shared";
 import { isLate } from "./cakes";
-import { Section, StatStrip, StatusBadge, DataTable, Empty } from "./ui";
+import { Section, StatStrip, StatusBadge, DataTable, Empty, KpiRow, StatusBars } from "./ui";
 
 export type Screen = "today" | "simple" | "pos" | "production" | "branches" | "cakes"
   | "catalog" | "inventory" | "shifts" | "owner" | "executive" | "accounting"
@@ -104,7 +104,7 @@ export function Today({ data, branchId, setBranchId, day, setDay, go }: {
   ];
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-bold me-2">{data.todayLabel}</span>
         {role !== "FACTORY" ? (
@@ -121,12 +121,13 @@ export function Today({ data, branchId, setBranchId, day, setDay, go }: {
         ) : null}
       </div>
 
-      <StatStrip items={stats} />
+      {role === "FACTORY" ? <StatStrip items={stats} /> : null}
 
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-5 items-start">
-        <div className="flex flex-col gap-5 min-w-0">
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-3 items-start">
+        <div className="flex flex-col gap-3 min-w-0">
           {role !== "FACTORY" ? (
-            <Section title="البيع بالساعة">
+            <Section title="تقدم البيع — النهاردة لحد دلوقتي">
+              <KpiRow items={stats} />
               <Sparkline points={data.hourly.map((v) => Math.max(1, v / 100))}
                 id="today-spark" height={150} />
               <div className="flex justify-between mt-2 text-xs text-grey">
@@ -138,25 +139,13 @@ export function Today({ data, branchId, setBranchId, day, setDay, go }: {
             <Decisions data={data} go={go} />
           </Section>
         </div>
-        <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-3">
           <Section title="حالة الشغل">
-            <div className="flex flex-col gap-4">
-              {[
-                { label: "تورت مفتوحة", value: openCakes.length, max: Math.max(openCakes.length, 10), meta: late ? `${ar(late)} متأخرة` : "مفيش متأخر" },
-                { label: "تحويلات مستنية", value: pendingTransfers, max: Math.max(pendingTransfers, 6), meta: pendingTransfers ? "مستنية اعتماد" : "مفيش مستني" },
-                { label: "تشغيلات النهاردة", value: runsToday, max: Math.max(runsToday, 8), meta: `هالك الفترة ${pct(data.owner.wastePct, 1)}` },
-              ].map((s) => (
-                <div key={s.label}>
-                  <div className="flex items-baseline justify-between gap-3 mb-1.5">
-                    <span className="text-sm font-semibold">{s.label}</span>
-                    <span className="text-sm text-grey">{s.meta} · <b className="text-ink text-base">{ar(s.value)}</b></span>
-                  </div>
-                  <div className="status-bar" aria-hidden>
-                    <i style={{ width: `${Math.min(100, (s.value / s.max) * 100)}%` }} />
-                  </div>
-                </div>
-              ))}
-            </div>
+            <StatusBars items={[
+              { label: "تورت مفتوحة", value: openCakes.length, max: Math.max(openCakes.length, 10), meta: late ? `${ar(late)} متأخرة` : "مفيش متأخر" },
+              { label: "تحويلات مستنية", value: pendingTransfers, max: Math.max(pendingTransfers, 6), meta: pendingTransfers ? "مستنية اعتماد" : "مفيش مستني", peach: true },
+              { label: "تشغيلات النهاردة", value: runsToday, max: Math.max(runsToday, 8), meta: `هالك الفترة ${pct(data.owner.wastePct, 1)}` },
+            ]} />
           </Section>
           <Section title="روح على طول">
             <ul className="divide-y divide-hairline">
@@ -206,8 +195,12 @@ export function Owner({ data, go }: { data: Snapshot; go: (s: Screen) => void })
   };
 
   return (
-    <div className="zone-dark -mx-1 sm:-mx-2 px-4 sm:px-6 py-6 flex flex-col gap-5">
-      <StatStrip items={[
+    <div className="zone-dark -mx-1 sm:-mx-2 px-4 sm:px-6 py-6 flex flex-col gap-3">
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-3 items-stretch">
+        <Section title="تقدم المبيعات — آخر ٢٥ يوم"
+          actions={<button className="btn btn-ghost btn-sm" onClick={exportReport}>
+            <Download size={16} /> نزّل التقرير</button>}>
+          <KpiRow items={[
         { label: "مبيعات آخر ٢٥ يوم", value: `${egp(o.monthSalesPiasters)} ج` },
         { label: "هامش إجمالي", value: pct(margin) },
         { label: "الهالك", value: pct(o.wastePct, 1),
@@ -216,12 +209,32 @@ export function Owner({ data, go }: { data: Snapshot; go: (s: Screen) => void })
         ...(o.netProfitPiasters != null
           ? [{ label: "صافي الربح", value: `${egp(o.netProfitPiasters)} ج`,
               tone: o.netProfitPiasters < 0 ? "danger" as const : "success" as const }] : []),
-      ]} />
+          ]} />
+          <Sparkline points={o.daily.map((v) => Math.max(1, v / 100))}
+            id="owner-daily" height={150} />
+          <div className="flex items-end gap-[3px] h-10 mt-3" aria-hidden>
+            {o.daily.map((v, i) => (
+              <div key={i} className="flex-1 bg-peach/70 min-w-0"
+                style={{ height: `${Math.max(6, (v / maxDaily) * 100)}%` }} />
+            ))}
+          </div>
+          <p className="text-sm text-grey mt-2">آخر {ar(o.daily.length)} يوم</p>
+        </Section>
+        <Section title="طلبات التورت حسب الحالة">
+          <StatusBars items={[
+            { label: "بيتحضر", value: open.filter((c) => c.status === "PREP").length, max: Math.max(open.length, 1) },
+            { label: "جاهز للاستلام", value: open.filter((c) => c.status === "READY").length, max: Math.max(open.length, 1), peach: true },
+            { label: "جديد لسه ما بدأش", value: open.filter((c) => c.status === "NEW").length, max: Math.max(open.length, 1) },
+            { label: "متأخر", value: open.filter(isLate).length, max: Math.max(open.length, 1), peach: true },
+          ]} />
+          <button className="btn btn-quiet btn-sm mt-3" onClick={() => go("cakes")}>
+            طلبات التورت
+          </button>
+        </Section>
+      </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-5 items-start">
-        <Section title="الفروع"
-          actions={<button className="btn btn-ghost btn-sm" onClick={exportReport}>
-            <Download size={16} /> نزّل التقرير</button>}>
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-3 items-start">
+        <Section title="أداء الفروع — آخر ٢٥ يوم">
           <DataTable head={["الفرع", "المبيعات", "من الهدف", "الهامش", "الهالك"]}>
             {o.rows.map((r) => (
               <tr key={r.branchId}>
@@ -229,7 +242,7 @@ export function Owner({ data, go }: { data: Snapshot; go: (s: Screen) => void })
                 <td>{egp(r.salesPiasters)} ج</td>
                 <td>
                   <span className="flex items-center gap-2.5">
-                    <span className="status-bar peach !h-[14px] w-24 shrink-0" aria-hidden>
+                    <span className="status-bar peach !h-[6px] w-24 shrink-0" aria-hidden>
                       <i style={{ width: `${Math.min(100, r.targetPct)}%` }} />
                     </span>
                     {pct(r.targetPct)}
@@ -244,18 +257,7 @@ export function Owner({ data, go }: { data: Snapshot; go: (s: Screen) => void })
           </DataTable>
         </Section>
 
-        <div className="flex flex-col gap-5">
-          <Section title="المبيعات اليومية">
-            <Sparkline points={o.daily.map((v) => Math.max(1, v / 100))}
-              id="owner-daily" height={130} />
-            <div className="flex items-end gap-[3px] h-10 mt-3" aria-hidden>
-              {o.daily.map((v, i) => (
-                <div key={i} className="flex-1 rounded-t-sm bg-peach/70 min-w-0"
-                  style={{ height: `${Math.max(6, (v / maxDaily) * 100)}%` }} />
-              ))}
-            </div>
-            <p className="text-sm text-grey mt-2">آخر {ar(o.daily.length)} يوم</p>
-          </Section>
+        <div className="flex flex-col gap-3">
           <Section title="التزامات وفلوس بره الدرج">
             <dl className="flex flex-col gap-3">
               {[

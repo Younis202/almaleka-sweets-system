@@ -498,7 +498,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
     || (!split && pay === "CASH" && paid !== "" && paidPiasters < totalPiasters)
     || (split && paid !== "" && paidPiasters < (splitPayments.find((x) => x.method === "CASH")?.amountPiasters ?? 0));
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(350px,400px)] xl:grid-cols-[minmax(0,1fr)_440px] 2xl:grid-cols-[minmax(0,1fr)_480px] gap-5 items-start pb-28 lg:pb-0">
+    <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(350px,400px)] xl:grid-cols-[minmax(0,1fr)_440px] 2xl:grid-cols-[minmax(0,1fr)_480px] gap-3 items-start pb-28 lg:pb-0">
       {/* ===== الأصناف: بحث ظاهر فوق، وكل صنف بقسمه، والدوسة على الكارت تضيف ===== */}
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2 mb-3">
@@ -610,7 +610,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
               <Empty>مفيش فواتير معلقة — التعليق من زرار «علّق» في الفاتورة.</Empty>
             )}
             {heldHere.map((h) => (
-              <div key={h.id} className="bg-panel2 rounded-xl px-5 py-4 flex flex-wrap items-center gap-3">
+              <div key={h.id} className="bg-panel2 rounded-[3px] px-5 py-4 flex flex-wrap items-center gap-3">
                 <div className="flex-1 min-w-0">
                   <div data-no-i18n className="text-2xl font-bold">{h.label}</div>
                   <p className="mt-2 text-grey text-base leading-relaxed">
@@ -631,7 +631,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
               <div className="space-y-2.5">
                 {data.recentSales.filter((x) => x.branchId === branchId).map((x) => (
                   <button key={x.id} onClick={() => { setRetSaleId(x.id); setRetQty({}); setRetMethod(x.payments[0]?.method ?? "CASH"); }}
-                    className="w-full text-start rounded-xl px-5 py-4 flex items-center justify-between gap-3 bg-panel2 hover:bg-peachsoft">
+                    className="w-full text-start rounded-[3px] px-5 py-4 flex items-center justify-between gap-3 bg-panel2 hover:bg-peachsoft">
                     <span className="min-w-0">
                       <span className="block text-2xl font-bold">فاتورة {ar(x.code)} · {egp(x.totalPiasters)} ج</span>
                       <span className="block mt-2 text-base leading-relaxed text-grey">
@@ -659,7 +659,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                   const left = l.qtyMilli - l.returnedQtyMilli;
                   const q = retQty[l.id] ?? 0;
                   return (
-                    <div key={l.id} className="flex flex-wrap items-center gap-3 bg-panel2 rounded-xl px-4 py-3.5">
+                    <div key={l.id} className="flex flex-wrap items-center gap-3 bg-panel2 rounded-[3px] px-4 py-3.5">
                       <div className="flex-1 min-w-0">
                         <div className="text-xl font-bold">{l.productName}</div>
                         <p className="mt-2 text-grey text-base leading-relaxed">اتشرى {qtyLabel(l.qtyMilli, l.sellBy)}{l.returnedQtyMilli ? ` · رجع قبل كده ${qtyLabel(l.returnedQtyMilli, l.sellBy)}` : ""}</p>
@@ -680,10 +680,10 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                     className={`h-[52px] px-6 rounded-full font-bold text-base ${retReason === r ? "bg-accent text-onaccent" : "bg-panel2 text-grey hover:text-ink"}`}>{r}</button>
                 ))}
               </div>
-              <div className="flex gap-1.5 p-1.5 rounded-xl bg-panel2 mt-6">
+              <div className="flex gap-1.5 p-1.5 rounded-[3px] bg-panel2 mt-6">
                 {([["CASH", "رد كاش"], ["CARD", "رد فيزا"], ["WALLET", "رد محفظة"]] as const).map(([m, label]) => (
                   <button key={m} onClick={() => setRetMethod(m)} aria-pressed={retMethod === m}
-                    className={`flex-1 min-w-0 px-1 h-[52px] rounded-lg text-base sm:text-lg whitespace-nowrap ${retMethod === m ? "bg-accent text-onaccent font-bold" : "text-grey font-semibold hover:text-ink"}`}>{label}</button>
+                    className={`flex-1 min-w-0 px-1 h-[52px] rounded-[3px] text-base sm:text-lg whitespace-nowrap ${retMethod === m ? "bg-accent text-onaccent font-bold" : "text-grey font-semibold hover:text-ink"}`}>{label}</button>
                 ))}
               </div>
               <p className="pt-5 text-lg text-ink">هيترد للزبون <b className="text-2xl">{egp(retTotal)} ج</b> · الرد والمخزون والقيد لوحدهم</p>
@@ -695,7 +695,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
           </div>
         ) : done !== null ? (
           <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-4 sm:px-5 pt-3 pb-6">
-            <div className={`rounded-2xl px-7 py-6 ${done.offline ? "bg-warnsoft text-warndeep" : "bg-successsoft text-successdeep"}`}>
+            <div className={`rounded-[3px] px-7 py-6 ${done.offline ? "bg-warnsoft text-warndeep" : "bg-successsoft text-successdeep"}`}>
               <div className="text-2xl font-bold flex items-center gap-3">
                 {done.offline ? <WifiOff size={26} /> : <Check size={28} />}
                 {done.offline ? "اتحفظت أوفلاين" : "اتسجلت الفاتورة"}
@@ -768,7 +768,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
               )}
               <div className="space-y-2.5 pb-2">
                 {lines.map(({ p, qtyMilli }) => (
-                  <div key={p.id} className="px-4 py-2.5 bg-panel2 rounded-xl">
+                  <div key={p.id} className="px-4 py-2.5 bg-panel2 rounded-[3px]">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0 text-lg font-bold leading-snug [overflow-wrap:normal]">{p.name}</div>
                       <b className="text-2xl shrink-0 whitespace-nowrap leading-snug">{egp(Math.round((qtyMilli / 1000) * p.pricePiasters))} <span className="text-base text-grey">ج</span></b>
@@ -791,7 +791,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
             {lines.length > 0 && (
             <div className="shrink-0 px-4 sm:px-5 pb-5 pt-2 space-y-2.5">
               {/* العميل: نقاطه ورصيده باينين قبل الدفع، والاستبدال من هنا */}
-              <div className="flex flex-wrap items-center gap-3 bg-panel2 rounded-xl px-4 py-3">
+              <div className="flex flex-wrap items-center gap-3 bg-panel2 rounded-[3px] px-4 py-3">
                 <select value={customerId} onChange={(e) => setCustomerId(e.target.value)}
                   aria-label="عميل الولاء"
                   className="flex-1 min-w-0 basis-full min-[520px]:basis-auto !min-h-[48px] bg-panel">
@@ -831,11 +831,11 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
               </div>
               {/* الخصم شريط واحد + علّق على الطرف */}
               <div className="flex flex-wrap gap-3 items-stretch">
-                <div className="flex-1 min-w-0 basis-full min-[480px]:basis-[240px] flex items-center gap-1 p-1.5 rounded-xl bg-panel2" aria-label="خصم">
+                <div className="flex-1 min-w-0 basis-full min-[480px]:basis-[240px] flex items-center gap-1 p-1.5 rounded-[3px] bg-panel2" aria-label="خصم">
                   <span className="px-2 text-lg font-bold shrink-0 max-[479px]:hidden">٪</span>
                   {[0, 5, 10, 15].map((v) => (
                     <button key={v} onClick={() => { setDiscountPct(v); setDiscountText(""); }} aria-pressed={discountPct === v && !discountText}
-                      className={`seg-btn flex-1 min-w-[44px] h-12 px-0.5 whitespace-nowrap rounded-lg text-base sm:text-base ${discountPct === v && !discountText ? "bg-accent text-onaccent font-bold" : "text-grey font-semibold hover:text-ink"}`}>
+                      className={`seg-btn flex-1 min-w-[44px] h-12 px-0.5 whitespace-nowrap rounded-[3px] text-base sm:text-base ${discountPct === v && !discountText ? "bg-accent text-onaccent font-bold" : "text-grey font-semibold hover:text-ink"}`}>
                       {`${ar(v)}٪`}
                     </button>
                   ))}
@@ -852,7 +852,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                 </button>
               </div>
               {needsManager && (
-                <label className="flex flex-wrap items-center gap-x-4 gap-y-1 bg-panel2 rounded-xl px-4 sm:px-6 min-h-[60px] py-2">
+                <label className="flex flex-wrap items-center gap-x-4 gap-y-1 bg-panel2 rounded-[3px] px-4 sm:px-6 min-h-[60px] py-2">
                   <span className="text-base font-bold shrink-0">رقم المدير للخصم</span>
                   <input value={managerPin} onChange={(e) => setManagerPin(pinDigits(e.target.value))} type="password" inputMode="numeric" placeholder="••••••"
                     className="bg-transparent outline-none text-xl font-bold flex-1 min-w-[110px]" />
@@ -863,7 +863,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
               {split ? (
                 <div className="space-y-3">
                   {([["CASH", "كاش", "اللي دخل الدرج"], ["CARD", "فيزا", "على الماكينة"], ["WALLET", "محفظة", "تحويل"], ["CREDIT", "رصيد عميل", customer ? `رصيده ${egp(creditBalance)} ج` : "اختار عميل الأول"]] as const).map(([m, label, sub]) => (
-                    <label key={m} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 bg-panel2 rounded-xl px-4 sm:px-6 py-4">
+                    <label key={m} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 bg-panel2 rounded-[3px] px-4 sm:px-6 py-4">
                       <span>
                         <span className="block text-xl font-bold">{label}</span>
                         <span className="block mt-1.5 text-grey text-base leading-relaxed">{sub}</span>
@@ -879,13 +879,13 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                     الدفعات {egp(splitSum)} من {egp(totalPiasters)} ج{splitSum !== totalPiasters ? " — لازم يساووا الإجمالي" : " ✓ · الباقي بيتحسب من الكاش بس"}
                   </p>
                   <div className="grid grid-cols-1 min-[430px]:grid-cols-[minmax(0,1fr)_170px] gap-3 items-stretch">
-                    <label className="flex items-center gap-2 bg-panel2 rounded-xl px-4 sm:px-6 h-[60px] min-w-0">
+                    <label className="flex items-center gap-2 bg-panel2 rounded-[3px] px-4 sm:px-6 h-[60px] min-w-0">
                       <span className="text-base text-grey font-semibold shrink-0">المستلم كاش</span>
                       <input value={paid} onChange={(e) => setPaid(e.target.value)} inputMode="numeric" placeholder="٠"
                         className="bg-transparent outline-none text-2xl font-bold flex-1 min-w-[44px] placeholder:text-faint" />
                       <span className="text-grey shrink-0">ج</span>
                     </label>
-                    <div className="bg-panel2 rounded-xl px-5 h-[60px] flex items-center justify-between gap-2">
+                    <div className="bg-panel2 rounded-[3px] px-5 h-[60px] flex items-center justify-between gap-2">
                       <span className="block text-grey text-base whitespace-nowrap">الباقي</span>
                       <b className={`block mt-1 text-3xl font-bold leading-none ${paid !== "" && paidPiasters < (splitPayments.find((x) => x.method === "CASH")?.amountPiasters ?? 0) ? "text-danger" : ""}`}>
                         {egp(Math.max(0, paidPiasters - (splitPayments.find((x) => x.method === "CASH")?.amountPiasters ?? 0)))} <span className="text-base text-grey">ج</span>
@@ -896,13 +896,13 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
               ) : pay === "CASH" ? (
                 <>
                   <div className="grid grid-cols-1 min-[430px]:grid-cols-[minmax(0,1fr)_170px] gap-3 items-stretch">
-                    <label className="flex items-center gap-2 bg-panel2 rounded-xl px-4 sm:px-6 h-[60px] min-w-0">
+                    <label className="flex items-center gap-2 bg-panel2 rounded-[3px] px-4 sm:px-6 h-[60px] min-w-0">
                       <span className="text-base text-grey font-semibold shrink-0">المستلم كاش</span>
                       <input value={paid} onChange={(e) => setPaid(e.target.value)} inputMode="numeric" placeholder="٠"
                         className="bg-transparent outline-none text-2xl font-bold flex-1 min-w-[44px] placeholder:text-faint" />
                       <span className="text-grey shrink-0">ج</span>
                     </label>
-                    <div className="bg-panel2 rounded-xl px-5 h-[60px] flex items-center justify-between gap-2">
+                    <div className="bg-panel2 rounded-[3px] px-5 h-[60px] flex items-center justify-between gap-2">
                       <span className="block text-grey text-base whitespace-nowrap">الباقي</span>
                       <b className={`block mt-1 text-3xl font-bold leading-none ${paid !== "" && paidPiasters < totalPiasters ? "text-danger" : ""}`}>
                         {egp(Math.max(0, paidPiasters - totalPiasters))} <span className="text-base text-grey">ج</span>
@@ -933,13 +933,13 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
               </div>
 
               {/* الدفع شريط واحد ملزق */}
-              <div className="flex flex-wrap gap-1.5 p-1.5 rounded-xl bg-panel2">
+              <div className="flex flex-wrap gap-1.5 p-1.5 rounded-[3px] bg-panel2">
                 {([["CASH", "كاش"], ["CARD", "فيزا"], ["WALLET", "محفظة"], ["CREDIT", "رصيد"]] as const).map(([m, label]) => (
                   <button key={m} onClick={() => { setPay(m); setSplit(false); }} aria-pressed={!split && pay === m}
-                    className={`seg-btn flex-1 basis-[30%] sm:basis-auto min-w-[44px] px-0.5 h-12 rounded-lg text-base sm:text-lg whitespace-nowrap ${!split && pay === m ? "bg-accent text-onaccent font-bold" : "text-grey font-semibold hover:text-ink"}`}>{label}</button>
+                    className={`seg-btn flex-1 basis-[30%] sm:basis-auto min-w-[44px] px-0.5 h-12 rounded-[3px] text-base sm:text-lg whitespace-nowrap ${!split && pay === m ? "bg-accent text-onaccent font-bold" : "text-grey font-semibold hover:text-ink"}`}>{label}</button>
                 ))}
                 <button onClick={() => setSplit(true)} aria-pressed={split}
-                  className={`seg-btn flex-1 basis-[30%] sm:basis-auto min-w-[44px] px-0.5 h-12 rounded-lg text-base sm:text-lg whitespace-nowrap ${split ? "bg-accent text-onaccent font-bold" : "text-grey font-semibold hover:text-ink"}`}>مقسم</button>
+                  className={`seg-btn flex-1 basis-[30%] sm:basis-auto min-w-[44px] px-0.5 h-12 rounded-[3px] text-base sm:text-lg whitespace-nowrap ${split ? "bg-accent text-onaccent font-bold" : "text-grey font-semibold hover:text-ink"}`}>مقسم</button>
               </div>
               <button onClick={() => void complete()}
                 disabled={payDisabled}

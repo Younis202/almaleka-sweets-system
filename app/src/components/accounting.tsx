@@ -107,7 +107,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
   };
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-3">
       <Tabs value={tab} onChange={setTab} options={[
         { value: "journals", label: "القيود", count: data.accounting.journalCount || undefined },
         { value: "suppliers", label: "الموردون",
@@ -373,7 +373,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-4">
             <button role="switch" aria-checked={cert} onClick={() => setCert((v) => !v)}
-              className="flex items-center gap-3 rounded-xl border border-hairline px-4 py-3 text-start min-h-0">
+              className="flex items-center gap-3 rounded-[3px] border border-hairline px-4 py-3 text-start min-h-0">
               <span className="flex-1 min-w-0">
                 <span className="block font-semibold">الشهادة الرقمية</span>
                 <span className="block text-sm text-grey">{cert ? "جاهزة ومتوصلة" : "لسه ما اتوصلتش"}</span>
@@ -381,7 +381,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
               <StatusBadge tone={cert ? "success" : "warn"}>{cert ? "جاهزة ✓" : "لسه"}</StatusBadge>
             </button>
             <button role="switch" aria-checked={itemCodes} onClick={() => setItemCodes((v) => !v)}
-              className="flex items-center gap-3 rounded-xl border border-hairline px-4 py-3 text-start min-h-0">
+              className="flex items-center gap-3 rounded-[3px] border border-hairline px-4 py-3 text-start min-h-0">
               <span className="flex-1 min-w-0">
                 <span className="block font-semibold">أكواد الأصناف EGS/GS1</span>
                 <span className="block text-sm text-grey">{itemCodes ? "معتمدة على بوابة المصلحة" : "لسه ما اعتمدتش — الكود الداخلي مش GS1"}</span>

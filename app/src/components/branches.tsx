@@ -96,13 +96,13 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
   const fieldLabel = "block text-sm font-semibold text-grey mb-1.5";
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto scroll-thin pe-1 flex flex-col gap-5 pb-2">
+    <div className="flex-1 min-h-0 overflow-y-auto scroll-thin pe-1 flex flex-col gap-3 pb-2">
       <PageHeader title="الفروع والتحويلات"
         actions={waiting > 0
           ? <StatusBadge tone="warn">{ar(waiting)} تحويل مستني</StatusBadge> : undefined} />
 
       {/* ===== كارت لكل فرع ===== */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 items-stretch">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 items-stretch">
         {isCashier && myBranch ? (<>
           {(() => { const d = data.branchDay.find((x) => x.branchId === myBranch.id);
             const sales = d?.salesPiasters ?? 0;
@@ -235,13 +235,13 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
         {transfers.length === 0 ? (
           <Empty>مفيش تحويلات لسه — اعمل أول تحويل من المصنع لفرع من زرار «تحويل جديد».</Empty>
         ) : (
-          <div className="flex flex-col gap-5">
+          <div className="flex flex-col gap-3">
             {transfersShown.map((t) => {
               const base = STATUS[t.status] ?? STATUS.PENDING;
               const st = t.status === "PENDING" && !privileged
                 ? { ...base, label: "مستني اعتماد المدير" } : base;
               return (
-                <article key={t.id} className="border border-hairline rounded-xl p-5">
+                <article key={t.id} className="border border-hairline rounded-[3px] p-5">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mb-3">
                     <b>{ar(t.code)}</b>
                     <span className="text-sm text-grey" data-no-i18n>{t.fromName} ← {t.toName}</span>

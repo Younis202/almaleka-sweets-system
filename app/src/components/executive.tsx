@@ -337,7 +337,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
     </li>);};
 
   if (mode==="simple") return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-3">
       <PageHeader
         title={new Date().getHours()<12?"صباح الخير":"مساء الخير"}
         sub={`${data.user.name} · الملكة · ${data.todayLabel}${data.demoData?" · بيانات تجريبية للعرض":""}`}
@@ -356,8 +356,8 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
         { label: "الأدراج", value: `${egp(data.owner.drawerCashPiasters)} ج` },
       ]} />
 
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-5 items-start">
-        <div className="flex flex-col gap-5 min-w-0">
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-3 items-start">
+        <div className="flex flex-col gap-3 min-w-0">
           <Section title={`مستني قرارك${decisions.length ? ` · ${ar(decisions.length)}` : ""}`}
             sub={`تميّز التشغيل ${ar(erxExcellence(data).score)} من ١٠٠ · ورديات مفتوحة ${ar(data.shifts.filter(s=>s.status==="OPEN").length)}`}>
             {decisions.length ? (
@@ -468,7 +468,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
     : data.messages.filter(m=>m.channel===c && m.status!=="DONE").length;
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-3">
       <Tabs value={fullTab} onChange={setFullTab} options={[
         { value: "msgs", label: "الرسايل", count: open.length || undefined },
         { value: "compose", label: "رسالة جديدة" },
