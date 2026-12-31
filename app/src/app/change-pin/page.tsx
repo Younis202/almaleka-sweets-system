@@ -35,11 +35,11 @@ export default function ChangePinPage() {
     ["next", "الرقم الجديد (٤–٨ أرقام)"],
     ["confirm", "تأكيد الرقم الجديد"],
   ];
-  const keyCls = "h-[clamp(58px,8vh,84px)] bg-panel rounded-[22px] text-[32px] font-bold ds-elev-card hover:bg-pinksoft disabled:opacity-40";
+  const keyCls = "h-[clamp(58px,8vh,84px)] bg-panel rounded-2xl text-3xl font-bold ds-elev-card hover:bg-pinksoft disabled:opacity-40";
   return (
     <div data-theme={theme} className="relative min-h-[100dvh] lg:h-screen grid grid-cols-1 lg:grid-cols-2 bg-porcelain lg:overflow-hidden text-ink">
       <section className="bg-brand text-white px-6 sm:px-10 2xl:px-16 py-5 lg:py-8 2xl:py-12 flex flex-col">
-        <span className="inline-flex items-center gap-3 text-[22px] font-semibold"><Crown size={28}/> حلواني الملكة</span>
+        <span className="inline-flex items-center gap-3 text-2xl font-semibold"><Crown size={28}/> حلواني الملكة</span>
         <div className="my-auto">
           <p className="text-[clamp(32px,8.5vw,76px)] lg:text-[clamp(44px,4vw,76px)] font-bold leading-[1.3]">الرقم الحالي<br/>مؤقت — بدّله<br/>قبل أي شغل</p>
           <p className="mt-5 lg:mt-9 text-[clamp(19px,5vw,24px)] text-white/85 leading-relaxed">
@@ -61,25 +61,25 @@ export default function ChangePinPage() {
         <div className="flex flex-col gap-6 mt-10">
           {fields.map(([f, label]) => (
             <label key={f} className="block">
-              <span className="block text-[19px] font-semibold text-grey mb-3">{label}</span>
+              <span className="block text-lg font-semibold text-grey mb-3">{label}</span>
               <input type="password" inputMode="numeric" value={values[f]}
                 onChange={(e) => set(f, e.target.value)} onFocus={() => setActive(f)}
                 aria-label={label} placeholder="••••"
-                className={`w-full h-[72px] px-7 rounded-[20px] bg-panel ds-elev-card outline-none text-[26px] font-bold tracking-[.35em] placeholder:text-faint ${active === f ? "ring-[3px] ring-accentlight/60" : ""}`} />
+                className={`w-full h-[72px] px-7 rounded-xl bg-panel ds-elev-card outline-none text-2xl font-bold tracking-[.35em] placeholder:text-faint ${active === f ? "ring-[3px] ring-accentlight/60" : ""}`} />
             </label>
           ))}
         </div>
-        {error ? <p role="alert" className="text-[18px] font-semibold text-danger min-h-7 mt-5 leading-relaxed">{error}</p>
-          : <p className="min-h-7 mt-5 text-[18px] text-grey">{pending ? "بيحفظ…" : ""}</p>}
+        {error ? <p role="alert" className="text-lg font-semibold text-danger min-h-7 mt-5 leading-relaxed">{error}</p>
+          : <p className="min-h-7 mt-5 text-lg text-grey">{pending ? "بيحفظ…" : ""}</p>}
         <div className="grid grid-cols-3 gap-4 mt-2">
           {["1","2","3","4","5","6","7","8","9"].map((d) => (
             <button key={d} onClick={() => press(d)} disabled={pending} className={keyCls}>{ar(d)}</button>
           ))}
           <button onClick={() => set(active, values[active].slice(0, -1))} disabled={pending}
-            className="h-[clamp(58px,8vh,84px)] bg-panel rounded-[22px] text-[clamp(20px,5vw,26px)] font-bold ds-elev-card hover:bg-pinksoft disabled:opacity-40">مسح</button>
+            className="h-[clamp(58px,8vh,84px)] bg-panel rounded-2xl text-[clamp(20px,5vw,26px)] font-bold ds-elev-card hover:bg-pinksoft disabled:opacity-40">مسح</button>
           <button onClick={() => press("0")} disabled={pending} className={keyCls}>{ar(0)}</button>
           <button onClick={submit} disabled={pending || !current || !next || !confirm}
-            className="h-[clamp(58px,8vh,84px)] bg-accent text-onaccent rounded-[22px] ds-press text-[clamp(20px,5vw,26px)] font-bold hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-40">
+            className="h-[clamp(58px,8vh,84px)] bg-accent text-onaccent rounded-2xl ds-press text-[clamp(20px,5vw,26px)] font-bold hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-40">
             {pending ? "بيحفظ…" : "حفظ"}</button>
         </div>
       </section>

@@ -1,30 +1,22 @@
 "use client";
-/** خطة بكرة — بحوث عمليات حقيقية. القرار برقم كبير، والحقائق بلاطات
- *  (عنوان + رقم) وصفوف، مش فقرات نمل. التفاصيل ورا «ليه؟» صفوف برضه. */
+/** خطة بكرة — تعيش كاملة في الإنتاج بس: جدول أصناف + مخاطر في Section
+ *  واحدة بتابات. في حالة اليوم (variant="today") وcompact بتبقى ملخص
+ *  أرقام ولينكات، من غير تكرار الجدول. */
 import { useState } from "react";
 import { X } from "lucide-react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, ingredientQtyLabel, num, pct, qtyLabel } from "@/lib/format";
+import { DataTable, Empty, MenuItem, RowMenu, Section, StatStrip, StatusBadge, Tabs } from "./ui";
 
-function Fact({ label, value, danger = false }: { label: string; value: string; danger?: boolean }) {
-  return <div className={`fact${danger ? " danger" : ""}`}><span>{label}</span><b>{value}</b></div>;
-}
-function Row({ label, value, danger = false, noI18n = false }: { label: string; value: string; danger?: boolean; noI18n?: boolean }) {
-  return (
-    <div className="minirow">
-      <span data-no-i18n={noI18n || undefined} className="text-[17px] font-semibold text-grey min-w-0">{label}</span>
-      <b className={`text-[19px] leading-snug min-w-0 text-end ${danger ? "text-danger" : ""}`}>{value}</b>
-    </div>
-  );
-}
+type Forecast = Snapshot["ops"]["forecast"][number];
 
 export function OpsPlan({ data, go, compact = false, variant }: {
   data: Snapshot; go?: (s: string) => void; compact?: boolean; variant?: "today";
 }) {
   const [allPlan, setAllPlan] = useState(false);
-  const [allExpiry, setAllExpiry] = useState(false);
-  const [allReorder, setAllReorder] = useState(false);
+  const [allRisk, setAllRisk] = useState(false);
   const [whyId, setWhyId] = useState<string | null>(null);
+  const [riskTab, setRiskTab] = useState<"transfer" | "expiry" | "reorder">("transfer");
   const ops = data.ops;
   const isFactory = data.user.role === "FACTORY";
   const isCashier = data.user.role === "CASHIER";
@@ -32,387 +24,280 @@ export function OpsPlan({ data, go, compact = false, variant }: {
   const sorted = [...(rows.length ? rows : ops.forecast)].sort((a, b) =>
     Number((b.suggestedBatches ?? 0) > 0) - Number((a.suggestedBatches ?? 0) > 0) ||
     Number(b.recipeId !== null) - Number(a.recipeId !== null));
-  const shown = sorted.slice(0, compact ? 4 : 6);
   const errPct = ops.wapePct; // مقياس خطأ واحد: WAPE — MAPE بيختفي مع أيام الصفر
+  const totalBatches = ops.forecast.reduce((a, f) => a + (f.suggestedBatches ?? 0), 0);
+  const showReorder = !isCashier || variant === "today";
+  const riskCount = ops.transferSuggestions.length + ops.expiryRisk.length
+    + (showReorder ? ops.reorder.length : 0);
 
-  /* حالة اليوم مالك ٧٤: جدول أولويات + مخاطر صفوف — اسم ورقم وفعل بس */
-  if (variant === "today") {
-    const planRows = allPlan ? sorted : sorted.slice(0, 4);
-    const expiryRows = allExpiry ? ops.expiryRisk : ops.expiryRisk.slice(0, 3);
-    const reorderRows = allReorder ? ops.reorder : ops.reorder.slice(0, 3);
-    const whyTiles = (f: typeof sorted[number]) => {
-      const tiles: [string, string, boolean][] = [];
-      if (Math.abs(f.trendPct) >= 3)
-        tiles.push(["الطلب", `${f.trendPct > 0 ? "طالع" : "نازل"} ${pct(Math.abs(f.trendPct))}`, false]);
-      if (f.forecastLoQtyMilli != null && f.forecastHiQtyMilli != null)
-        tiles.push(["المدى المتوقع", `${qtyLabel(f.forecastLoQtyMilli, f.sellBy)} – ${qtyLabel(f.forecastHiQtyMilli, f.sellBy)}`, false]);
-      if (f.stockoutPct != null && f.stockoutPct >= 25)
-        tiles.push(["خطر النفاد", pct(f.stockoutPct), true]);
-      if (f.cappedByShelfLife) tiles.push(["الإنتاج", "مقصوص بسقف الصلاحية", false]);
+  const whyRows = (f: Forecast): [string, string, boolean][] => {
+    const out: [string, string, boolean][] = [];
+    if (Math.abs(f.trendPct) >= 3)
+      out.push(["الطلب", `${f.trendPct > 0 ? "طالع" : "نازل"} ${pct(Math.abs(f.trendPct))}`, false]);
+    if (f.forecastLoQtyMilli != null && f.forecastHiQtyMilli != null)
+      out.push(["المدى المتوقع", `${qtyLabel(f.forecastLoQtyMilli, f.sellBy)} – ${qtyLabel(f.forecastHiQtyMilli, f.sellBy)}`, false]);
+    if (f.stockoutPct != null && f.stockoutPct >= 25)
+      out.push(["خطر النفاد", pct(f.stockoutPct), true]);
+    if (f.cappedByShelfLife) out.push(["الإنتاج", "مقصوص بسقف الصلاحية", false]);
+    if (!isCashier || variant === "today") {
       for (const b of f.branchNeed)
-        tiles.push([b.branchName,
+        out.push([b.branchName,
           b.needQtyMilli > 0 ? `${qtyLabel(b.forecastQtyMilli, f.sellBy)} · ناقص ${qtyLabel(b.needQtyMilli, f.sellBy)}` : qtyLabel(b.forecastQtyMilli, f.sellBy),
           b.needQtyMilli > 0]);
       if (f.expectedWasteBps !== null) {
         if (f.learnedWasteBps !== null) {
-          tiles.push([`هالك متعلَّم من ${ar(f.wasteRuns)} تشغيلة`, pct(f.learnedWasteBps / 100, 1), false]);
+          out.push([`هالك متعلَّم من ${ar(f.wasteRuns)} تشغيلة`, pct(f.learnedWasteBps / 100, 1), false]);
           if (f.learnedWasteCiLoBps != null && f.learnedWasteCiHiBps != null)
-            tiles.push(["مدى الثقة", `${pct(f.learnedWasteCiLoBps / 100, 1)} – ${pct(f.learnedWasteCiHiBps / 100, 1)}`, false]);
-          tiles.push(["الوصفة كانت", pct(f.expectedWasteBps / 100, 1), false]);
-        } else tiles.push([`الهالك لسه بيتعلّم (${ar(f.wasteRuns)} تشغيلة)`, pct(f.expectedWasteBps / 100, 1), false]);
+            out.push(["مدى الثقة", `${pct(f.learnedWasteCiLoBps / 100, 1)} – ${pct(f.learnedWasteCiHiBps / 100, 1)}`, false]);
+          out.push(["الوصفة كانت", pct(f.expectedWasteBps / 100, 1), false]);
+        } else out.push([`الهالك لسه بيتعلّم (${ar(f.wasteRuns)} تشغيلة)`, pct(f.expectedWasteBps / 100, 1), false]);
       }
-      return tiles;
-    };
+    }
+    return out;
+  };
+
+  /* ===== ملخص حالة اليوم: أرقام ولينكات، والتفاصيل في الإنتاج ===== */
+  if (variant === "today" || compact) {
     return (
-      <>
-        <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-8 py-6 sm:py-7">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-[26px] sm:text-[28px] font-bold">خطة بكرة — {ops.tomorrowLabel}</h2>
-            <span className="min-h-[48px] px-5 rounded-full bg-panel2 inline-flex items-center text-[17px] font-bold">
-              {ar(ops.activeDays)} يوم بيع
-            </span>
-          </div>
-          {ops.ready ? (
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 mt-5">
-              <span className="block min-w-0 col-span-2 lg:col-span-1 rounded-[20px] bg-brand text-white px-5 py-4">
-                <span className="block text-[17px] font-semibold text-white/80">مبيعات بكرة المتوقعة</span>
-                <span className="block text-[30px] sm:text-[34px] font-bold mt-2 leading-none">
-                  {ops.tomorrowSalesPiasters !== null ? <>{egp(ops.tomorrowSalesPiasters)} <span className="text-[19px]">ج</span></> : "—"}
-                </span>
-                {ops.tomorrowLoPiasters != null && ops.tomorrowHiPiasters != null && (
-                  <span className="block mt-3 text-[16px] font-semibold text-white/80">
-                    المدى المتوقع {egp(ops.tomorrowLoPiasters)} – {egp(ops.tomorrowHiPiasters)} ج
-                  </span>)}
-              </span>
-              {[[ "خطأ التوقّع", errPct != null ? pct(errPct, 1) : "—" ],
-                [ "انحراف التوقّع", ops.biasPct != null ? `${ops.biasPct <= 0 ? "+" : "−"}${pct(Math.abs(ops.biasPct), 1)}` : "—" ],
-                [ "أصناف في الخطة", ar(sorted.length) ]].map(([l, v]) => (
-                <span key={l} className="block min-w-0 rounded-[20px] bg-panel2 px-5 py-4">
-                  <span className="block text-[17px] font-semibold text-accent">{l}</span>
-                  <span className="block text-[30px] sm:text-[34px] font-bold mt-2 leading-none">{v}</span>
-                </span>))}
-            </div>
-          ) : (
-            <div className="facts on-panel mt-6 max-w-[520px]">
-              <Fact label="أيام بيع عندنا" value={ar(ops.activeDays)} />
-              <Fact label="التوقّع بيشتغل بعد" value={`${ar(7)} أيام`} />
-            </div>
-          )}
-
-          {ops.ready && shown.length > 0 && (
-            <div className="mt-5">
-              <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-                {planRows.map((f, i) => (
-                  <div key={f.productId} className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[20px] bg-panel2 px-5 py-4">
-                    <span className="w-[46px] h-[46px] rounded-[14px] bg-brand text-white grid place-items-center text-[20px] font-bold shrink-0">{ar(i + 1)}</span>
-                    <span className="flex-1 basis-[200px] min-w-0">
-                      <b data-no-i18n className="block text-[21px] leading-snug">{f.productName}</b>
-                      <span className="block mt-1 text-[16px] font-semibold text-grey">
-                        متوقع {f.forecastQtyMilli > 0 ? qtyLabel(f.forecastQtyMilli, f.sellBy) : "—"} · مخزون {qtyLabel(f.stockQtyMilli, f.sellBy)} · يكفي{" "}
-                        <span className={f.coverDays !== null && f.coverDays < 1 ? "text-danger font-bold" : ""}>{f.coverDays !== null ? `${num(f.coverDays, 1)} يوم` : "—"}</span>
-                      </span>
-                    </span>
-                    {f.suggestedBatches !== null && f.suggestedBatches > 0 && (
-                      <span className="shrink-0 text-center">
-                        <span className="block text-[30px] font-bold leading-none text-accent">{ar(f.suggestedBatches)}</span>
-                        <span className="block mt-1 text-[15px] font-semibold text-grey">تشغيلة</span>
-                      </span>)}
-                    <button onClick={() => setWhyId(f.productId)} aria-haspopup="dialog"
-                      className="min-h-[46px] px-5 rounded-[14px] bg-pinksoft text-[16px] font-bold text-accent shrink-0 hover:bg-accent hover:text-onaccent">
-                      ليه؟
-                    </button>
-                  </div>
-                ))}
-              </div>
-              {sorted.length > 4 && !allPlan && (
-                <button onClick={() => setAllPlan(true)}
-                  className="mt-4 min-h-[48px] text-[17px] font-bold text-accent hover:text-ink">
-                  شوف باقي الخطة — {ar(sorted.length - 4)} أصناف ←
-                </button>
-              )}
-              {data.meta.truncated.forecast && (
-                <p className="mt-2 text-[16px] font-semibold text-grey">القائمة مسقوفة عند أعلى احتياج.</p>
-              )}
-            </div>
-          )}
-          {ops.ready && shown.length === 0 && (
-            <div className="facts on-panel mt-6">
-              <Fact label="أصناف ليها توقّع" value={ar(ops.forecast.length)} />
-              <Fact label="تشغيلات مقترحة" value={ar(ops.forecast.reduce((a, f) => a + (f.suggestedBatches ?? 0), 0))} />
-            </div>
-          )}
-        </section>
-
-        {(ops.transferSuggestions.length > 0 || ops.expiryRisk.length > 0 || ops.reorder.length > 0) && (<>
-          <div className="flex flex-wrap gap-6 mt-6 items-start">
+      <Section title={`خطة بكرة — ${ops.tomorrowLabel}`}
+        actions={go ? (
+          <>
+            <button onClick={() => go("production")} className="btn btn-ghost btn-sm">خطة الإنتاج</button>
             {ops.transferSuggestions.length > 0 && (
-              <section className="flex-1 basis-[340px] min-w-0 bg-pinksoft rounded-[32px] px-5 sm:px-7 py-6 flex flex-col">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="text-[26px] font-bold">حوّل بدل ما تنتج</h2>
-                  {go && <button onClick={() => go("branches")} className="min-h-[48px] px-5 rounded-[14px] bg-panel2 text-[17px] font-bold text-accent hover:text-ink shrink-0">التحويلات</button>}
-                </div>
-                <div className="flex flex-col gap-2.5 mt-4">
-                  {ops.transferSuggestions.map((t, i) => (
-                    <div key={i} className="flex items-center justify-between gap-4 rounded-[18px] bg-panel px-5 py-3.5">
-                      <span className="min-w-0">
-                        <b data-no-i18n className="block text-[20px] leading-snug">{t.productName}</b>
-                        <span data-no-i18n className="block mt-1 text-[16px] font-semibold text-grey">{t.fromBranchName} ← {t.toBranchName}</span>
-                      </span>
-                      <b className="text-[22px] shrink-0">{qtyLabel(t.qtyMilli, t.sellBy)}</b>
-                    </div>
-                  ))}
-                </div>
-                {data.meta.truncated.transferSuggestions &&
-                  <p className="mt-3 text-[16px] font-semibold text-grey">ولسه تحويلات مقترحة غيرها.</p>}
-              </section>
-            )}
-          {(ops.expiryRisk.length > 0 || ops.reorder.length > 0) && (<>
-            {ops.expiryRisk.length > 0 && (
-              <section className="flex-1 basis-[340px] min-w-0 bg-pinksoft rounded-[32px] px-5 sm:px-7 py-6 flex flex-col">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="text-[26px] font-bold">هينتهي قبل ما يتباع</h2>
-                  {go && <button onClick={() => go("inventory")} className="min-h-[48px] px-5 rounded-[14px] bg-panel2 text-[17px] font-bold text-accent hover:text-ink shrink-0">المخزون</button>}
-                </div>
-                <div className="flex flex-col gap-2.5 mt-4">
-                  {expiryRows.map((r, i) => (
-                    <div key={i} className="flex items-center justify-between gap-4 rounded-[18px] bg-panel px-5 py-3.5">
-                      <span className="min-w-0">
-                        <b data-no-i18n className="block text-[19px] leading-snug">{r.productName}</b>
-                        <span className="block mt-1 text-[16px] font-semibold text-grey">
-                          <span data-no-i18n>{r.branchName}</span> · يكفي {num(r.coverDays, 1)} يوم
-                          {r.expectedExpiredQtyMilli ? ` · متوقع ينتهي ${qtyLabel(r.expectedExpiredQtyMilli, r.sellBy)}` : ""}
-                        </span>
-                      </span>
-                      <b className="text-[21px] shrink-0">{qtyLabel(r.qtyMilli, r.sellBy)}</b>
-                    </div>
-                  ))}
-                </div>
-                {ops.expiryRisk.length > 3 && !allExpiry && (
-                  <button onClick={() => setAllExpiry(true)}
-                    className="mt-3 min-h-[46px] text-[17px] font-bold text-accent hover:text-ink self-start">
-                    باقي الأصناف ←
-                  </button>
-                )}
-                {data.meta.truncated.expiryRisk &&
-                  <p className="mt-3 text-[16px] font-semibold text-grey">ولسه أصناف بخطر انتهاء غيرها.</p>}
-              </section>
-            )}
-            {ops.reorder.length > 0 && (
-              <section className="flex-1 basis-[340px] min-w-0 bg-pinksoft rounded-[32px] px-5 sm:px-7 py-6 flex flex-col">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="text-[26px] font-bold">خامات قربت تخلص</h2>
-                  {go && <button onClick={() => go("inventory")} className="min-h-[48px] px-5 rounded-[14px] bg-panel2 text-[17px] font-bold text-accent hover:text-ink shrink-0">اشتري خامات</button>}
-                </div>
-                <div className="flex flex-col gap-2.5 mt-4">
-                  {reorderRows.map((r) => (
-                    <div key={r.ingredientId} className="flex items-center justify-between gap-4 rounded-[18px] bg-panel px-5 py-3.5">
-                      <span className="min-w-0">
-                        <b data-no-i18n className="block text-[19px] leading-snug">{r.name}</b>
-                        <span className="block mt-1 text-[16px] font-semibold text-grey">
-                          باقي {ingredientQtyLabel(r.stockQtyMilli, r.baseUnit)} · يكفي {num(r.coverDays, 1)} يوم
-                          {r.reorderPointQtyMilli != null ? ` · نقطة الطلب ${ingredientQtyLabel(r.reorderPointQtyMilli, r.baseUnit)}` : ""}
-                          {` · ${egp(r.costPiasters)} ج`}
-                        </span>
-                      </span>
-                      <span className="shrink-0 rounded-full bg-brand text-white px-4 py-1.5 text-[16px] font-bold whitespace-nowrap">اطلب {ingredientQtyLabel(r.reorderQtyMilli, r.baseUnit)}</span>
-                    </div>
-                  ))}
-                </div>
-                {ops.reorder.length > 3 && !allReorder && (
-                  <button onClick={() => setAllReorder(true)}
-                    className="mt-3 min-h-[46px] text-[17px] font-bold text-accent hover:text-ink self-start">
-                    باقي الخامات ←
-                  </button>
-                )}
-                {data.meta.truncated.reorder &&
-                  <p className="mt-3 text-[16px] font-semibold text-grey">ولسه خامات قربت تخلص غيرها.</p>}
-              </section>
-            )}
-          </>)}
-          </div>
-        </>)}
-        {whyId && (() => {
-          const f = sorted.find((x) => x.productId === whyId);
-          if (!f) return null;
-          const rank = sorted.indexOf(f) + 1;
-          return (
-            <div className="fixed inset-0 z-[90] bg-black/45 grid place-items-center px-4 py-6 overflow-y-auto" role="dialog" aria-modal="true"
-              aria-label={`ليه ${f.productName}`} onClick={() => setWhyId(null)}
-              onKeyDown={(e) => { if (e.key === "Escape") setWhyId(null); }}>
-              <div className="w-full max-w-[860px] rounded-[28px] bg-panel px-6 sm:px-9 py-8 ds-elev-modal" onClick={(e) => e.stopPropagation()}>
-                <div className="flex items-center gap-4">
-                  <span className="w-[56px] h-[56px] rounded-[16px] bg-brand text-white grid place-items-center text-[24px] font-bold shrink-0">{ar(rank)}</span>
-                  <b data-no-i18n className="flex-1 text-[26px] sm:text-[30px] leading-snug min-w-0">{f.productName}</b>
-                  <button autoFocus onClick={() => setWhyId(null)} aria-label="إغلاق"
-                    className="w-[52px] h-[52px] rounded-[16px] grid place-items-center bg-panel2 text-grey hover:text-ink shrink-0"><X size={26} /></button>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 mt-7">
-                  {whyTiles(f).map(([l, v, danger]) => (
-                    <span key={l} className="block min-w-0 rounded-[18px] bg-panel2 px-5 py-5">
-                      <span data-no-i18n className="block text-[16px] font-semibold text-accent">{l}</span>
-                      <span className={`block text-[22px] font-bold mt-2 leading-snug ${danger ? "text-danger" : ""}`}>{v}</span>
-                    </span>))}
-                </div>
-                <button onClick={() => setWhyId(null)}
-                  className="mt-7 w-full min-h-[60px] rounded-[16px] bg-accent text-onaccent text-[19px] font-bold ds-press hover:bg-accentlight">تمام</button>
-              </div>
-            </div>
-          );
-        })()}
-      </>
+              <button onClick={() => go("branches")} className="btn btn-ghost btn-sm">التحويلات</button>)}
+            {(ops.expiryRisk.length > 0 || (showReorder && ops.reorder.length > 0)) && (
+              <button onClick={() => go("inventory")} className="btn btn-ghost btn-sm">المخزون</button>)}
+          </>
+        ) : undefined}>
+        {ops.ready ? (
+          <StatStrip items={[
+            ...(!isFactory && ops.tomorrowSalesPiasters !== null
+              ? [{ label: isCashier ? "مبيعات فرعك المتوقعة بكرة" : "مبيعات بكرة المتوقعة",
+                   value: `${egp(ops.tomorrowSalesPiasters)} ج` }] : []),
+            { label: "تشغيلات مقترحة", value: ar(totalBatches) },
+            { label: "تحويلات مقترحة", value: ar(ops.transferSuggestions.length) },
+            { label: "خطر انتهاء", value: ar(ops.expiryRisk.length),
+              tone: ops.expiryRisk.length ? "danger" as const : undefined },
+            ...(showReorder ? [{ label: "خامات قربت تخلص", value: ar(ops.reorder.length),
+              tone: ops.reorder.length ? "warn" as const : undefined }] : []),
+          ]} />
+        ) : (
+          <StatStrip items={[
+            { label: "أيام بيع عندنا", value: ar(ops.activeDays) },
+            { label: "التوقّع بيشتغل بعد", value: `${ar(7)} أيام` },
+          ]} />
+        )}
+        {ops.ready && ops.tomorrowLoPiasters != null && ops.tomorrowHiPiasters != null && !isFactory && (
+          <p className="text-sm text-grey mt-3">
+            المدى المتوقع <b className="text-ink">{egp(ops.tomorrowLoPiasters)} – {egp(ops.tomorrowHiPiasters)} ج</b>
+            {errPct != null && <> · خطأ التوقّع <b className="text-ink">{pct(errPct, 1)}</b></>}
+          </p>
+        )}
+      </Section>
     );
   }
 
+  /* ===== الخطة الكاملة (الإنتاج) ===== */
+  const planShown = allPlan ? sorted : sorted.slice(0, 6);
+  const riskTabs = [
+    ...(ops.transferSuggestions.length
+      ? [{ value: "transfer" as const, label: "حوّل بدل ما تنتج", count: ops.transferSuggestions.length }] : []),
+    ...(ops.expiryRisk.length
+      ? [{ value: "expiry" as const, label: "هينتهي قبل ما يتباع", count: ops.expiryRisk.length }] : []),
+    ...(showReorder && ops.reorder.length
+      ? [{ value: "reorder" as const, label: "خامات قربت تخلص", count: ops.reorder.length }] : []),
+  ];
+  const activeTab = riskTabs.some((t) => t.value === riskTab) ? riskTab : riskTabs[0]?.value;
+  const riskGo = activeTab === "transfer"
+    ? go && <button onClick={() => go("branches")} className="btn btn-ghost btn-sm">التحويلات</button>
+    : go && <button onClick={() => go("inventory")} className="btn btn-ghost btn-sm">
+        {activeTab === "reorder" ? "اشتري خامات" : "المخزون"}</button>;
+  const expiryShown = allRisk ? ops.expiryRisk : ops.expiryRisk.slice(0, 5);
+  const reorderShown = allRisk ? ops.reorder : ops.reorder.slice(0, 5);
+  const riskTruncated = activeTab === "transfer" ? data.meta.truncated.transferSuggestions
+    : activeTab === "expiry" ? data.meta.truncated.expiryRisk : data.meta.truncated.reorder;
+  const riskHidden = activeTab === "expiry" ? ops.expiryRisk.length - expiryShown.length
+    : activeTab === "reorder" ? ops.reorder.length - reorderShown.length : 0;
 
   return (
-    <section className="bg-panel rounded-[32px] ds-elev-panel px-5 sm:px-8 py-6 sm:py-7 min-h-0">
-      <div className="flex flex-wrap items-start justify-between gap-5">
-        <div className="min-w-0 flex-1 basis-[320px]">
-          <h2 className="text-[28px] font-bold leading-snug">خطة بكرة — {ops.tomorrowLabel}</h2>
-          {ops.ready ? (
-            <div className="facts on-panel mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(150px,100%),1fr))"}}>
-              <Fact label="أيام بيع" value={ar(ops.activeDays)} />
-              {errPct != null && <Fact label="خطأ التوقّع" value={pct(errPct, 1)} />}
-              {ops.biasPct != null && Math.abs(ops.biasPct) >= 3 &&
-                <Fact label={ops.biasPct > 0 ? "بنقلّل التوقّع" : "بنزوّد التوقّع"} value={pct(Math.abs(ops.biasPct), 1)} />}
-            </div>
-          ) : (
-            <div className="facts on-panel mt-4 max-w-[420px]">
-              <Fact label="أيام بيع عندنا" value={ar(ops.activeDays)} />
-              <Fact label="التوقّع بيشتغل بعد" value={`${ar(7)} أيام`} />
-            </div>
-          )}
-        </div>
-        {!isFactory && ops.tomorrowSalesPiasters !== null && (
-          <div className="min-w-0 sm:shrink-0 sm:text-end">
-            <div className="text-[17px] font-semibold text-grey">{isCashier ? "مبيعات فرعك المتوقعة بكرة" : "مبيعات بكرة المتوقعة"}</div>
-            <div className="mt-2 text-[40px] font-bold leading-none text-accent">{egp(ops.tomorrowSalesPiasters)} <span className="text-[19px]">ج</span></div>
-            {ops.tomorrowLoPiasters != null && ops.tomorrowHiPiasters != null && (
-              <div className="mt-3 text-[17px] font-semibold text-grey">المدى المتوقع <b className="text-ink">{egp(ops.tomorrowLoPiasters)} – {egp(ops.tomorrowHiPiasters)} ج</b></div>)}
+    <div className="flex flex-col gap-5">
+      <Section title={`خطة بكرة — ${ops.tomorrowLabel}`}
+        actions={<StatusBadge>{ar(ops.activeDays)} يوم بيع</StatusBadge>}>
+        {ops.ready ? (
+          <div className="mb-5">
+            <StatStrip items={[
+              ...(!isFactory && ops.tomorrowSalesPiasters !== null
+                ? [{ label: isCashier ? "مبيعات فرعك المتوقعة بكرة" : "مبيعات بكرة المتوقعة",
+                     value: `${egp(ops.tomorrowSalesPiasters)} ج` }] : []),
+              ...(ops.tomorrowLoPiasters != null && ops.tomorrowHiPiasters != null && !isFactory
+                ? [{ label: "المدى المتوقع",
+                     value: `${egp(ops.tomorrowLoPiasters)} – ${egp(ops.tomorrowHiPiasters)} ج` }] : []),
+              { label: "خطأ التوقّع", value: errPct != null ? pct(errPct, 1) : "—" },
+              ...(ops.biasPct != null && Math.abs(ops.biasPct) >= 3
+                ? [{ label: ops.biasPct > 0 ? "بنقلّل التوقّع" : "بنزوّد التوقّع",
+                     value: pct(Math.abs(ops.biasPct), 1) }] : []),
+              { label: "تشغيلات مقترحة", value: ar(totalBatches) },
+            ]} />
+          </div>
+        ) : (
+          <div className="facts mb-5 max-w-[520px]">
+            <div className="fact"><span>أيام بيع عندنا</span><b>{ar(ops.activeDays)}</b></div>
+            <div className="fact"><span>التوقّع بيشتغل بعد</span><b>{ar(7)} أيام</b></div>
           </div>
         )}
-      </div>
 
-      {!ops.ready || shown.length === 0 ? (
-        <p className="mt-6 rounded-[22px] bg-panel2 px-7 py-6 text-[19px] font-semibold leading-relaxed">
-          {!ops.ready
-            ? "مفيش خطة متلفقة — أول ما تكمل أيام بيع كافية هتظهر هنا التشغيلات المقترحة."
-            : ops.forecast.length === 0
-              ? "البيانات كافية بس مفيش صنف ليه توقّع أو احتياج دلوقتي — المخزون فوق الحد ومفيش خطر انتهاء باين."
-              : "مفيش تشغيلات مقترحة لبكرة — المخزون الحالي يكفي التوقّع."}
-        </p>
-      ) : (
-        <div className="mt-5 grid grid-cols-1 xl:grid-cols-2 gap-3">
-          {shown.map((f) => (
-            <div key={f.productId} className="rounded-[20px] bg-panel2 px-5 py-4 min-w-0">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <div data-no-i18n className="flex-1 basis-[180px] text-[21px] font-bold leading-snug min-w-0">{f.productName}</div>
-                {f.suggestedBatches !== null && (f.suggestedBatches > 0 ? (
-                  <span className="shrink-0 text-center">
-                    <span className="block text-[30px] font-bold leading-none text-accent">{ar(f.suggestedBatches)}</span>
-                    <span className="block mt-1 text-[15px] font-semibold text-grey">تشغيلة مقترحة</span>
-                  </span>
-                ) : <span className="shrink-0 text-[16px] font-bold text-grey">مفيش تشغيلة مقترحة</span>)}
-              </div>
-              <p className="mt-1.5 text-[16px] font-semibold text-grey">
-                متوقع بكرة {qtyLabel(f.forecastQtyMilli, f.sellBy)} · مخزون {qtyLabel(f.stockQtyMilli, f.sellBy)}
-                {f.coverDays !== null && <> · يكفي <span className={f.coverDays < 1 ? "text-danger font-bold" : ""}>{num(f.coverDays, 1)} يوم</span></>}
-              </p>
-              <details className="mt-2.5">
-                <summary className="min-h-[44px] inline-flex items-center cursor-pointer rounded-[14px] bg-pinksoft px-5 text-[16px] font-bold text-accent ds-press-soft">ليه؟ شوف التفاصيل</summary>
-                <div className="mt-3 flex flex-col gap-2.5">
-                  {Math.abs(f.trendPct) >= 3 && <Row label="الطلب" value={`${f.trendPct > 0 ? "طالع" : "نازل"} ${pct(Math.abs(f.trendPct))}`} />}
-                  {f.forecastLoQtyMilli != null && f.forecastHiQtyMilli != null &&
-                    <Row label="المدى المتوقع" value={`${qtyLabel(f.forecastLoQtyMilli, f.sellBy)} – ${qtyLabel(f.forecastHiQtyMilli, f.sellBy)}`} />}
-                  {f.stockoutPct != null && f.stockoutPct >= 25 && <Row label="خطر النفاد" value={pct(f.stockoutPct)} danger />}
-                  {f.cappedByShelfLife && <Row label="الإنتاج" value="مقصوص بسقف الصلاحية" />}
-                  {!isCashier && f.branchNeed.map((b) => (
-                    <Row key={b.branchName} label={b.branchName} noI18n
-                      value={b.needQtyMilli > 0 ? `${qtyLabel(b.forecastQtyMilli, f.sellBy)} · ناقص ${qtyLabel(b.needQtyMilli, f.sellBy)}` : qtyLabel(b.forecastQtyMilli, f.sellBy)}
-                      danger={b.needQtyMilli > 0} />
-                  ))}
-                  {!isCashier && f.expectedWasteBps !== null && (f.learnedWasteBps !== null ? <>
-                    <Row label={`هالك متعلَّم من ${ar(f.wasteRuns)} تشغيلة`} value={pct(f.learnedWasteBps / 100, 1)} />
-                    {f.learnedWasteCiLoBps != null && f.learnedWasteCiHiBps != null &&
-                      <Row label="مدى الثقة" value={`${pct(f.learnedWasteCiLoBps / 100, 1)} – ${pct(f.learnedWasteCiHiBps / 100, 1)}`} />}
-                    <Row label="الوصفة كانت" value={pct(f.expectedWasteBps / 100, 1)} />
-                  </> : <Row label={`الهالك لسه بيتعلّم (${ar(f.wasteRuns)} تشغيلة)`} value={pct(f.expectedWasteBps / 100, 1)} />)}
-                </div>
-              </details>
-            </div>
-          ))}
-        </div>
-      )}
+        {!ops.ready || sorted.length === 0 ? (
+          <Empty>
+            {!ops.ready
+              ? "مفيش خطة متلفقة — أول ما تكمل أيام بيع كافية هتظهر هنا التشغيلات المقترحة."
+              : ops.forecast.length === 0
+                ? "البيانات كافية بس مفيش صنف ليه توقّع أو احتياج دلوقتي — المخزون فوق الحد ومفيش خطر انتهاء باين."
+                : "مفيش تشغيلات مقترحة لبكرة — المخزون الحالي يكفي التوقّع."}
+          </Empty>
+        ) : (
+          <>
+            <DataTable head={["الصنف", "متوقع بكرة", "مخزون", "يكفي", "تشغيلات", ""]}>
+              {planShown.map((f) => (
+                <tr key={f.productId}>
+                  <td><b data-no-i18n>{f.productName}</b></td>
+                  <td>{f.forecastQtyMilli > 0 ? qtyLabel(f.forecastQtyMilli, f.sellBy) : "—"}</td>
+                  <td>{qtyLabel(f.stockQtyMilli, f.sellBy)}</td>
+                  <td>{f.coverDays !== null
+                    ? <StatusBadge tone={f.coverDays < 1 ? "danger" : f.coverDays < 1.5 ? "warn" : "success"}>
+                        {num(f.coverDays, 1)} يوم</StatusBadge>
+                    : "—"}</td>
+                  <td>{f.suggestedBatches !== null && f.suggestedBatches > 0
+                    ? <b className="text-lg">{ar(f.suggestedBatches)}</b>
+                    : <span className="text-grey">مفيش</span>}</td>
+                  <td className="text-end">
+                    <RowMenu label={`تفاصيل ${f.productName}`}>
+                      <MenuItem onClick={() => setWhyId(f.productId)}>ليه؟ شوف التفاصيل</MenuItem>
+                    </RowMenu>
+                  </td>
+                </tr>
+              ))}
+            </DataTable>
+            {sorted.length > 6 && (
+              <button onClick={() => setAllPlan((v) => !v)} className="btn btn-quiet btn-sm mt-3">
+                {allPlan ? "اقفل الباقي" : `شوف باقي الخطة — ${ar(sorted.length - 6)} صنف`}
+              </button>
+            )}
+            {data.meta.truncated.forecast && (
+              <p className="text-sm text-grey mt-2">ولسه أصناف في الخطة غير اللي ظاهرين هنا.</p>
+            )}
+          </>
+        )}
+      </Section>
 
-      {(sorted.length > shown.length || data.meta.truncated.forecast) && (
-        <p className="mt-4 text-[17px] font-semibold text-grey">
-          ولسه {ar(Math.max(0, sorted.length - shown.length))} صنف في الخطة{data.meta.truncated.forecast ? "، والقائمة مسقوفة عند أعلى احتياج" : ""}.
-        </p>
-      )}
-
-      {(ops.transferSuggestions.length > 0 || ops.expiryRisk.length > 0 || (!isCashier && ops.reorder.length > 0)) && (
-        <div className="mt-6 grid grid-cols-1 lg:grid-cols-3 gap-4">
-          {ops.transferSuggestions.length > 0 && (
-            <div className="rounded-[20px] bg-pinksoft px-5 py-5">
-              <div className="text-[22px] font-bold">حوّل بدل ما تنتج</div>
-              <div className="mt-4 flex flex-col gap-2.5">
+      {riskCount > 0 && activeTab && (
+        <Section title="محتاج تصرف" actions={riskGo || undefined}>
+          <Tabs<"transfer" | "expiry" | "reorder"> value={activeTab} options={riskTabs}
+            onChange={(v) => { setRiskTab(v); setAllRisk(false); }} />
+          <div className="mt-4">
+            {activeTab === "transfer" && (
+              <DataTable head={["الصنف", "من", "إلى", "الكمية", "الحالة"]}>
                 {ops.transferSuggestions.map((t, i) => (
-                  <div key={i} className="minirow">
-                    <span className="min-w-0"><b data-no-i18n className="block text-[19px] leading-snug">{t.productName}</b>
-                      <span data-no-i18n className="block mt-1.5 text-[16px] font-semibold text-grey">{t.fromBranchName} ← {t.toBranchName}</span></span>
-                    <b className="text-[22px] shrink-0">{qtyLabel(t.qtyMilli, t.sellBy)}</b>
-                  </div>
+                  <tr key={i}>
+                    <td><b data-no-i18n>{t.productName}</b></td>
+                    <td data-no-i18n>{t.fromBranchName}</td>
+                    <td data-no-i18n>{t.toBranchName}</td>
+                    <td><b>{qtyLabel(t.qtyMilli, t.sellBy)}</b></td>
+                    <td><StatusBadge tone="info">حوّل بدل ما تنتج</StatusBadge></td>
+                  </tr>
                 ))}
-              </div>
-              {data.meta.truncated.transferSuggestions && <p className="mt-3 text-[16px] font-semibold text-grey">ولسه تحويلات مقترحة غيرها.</p>}
-              {go && <button onClick={() => go("branches")} className="mt-4 min-h-[46px] px-5 rounded-[14px] bg-panel font-bold text-[17px] text-accent hover:bg-accent hover:text-onaccent">افتح التحويلات</button>}
-            </div>
-          )}
-          {ops.expiryRisk.length > 0 && (
-            <div className="rounded-[20px] bg-pinksoft px-5 py-5">
-              <div className="text-[22px] font-bold">مخزون هيبات قبل ما يتباع</div>
-              <div className="mt-4 flex flex-col gap-2.5">
-                {ops.expiryRisk.map((r, i) => (
-                  <div key={i} className="minirow">
-                    <span className="min-w-0"><b data-no-i18n className="block text-[19px] leading-snug">{r.productName}</b>
-                      <span className="block mt-1.5 text-[16px] font-semibold text-grey"><span data-no-i18n>{r.branchName}</span> · يكفي {num(r.coverDays, 1)} يوم{r.expectedExpiredQtyMilli ? ` · متوقع ينتهي ${qtyLabel(r.expectedExpiredQtyMilli, r.sellBy)}` : ""}</span></span>
-                    <b className="text-[22px] shrink-0">{qtyLabel(r.qtyMilli, r.sellBy)}</b>
-                  </div>
+              </DataTable>
+            )}
+            {activeTab === "expiry" && (
+              <DataTable head={["الصنف", "الفرع", "المخزون", "يكفي", "متوقع ينتهي", "الحالة"]}>
+                {expiryShown.map((r, i) => (
+                  <tr key={i}>
+                    <td><b data-no-i18n>{r.productName}</b></td>
+                    <td data-no-i18n>{r.branchName}</td>
+                    <td>{qtyLabel(r.qtyMilli, r.sellBy)}</td>
+                    <td>{num(r.coverDays, 1)} يوم</td>
+                    <td>{r.expectedExpiredQtyMilli ? qtyLabel(r.expectedExpiredQtyMilli, r.sellBy) : "—"}</td>
+                    <td><StatusBadge tone="danger">هينتهي قبل ما يتباع</StatusBadge></td>
+                  </tr>
                 ))}
-              </div>
-              {data.meta.truncated.expiryRisk && <p className="mt-3 text-[16px] font-semibold text-grey">ولسه أصناف بخطر انتهاء غيرها.</p>}
-              {go && <button onClick={() => go("inventory")} className="mt-4 min-h-[46px] px-5 rounded-[14px] bg-panel font-bold text-[17px] text-accent hover:bg-accent hover:text-onaccent">راجع المخزون</button>}
-            </div>
-          )}
-          {!isCashier && ops.reorder.length > 0 && (
-            <div className="rounded-[20px] bg-pinksoft px-5 py-5">
-              <div className="text-[22px] font-bold">خامات قربت تخلص</div>
-              <div className="mt-4 flex flex-col gap-2.5">
-                {ops.reorder.slice(0, 4).map((r) => (
-                  <div key={r.ingredientId} className="minirow">
-                    <span className="min-w-0"><b data-no-i18n className="block text-[19px] leading-snug">{r.name}</b>
-                      <span className="block mt-1.5 text-[16px] font-semibold text-grey">باقي {ingredientQtyLabel(r.stockQtyMilli, r.baseUnit)} · يكفي {num(r.coverDays, 1)} يوم{r.reorderPointQtyMilli != null ? ` · نقطة الطلب ${ingredientQtyLabel(r.reorderPointQtyMilli, r.baseUnit)}` : ""}{isFactory ? "" : ` · ${egp(r.costPiasters)} ج`}</span></span>
-                    <span className="shrink-0 text-end"><span className="block text-[16px] font-semibold text-grey">اطلب</span>
-                      <b className="text-[22px]">{ingredientQtyLabel(r.reorderQtyMilli, r.baseUnit)}</b></span>
-                  </div>
+              </DataTable>
+            )}
+            {activeTab === "reorder" && (
+              <DataTable head={["الخامة", "باقي", "يكفي", "نقطة الطلب", ...(isFactory ? [] : ["التكلفة"]), "اطلب"]}>
+                {reorderShown.map((r) => (
+                  <tr key={r.ingredientId}>
+                    <td><b data-no-i18n>{r.name}</b></td>
+                    <td>{ingredientQtyLabel(r.stockQtyMilli, r.baseUnit)}</td>
+                    <td><StatusBadge tone={r.coverDays < 1 ? "danger" : "warn"}>
+                      {num(r.coverDays, 1)} يوم</StatusBadge></td>
+                    <td>{r.reorderPointQtyMilli != null
+                      ? ingredientQtyLabel(r.reorderPointQtyMilli, r.baseUnit) : "—"}</td>
+                    {!isFactory && <td>{egp(r.costPiasters)} ج</td>}
+                    <td><b>{ingredientQtyLabel(r.reorderQtyMilli, r.baseUnit)}</b></td>
+                  </tr>
                 ))}
-              </div>
-              {(ops.reorder.length > 4 || data.meta.truncated.reorder) && <p className="mt-3 text-[16px] font-semibold text-grey">ولسه خامات قربت تخلص غيرها.</p>}
-              {go && <button onClick={() => go("inventory")} className="mt-4 min-h-[46px] px-5 rounded-[14px] bg-panel font-bold text-[17px] text-accent hover:bg-accent hover:text-onaccent">اشتري خامات</button>}
-            </div>
+              </DataTable>
+            )}
+          </div>
+          {riskHidden > 0 && (
+            <button onClick={() => setAllRisk(true)} className="btn btn-quiet btn-sm mt-3">
+              شوف الباقي — {ar(riskHidden)}
+            </button>
           )}
-        </div>
+          {riskTruncated && (
+            <p className="text-sm text-grey mt-2">ولسه أصناف غير اللي ظاهرين هنا.</p>
+          )}
+        </Section>
       )}
-      {(shown.length <= 2 || (ops.transferSuggestions.length === 0 && ops.expiryRisk.length === 0 &&
-        (isCashier || ops.reorder.length === 0))) && (
-        <div className="facts on-panel mt-6">
-          <Fact label="أصناف ليها توقّع" value={ar(ops.forecast.length)} />
-          <Fact label="تشغيلات مقترحة" value={ar(ops.forecast.reduce((a, f) => a + (f.suggestedBatches ?? 0), 0))} />
-          <Fact label="تحويلات مقترحة" value={ar(ops.transferSuggestions.length)} />
-          <Fact label="خطر انتهاء" value={ar(ops.expiryRisk.length)} danger={ops.expiryRisk.length > 0} />
-          {!isCashier && <Fact label="خامات قربت تخلص" value={ar(ops.reorder.length)} danger={ops.reorder.length > 0} />}
-        </div>
-      )}
-    </section>
+
+      {whyId && (() => {
+        const f = sorted.find((x) => x.productId === whyId);
+        if (!f) return null;
+        const detail = whyRows(f);
+        return (
+          <div className="fixed inset-0 z-[90] bg-black/45 grid place-items-center px-4 py-6 overflow-y-auto"
+            role="dialog" aria-modal="true" aria-label={`ليه ${f.productName}`}
+            onClick={() => setWhyId(null)}
+            onKeyDown={(e) => { if (e.key === "Escape") setWhyId(null); }}>
+            <div className="card ds-elev-modal w-full max-w-[640px] p-6 sheet-in"
+              onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between gap-4 mb-4">
+                <h2 data-no-i18n>{f.productName} — ليه؟</h2>
+                <button autoFocus onClick={() => setWhyId(null)} aria-label="إغلاق"
+                  className="btn btn-quiet btn-sm !px-2"><X size={20} /></button>
+              </div>
+              <div className="table-scroll"><table><tbody>
+                <tr>
+                  <td className="text-grey">متوقع بكرة</td>
+                  <td><b>{qtyLabel(f.forecastQtyMilli, f.sellBy)}</b></td>
+                </tr>
+                <tr>
+                  <td className="text-grey">مخزون</td>
+                  <td><b>{qtyLabel(f.stockQtyMilli, f.sellBy)}</b></td>
+                </tr>
+                {f.coverDays !== null && (
+                  <tr>
+                    <td className="text-grey">يكفي</td>
+                    <td><b className={f.coverDays < 1 ? "text-danger" : ""}>{num(f.coverDays, 1)} يوم</b></td>
+                  </tr>
+                )}
+                {f.suggestedBatches !== null && (
+                  <tr>
+                    <td className="text-grey">تشغيلات مقترحة</td>
+                    <td><b>{f.suggestedBatches > 0 ? ar(f.suggestedBatches) : "مفيش"}</b></td>
+                  </tr>
+                )}
+                {detail.map(([label, value, danger]) => (
+                  <tr key={label}>
+                    <td className="text-grey" data-no-i18n>{label}</td>
+                    <td><b className={danger ? "text-danger" : ""}>{value}</b></td>
+                  </tr>
+                ))}
+              </tbody></table></div>
+              <button onClick={() => setWhyId(null)} className="btn btn-primary btn-lg w-full mt-5">تمام</button>
+            </div>
+          </div>
+        );
+      })()}
+    </div>
   );
 }

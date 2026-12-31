@@ -44,7 +44,7 @@ export function RagCitations({ citations, dark, locale = "ar" }: {
       aria-label={locale === "en" ? "Answer sources" : "مصادر الإجابة"}>
       {citations.map((c) => (
         <span key={`${c.kind}:${c.id}`}
-          className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-[16px] font-semibold leading-snug ${dark
+          className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-base font-semibold leading-snug ${dark
             ? "bg-white/12 text-white/85"
             : "bg-panel text-grey"}`}>
           <span className={dark ? "text-white font-bold" : "text-accent font-bold"}>

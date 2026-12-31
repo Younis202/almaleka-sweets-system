@@ -27,27 +27,27 @@ export const PRODUCT_STRIP = Array.from({ length: 9 }, (_, i) => `var(--c-strip-
 
 /** الحقل الكبير الواحد: على لوح أبيض يبقى panel2، وعلى وردي يبقى panel.
  *  التخصيص فوقه بالحجم/الوزن بس، مش نسخة جديدة في كل ملف. */
-export const bigInput = "w-full h-[56px] bg-panel2 rounded-[16px] px-5 text-[18px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint";
-export const bigInputPanel = "w-full h-[56px] bg-panel rounded-[16px] px-5 text-[18px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint";
-export const bigInputSm = "w-full h-[52px] bg-panel2 rounded-[16px] px-5 text-[18px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint";
-export const bigInputOnSoft = "w-full h-[52px] bg-panel rounded-[16px] px-5 text-[18px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint";
+export const bigInput = "w-full h-11 bg-panel rounded-lg px-3 text-base outline-none";
+export const bigInputPanel = bigInput;
+export const bigInputSm = bigInput;
+export const bigInputOnSoft = bigInput;
 
 /** مرجع أزرار الملكة الواحد: أساسي مارون، إجراء صف وردي، هادي panel2،
  *  كبسولة تبويب. التخصيص بالعرض/المكان بس، مش هوية جديدة. */
 export const ds = {
-  btnPrimary: "min-h-[52px] px-6 rounded-[16px] bg-accent text-onaccent text-[18px] font-bold ds-press hover:bg-accentlight disabled:opacity-45",
-  btnAction: "min-h-[46px] px-5 rounded-[14px] bg-pinksoft text-accent text-[17px] font-bold hover:bg-accent hover:text-onaccent disabled:opacity-45 whitespace-nowrap shrink-0",
-  btnGhost: "min-h-[46px] px-5 rounded-[14px] bg-panel2 text-[17px] font-bold hover:text-accent disabled:opacity-45",
-  btnPill: "min-h-[46px] px-5 rounded-full text-[17px] font-bold whitespace-nowrap shrink-0",
-  subtext: "mt-1.5 text-[16px] font-semibold text-accent leading-relaxed",
+  btnPrimary: "btn btn-primary",
+  btnAction: "btn btn-ghost btn-sm",
+  btnGhost: "btn btn-ghost",
+  btnPill: "btn btn-quiet btn-sm rounded-full",
+  subtext: "mt-0.5 text-sm text-grey",
 };
 export function Subtext({ children }: { children: React.ReactNode }) {
   return <div className={ds.subtext}>{children}</div>;
 }
 export function PanelTitle({ title, sub }: { title: string; sub?: string }) {
   return (
-    <div className="px-5 sm:px-7 pt-5 pb-3 shrink-0">
-      <h2 className="text-[20px] font-bold leading-snug">{title}</h2>
+    <div className="mb-4">
+      <h2>{title}</h2>
       {sub && <Subtext>{sub}</Subtext>}
     </div>
   );
@@ -55,16 +55,16 @@ export function PanelTitle({ title, sub }: { title: string; sub?: string }) {
 export function BigField({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block min-w-0">
-      <span className="block text-[16px] font-semibold text-grey mb-2">{label}</span>
+      <span className="block text-sm font-semibold text-grey mb-1.5">{label}</span>
       {children}
     </label>
   );
 }
 export function EmptyState({ title, sub }: { title: string; sub?: string }) {
   return (
-    <div className="bg-panel2 rounded-[20px] px-6 py-6">
-      <div className="text-[20px] font-bold">{title}</div>
-      {sub && <p className="mt-2 text-[16px] text-grey leading-relaxed">{sub}</p>}
+    <div className="card-muted px-5 py-6 text-center">
+      <div className="font-bold">{title}</div>
+      {sub && <p className="mt-1 text-sm text-grey">{sub}</p>}
     </div>
   );
 }
@@ -90,7 +90,7 @@ const toneBg: Record<Tone, string> = {
 
 export function StatusText({ tone, children }: { tone: Tone; children: React.ReactNode }) {
   return (
-    <span className={`inline-flex items-center gap-2 text-[16px] font-semibold whitespace-nowrap ${toneText[tone]}`}>
+    <span className={`inline-flex items-center gap-2 text-base font-semibold whitespace-nowrap ${toneText[tone]}`}>
       <i className={`w-[9px] h-[9px] rounded-full shrink-0 ${toneBg[tone]}`} />
       {children}
     </span>
@@ -121,7 +121,7 @@ export function Sparkline({ points, id, height = 92 }: { points: number[]; id: s
 export function Panel({ children, className = "", id }: { children: React.ReactNode; className?: string; id?: string }) {
   const bg = /(^|\s)bg-/.test(className) ? "" : "bg-panel";
   const shadow = /(^|\s)shadow-/.test(className) ? "" : "ds-elev-panel";
-  return <section id={id} className={`${bg} rounded-[32px] ${shadow} min-h-0 flex flex-col overflow-hidden ${className}`}>{children}</section>;
+  return <section id={id} className={`${bg} rounded-2xl ${shadow} min-h-0 flex flex-col overflow-hidden ${className}`}>{children}</section>;
 }
 
 /** بوابة رقم سري لعملية حساسة — نفس تأكيد الصوت، للمس كمان.
@@ -165,19 +165,19 @@ export function PinGate({ title, action, onToken, onClose, manager, binding }: {
         if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
         else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
       }}>
-      <div ref={boxRef} className="w-full max-w-[440px] rounded-[28px] bg-panel px-8 py-8 ds-elev-modal">
-        <h3 className="text-[24px] font-bold leading-snug">{title}</h3>
-        <p className="mt-2.5 text-[17px] leading-relaxed text-grey">{manager ? "المبلغ فوق حدك — المدير يدخّل رقمه السري والموافقة تتسجل باسمه" : "أكّد برقمك السري عشان العملية تتسجل باسمك"}</p>
+      <div ref={boxRef} className="w-full max-w-[440px] rounded-2xl bg-panel px-8 py-8 ds-elev-modal">
+        <h3 className="text-2xl font-bold leading-snug">{title}</h3>
+        <p className="mt-2.5 text-base leading-relaxed text-grey">{manager ? "المبلغ فوق حدك — المدير يدخّل رقمه السري والموافقة تتسجل باسمه" : "أكّد برقمك السري عشان العملية تتسجل باسمك"}</p>
         <input ref={ref} value={pin} onChange={(e) => setPin(pinDigits(e.target.value))}
           onKeyDown={(e) => { if (e.key === "Enter") void submit(); }}
           type="password" inputMode="numeric" autoComplete="off" aria-label={manager ? "رقم المدير السري" : "الرقم السري"} placeholder="••••"
-          className="mt-6 h-[72px] w-full px-6 rounded-[18px] bg-panel2 outline-none text-[28px] font-bold text-center tracking-[.4em] placeholder:text-faint focus:ring-[3px] focus:ring-accentlight/50" />
-        {err && <p role="alert" className="mt-3 text-[17px] font-semibold text-danger">{err}</p>}
+          className="mt-6 h-[72px] w-full px-6 rounded-xl bg-panel2 outline-none text-3xl font-bold text-center tracking-[.4em] placeholder:text-faint focus:ring-[3px] focus:ring-accentlight/50" />
+        {err && <p role="alert" className="mt-3 text-base font-semibold text-danger">{err}</p>}
         <div className="mt-6 flex gap-3">
           <button disabled={busy || pin.length < 4} onClick={() => void submit()}
-            className="flex-1 h-[60px] rounded-[16px] bg-accent text-onaccent text-[19px] font-bold ds-press disabled:opacity-45">أكّد ونفّذ</button>
+            className="flex-1 h-[60px] rounded-xl bg-accent text-onaccent text-lg font-bold ds-press disabled:opacity-45">أكّد ونفّذ</button>
           <button disabled={busy} onClick={onClose}
-            className="h-[60px] px-7 rounded-[16px] bg-panel2 text-[18px] font-bold">إلغاء</button>
+            className="h-[60px] px-7 rounded-xl bg-panel2 text-lg font-bold">إلغاء</button>
         </div>
       </div>
     </div>
@@ -197,7 +197,7 @@ export function ShowMore({ children, initial = 10, step = 20 }: {
       {items.slice(0, n)}
       {n < items.length && (
         <button onClick={() => setN((v) => v + step)}
-          className="w-full min-h-[48px] rounded-[16px] bg-panel2 text-accent text-[17px] font-bold hover:bg-pinksoft shrink-0">
+          className="w-full min-h-[48px] rounded-xl bg-panel2 text-accent text-base font-bold hover:bg-pinksoft shrink-0">
           شوف الباقي — لسه {ar(items.length - n)}
         </button>
       )}

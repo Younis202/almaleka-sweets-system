@@ -1,15 +1,16 @@
 "use client";
-/** وضع المدير: متابعة سريعة (اسأل + قرارات + رسايل مستنية) أو كامل (قنوات ومراسلات بقواعد). */
+/** البسيط والمراسلات — البسيط ملخص قصير: أرقام + أهم قرارات كصفوف
+ *  (قرار + زرار) + اسأل السيستم + رسايل مستنية، من غير hero فاضي.
+ *  المراسلات قائمة هادية: أكشن رئيسي واحد لكل رسالة والباقي في ⋯. */
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useI18n, translateText } from "@/lib/i18n";
-import { Mic, Send, Check, CheckCheck, Crown, ArrowLeft, LayoutGrid, MessageSquare } from "lucide-react";
+import { Mic, Send, LayoutGrid } from "lucide-react";
 import type { Snapshot, WorkMessageDTO } from "@/lib/types";
 import { ar, egp, pct, qtyLabel } from "@/lib/format";
 import { pinDigits } from "./money-input";
-import { parseVoice } from "@/lib/domain/voice";
 import { messageCreateAction, messageAckAction, messageDoneAction, verifyPinAction, transferApproveAction } from "@/app/actions";
 import { useAction } from "./use-action";
-import { ShowMore } from "./shared";
+import { PageHeader, Section, StatStrip, StatusBadge, RowMenu, MenuItem, Tabs, Empty } from "./ui";
 import { askRag, looksLikeRagQuestion, RagCitations } from "./rag-client";
 import { erxActions, erxBrief, erxExcellence } from "@/lib/domain/erx";
 import type { RagCitation } from "@/lib/domain/rag";
@@ -218,10 +219,9 @@ function answerOne(data: Snapshot, q: string): string {
 }
 
 
-/* مخططات v2 (بحث ٢٥): البسيط = هيدر صباح الخير على خلفية بيضاء دافية،
-   بطل مارون يمين، ولوح أبيض شمال للقرارات والرسايل — زرار مارون واحد
-   في كل قسم، من غير نقط ولا أشرطة فروع ولا روابط مسطرة.
-   الكامل = قنوات صفوف + فقاعات + قواعد مرقمة ونموذج رسالة كامل. */
+const closeMenus = () =>
+  document.querySelectorAll("details[open]").forEach((d) => d.removeAttribute("open"));
+
 export default function Executive({ data, notify, go, mode, onSwitch, refresh, headerExtra }: {
   data: Snapshot; notify:(m:string,e?:boolean)=>void; go:(s:string)=>void;
   mode:"simple"|"full"; onSwitch:(m:"simple"|"full")=>void; refresh?:()=>void; headerExtra?:ReactNode;
@@ -237,6 +237,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
   const [channel,setChannel]=useState("ALL");
   const [showAllDecisions,setShowAllDecisions]=useState(false);
   const [showAllMsgs,setShowAllMsgs]=useState(false);
+  const [msgsShown,setMsgsShown]=useState(8);
   const [fullTab,setFullTab]=useState<"msgs"|"compose"|"rules">("msgs");
   const [approveId,setApproveId]=useState<string|null>(null); const [approvePin,setApprovePin]=useState("");
   const approveTransfer=(id:string)=>run(async()=>{
@@ -251,7 +252,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
   const best = [...data.owner.rows].sort((a,b)=>b.salesPiasters-a.salesPiasters)[0];
   /* المواضيع المعروفة بتتجاوب محليًا من الـsnapshot زي ما هي؛ سؤال
      وصفة/خامة/عميل/مساعدة أو سؤال المحلي ما عرفوش بيروح للـRAG على
-     الخادم ويرجع بمصادره. الشكل المعتمد ما اتلمسش — مصادر تحت الإجابة بس. */
+     الخادم ويرجع بمصادره. */
   const askGen=useRef(0);
   const ask=async(text=q):Promise<string>=>{
     // سؤال أحدث يبطل اللي قبله: إجابة بطيئة ما تدهسش إجابة سؤال
@@ -297,137 +298,158 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
   const send=()=>run(()=>messageCreateAction({kind,priority,title,body,branchId:branchId||undefined,assigneeId:assigneeId||undefined}),()=>{setTitle("");setBody("");setChannel(!privileged?"ALL":kind==="ANNOUNCE"?"ALL":branchId?"BRANCH":"MANAGEMENT");setFullTab("msgs");});
 
   const metaOf=(m:WorkMessageDTO)=>
-    `${KIND[m.kind]}${m.priority==="URGENT"?" عاجلة":""} · ${m.branchName??CH[m.channel]} · ${m.createdByName}${m.assigneeName?` · المسؤول ${m.assigneeName}`:""}`;
+    `${KIND[m.kind]} · ${m.branchName??CH[m.channel]} · من ${m.createdByName}${m.assigneeName?` · المسؤول ${m.assigneeName}`:""}${m.ackedByName?` · شافها ${m.ackedByName}`:""}`;
 
-  /* صف رسالة في البسيط: من غير نقطة، وزرار مارون واحد بس في القسم كله */
-  const simpleMsg=(m:WorkMessageDTO, primary:boolean)=>(
-    <article key={m.id} className="flex flex-col min-[560px]:flex-row min-[560px]:items-center gap-3 min-[560px]:gap-5 px-5 sm:px-6 py-4 rounded-[22px] bg-panel2 shrink-0">
-      <div className="flex-1 min-w-0">
-        <b data-no-i18n className="text-[21px] leading-snug block">{m.title}</b>
-        <span className="block mt-1.5 text-[16px] text-grey">{metaOf(m)}</span>
+  /** صف رسالة واحد للبسيط والمراسلات: أكشن رئيسي واحد (خلصت، أو
+   *  شفتها لو ما يقدرش يقفلها) والباقي في ⋯. */
+  const msgRow=(m:WorkMessageDTO, withBody:boolean)=>{
+    const done=m.status==="DONE", acked=m.status==="ACKED";
+    const primaryDone=!done && canDone(m);
+    return (
+    <li key={m.id} id={`exec-msg-${m.id}`} className="py-3">
+      <div className="flex items-start gap-3">
+        <div className="flex-1 min-w-0">
+          <p data-no-i18n className="font-semibold leading-snug">{m.title}</p>
+          {withBody && <p data-no-i18n className="text-sm text-grey mt-0.5 leading-relaxed">{m.body}</p>}
+          <p className="text-sm text-grey mt-0.5">{metaOf(m)}</p>
+        </div>
+        {m.priority==="URGENT" && !done && <StatusBadge tone="danger">عاجلة</StatusBadge>}
+        {acked && <StatusBadge tone="success">شفتها</StatusBadge>}
+        {done
+          ? <StatusBadge tone="success">اتقفلت</StatusBadge>
+          : primaryDone
+            ? <button disabled={busy} className="btn btn-ghost btn-sm shrink-0"
+                onClick={()=>run(()=>messageDoneAction(m.id))}>خلصت</button>
+            : m.status==="OPEN"
+              ? <button disabled={busy} className="btn btn-ghost btn-sm shrink-0"
+                  onClick={()=>run(()=>messageAckAction(m.id))}>شفتها</button>
+              : null}
+        {!done && primaryDone && m.status==="OPEN" && (
+          <span className="shrink-0">
+            <RowMenu label={`أكشنز رسالة ${m.title}`}>
+              <MenuItem onClick={()=>{ closeMenus(); run(()=>messageAckAction(m.id)); }}>
+                شفتها
+              </MenuItem>
+            </RowMenu>
+          </span>
+        )}
       </div>
-      <div className="flex gap-2.5 shrink-0">
-        {m.status==="OPEN" && <button disabled={busy} onClick={()=>run(()=>messageAckAction(m.id))}
-          className="min-h-[54px] px-6 rounded-[16px] bg-panel font-bold text-[17px] inline-flex items-center gap-2 hover:text-accent"><Check size={19}/> شفتها</button>}
-        {m.status!=="DONE" && <button disabled={busy} onClick={()=>run(()=>messageDoneAction(m.id))}
-          className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[17px] inline-flex items-center gap-2 ${primary
-            ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
-            : "bg-panel hover:text-accent"}`}><CheckCheck size={19}/> خلصت</button>}
-      </div>
-    </article>);
+    </li>);};
 
   if (mode==="simple") return (
-    <div className="min-h-[100dvh] overflow-y-auto scroll-thin flex flex-col bg-porcelain text-ink px-4 sm:px-6 xl:px-10 pt-6 xl:pt-8 pb-6 xl:pb-8">
-      <header className="shrink-0 flex flex-wrap items-center gap-x-4 gap-y-3 xl:gap-8 relative pb-5 xl:pb-7">
-        <div>
-          <h1 className="text-[clamp(28px,2.6vw,44px)] font-bold leading-tight">{new Date().getHours()<12?"صباح الخير":"مساء الخير"}</h1>
-          <p className="text-grey text-[18px]"><span data-no-i18n>{data.user.name}</span> · الملكة · {data.todayLabel}{data.demoData?" · بيانات تجريبية للعرض":""}</p>
-        </div>
-        <span className="hidden min-[1400px]:block absolute left-1/2 -translate-x-1/2 text-[22px] font-semibold text-grey">النهاردة · كل الفروع</span>
-        <div className="ms-auto flex flex-wrap items-center gap-2.5">
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        title={new Date().getHours()<12?"صباح الخير":"مساء الخير"}
+        sub={`${data.user.name} · الملكة · ${data.todayLabel}${data.demoData?" · بيانات تجريبية للعرض":""}`}
+        actions={<>
           {headerExtra}
-          <button onClick={()=>onSwitch("full")}
-            className="min-h-[56px] px-7 rounded-full bg-panel2 font-bold text-[18px] inline-flex items-center gap-2.5 hover:text-accent whitespace-nowrap shrink-0">
-            <LayoutGrid size={22}/> شوف كل حاجة</button>
-        </div>
-      </header>
+          <button onClick={()=>onSwitch("full")} className="btn btn-ghost btn-sm">
+            <LayoutGrid size={16}/> شوف كل حاجة
+          </button>
+        </>} />
 
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,58fr)_minmax(0,42fr)] gap-6">
-        {/* البطل المارون يمين */}
-        <section className="bg-brand text-white flex flex-col rounded-[32px] px-6 sm:px-8 py-6 min-h-0">
-          <div className="shrink-0">
-            <div className="text-[22px] text-white/85">مبيعات الفترة</div>
-            <div className="text-[clamp(38px,9.5vw,92px)] whitespace-nowrap font-bold leading-tight mt-4">{egp(data.owner.monthSalesPiasters)} <span className="text-[36px] font-semibold">ج</span></div>
-            <p className="text-[17px] text-white/85 mt-3">قرارات مستنية <b className="text-white">{ar(decisions.length)}</b> · تميّز التشغيل <b className="text-white">{ar(erxExcellence(data).score)}</b> · ورديات مفتوحة <b className="text-white">{ar(data.shifts.filter(s=>s.status==="OPEN").length)}</b></p>
-            <div className="grid grid-cols-2 min-[900px]:grid-cols-4 gap-3 mt-5 items-stretch">
-              {[[ "مبيعات اليوم", `${egp(data.branchDay.reduce((a,b)=>a+b.salesPiasters,0))} ج` ],
-                [ "فواتير اليوم", ar(data.branchDay.reduce((a,b)=>a+b.invoices,0)) ],
-                [ "هامش الفترة", pct(data.owner.monthSalesPiasters?((data.owner.monthSalesPiasters-data.owner.monthCostPiasters)/data.owner.monthSalesPiasters)*100:0) ],
-                [ "الأدراج", `${egp(data.owner.drawerCashPiasters)} ج` ]].map(([l,v])=>(
-                <span key={l} className="block min-w-0 h-full rounded-[20px] bg-white/13 px-4 sm:px-5 py-4">
-                  <span className="block text-[16px] text-white/80">{l}</span>
-                  <span className="block text-[clamp(21px,1.9vw,32px)] font-bold mt-2.5 leading-none">{v}</span>
-                </span>))}
-            </div>
-          </div>
-          {/* السؤال هو شغلانة البسيط — على الموبايل يفضل لازق تحت عينه مش تحت أرقام */}
-          <div className="order-first xl:order-none shrink-0 pb-7 xl:pb-0 xl:pt-6 xl:mt-auto">
-            <p role="status" className="text-[clamp(24px,1.9vw,36px)] font-bold leading-snug">
+      <StatStrip items={[
+        { label: "مبيعات الفترة", value: `${egp(data.owner.monthSalesPiasters)} ج` },
+        { label: "مبيعات اليوم", value: `${egp(data.branchDay.reduce((a,b)=>a+b.salesPiasters,0))} ج` },
+        { label: "فواتير اليوم", value: ar(data.branchDay.reduce((a,b)=>a+b.invoices,0)) },
+        { label: "هامش الفترة", value: pct(data.owner.monthSalesPiasters?((data.owner.monthSalesPiasters-data.owner.monthCostPiasters)/data.owner.monthSalesPiasters)*100:0) },
+        { label: "الأدراج", value: `${egp(data.owner.drawerCashPiasters)} ج` },
+      ]} />
+
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-5 items-start">
+        <div className="flex flex-col gap-5 min-w-0">
+          <Section title={`مستني قرارك${decisions.length ? ` · ${ar(decisions.length)}` : ""}`}
+            sub={`تميّز التشغيل ${ar(erxExcellence(data).score)} من ١٠٠ · ورديات مفتوحة ${ar(data.shifts.filter(s=>s.status==="OPEN").length)}`}>
+            {decisions.length ? (
+              <ul className="divide-y divide-hairline">
+                {(showAllDecisions ? decisions : decisions.slice(0,3)).map((d,i)=>(
+                  <li key={i} className="py-3">
+                    <div className="flex items-center gap-3">
+                      <div className="flex-1 min-w-0">
+                        <p className="font-semibold leading-snug">{d.text}</p>
+                        <p className="text-sm text-grey">{d.meta}</p>
+                      </div>
+                      <button className={`btn btn-sm shrink-0 ${i===0 ? "btn-primary" : "btn-ghost"}`}
+                        aria-expanded={d.transferId ? approveId===d.transferId : undefined}
+                        aria-controls={d.transferId ? `exec-approve-${d.transferId}` : undefined}
+                        onClick={()=>{ if(d.transferId){ setApproveId(approveId===d.transferId?null:d.transferId); setApprovePin(""); }
+                          else { onSwitch("full"); go(d.screen); } }}>
+                        {d.action}
+                      </button>
+                    </div>
+                    {d.transferId && approveId===d.transferId && (
+                      <div id={`exec-approve-${d.transferId}`}
+                        className="flex flex-wrap items-center gap-2 mt-3">
+                        <input value={approvePin} autoFocus inputMode="numeric" type="password" maxLength={8}
+                          onChange={e=>setApprovePin(pinDigits(e.target.value))}
+                          onKeyDown={e=>e.key==="Enter"&&approvePin.length>=4&&approveTransfer(d.transferId!)}
+                          placeholder="الرقم السري" aria-label="الرقم السري لاعتماد التحويل"
+                          className="w-44 text-center font-bold tracking-[.3em]"/>
+                        <button disabled={busy||approvePin.length<4} className="btn btn-primary btn-sm"
+                          onClick={()=>approveTransfer(d.transferId!)}>أكّد الاعتماد</button>
+                      </div>)}
+                  </li>))}
+              </ul>
+            ) : <Empty>مفيش حاجة مستنية قرارك.</Empty>}
+            {decisions.length>3 && (
+              <button onClick={()=>setShowAllDecisions(v=>!v)} aria-expanded={showAllDecisions}
+                className="btn btn-quiet btn-sm mt-2">
+                {showAllDecisions ? "اقفل الباقي" : `شوف الباقي — لسه ${ar(decisions.length-3)}`}
+              </button>
+            )}
+          </Section>
+
+          <Section title="اسأل السيستم">
+            <p role="status" className="text-lg font-semibold leading-relaxed">
               {ans || (best
                 ? `${best.branchName} الأول: ${egp(best.salesPiasters)} ج، ${pct(best.targetPct)} من الهدف.`
                 : "")}
             </p>
-            <RagCitations citations={citations} dark locale={en?"en":"ar"}/>
-            <div className="flex items-center gap-2.5 mt-4 text-[17px] text-white/80 overflow-x-auto scroll-thin pb-1">
-              <span className="shrink-0">اسأل عن:</span>
+            <RagCitations citations={citations} locale={en?"en":"ar"}/>
+            <div className="flex flex-wrap items-center gap-1.5 mt-3">
+              <span className="text-sm text-grey">اسأل عن:</span>
               {["كلمني عن النهاردة","إيه اللي مستني قراري؟","مين ما قفلش ورديته؟","التحويلات المستنية إيه؟","خطة بكرة؟","الهالك كام في كل فرع؟","وصفة البسبوسة فيها إيه؟"].map((s)=>(
-                <button key={s} onClick={()=>{setQ(s);ask(s);}} className="min-h-[46px] px-4 rounded-full bg-white/12 font-bold text-white hover:bg-white/22 whitespace-nowrap shrink-0">{s}</button>
+                <button key={s} onClick={()=>{setQ(s);ask(s);}}
+                  className="btn btn-quiet btn-sm !min-h-[34px]">{s}</button>
               ))}
             </div>
-            <div className="flex flex-wrap gap-3 mt-4">
-              <input value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>e.key==="Enter"&&ask()}
+            <div className="flex flex-wrap gap-2 mt-3">
+              <input value={q} onChange={e=>setQ(e.target.value)}
+                onKeyDown={e=>e.key==="Enter"&&ask()}
                 placeholder="اسأل عن أي حاجة…" aria-label="سؤالك للسيستم"
-                className="flex-1 min-w-[min(200px,100%)] h-[68px] rounded-[20px] bg-white text-ink px-5 sm:px-7 text-[20px] outline-none placeholder:text-faint"/>
-              <button onClick={()=>speak()} aria-label="اسأل بصوتك" aria-pressed={listening} className={`w-[68px] h-[68px] rounded-[20px] grid place-items-center shrink-0 ${listening?"bg-brand text-white animate-pulse":"bg-white text-brand"}`}><Mic size={33}/></button>
-              <button onClick={()=>ask()} className="min-h-[68px] px-6 sm:px-8 rounded-[20px] bg-white text-brand font-bold text-[20px] shrink-0">جاوبني</button>
+                className="flex-1 min-w-[min(200px,100%)]"/>
+              <button onClick={()=>speak()} aria-label="اسأل بصوتك" aria-pressed={listening}
+                className={`btn btn-ghost !px-3 ${listening?"!text-danger animate-pulse":""}`}>
+                <Mic size={20}/>
+              </button>
+              <button onClick={()=>ask()} className="btn btn-primary">جاوبني</button>
             </div>
-          </div>
-        </section>
+          </Section>
+        </div>
 
-        {/* لوح القرارات والرسايل الأبيض شمال */}
-        <section className="flex flex-col min-h-0 rounded-[32px] bg-panel px-5 sm:px-7 py-6">
-          <h2 className="text-[28px] font-bold shrink-0">مستني قرارك{decisions.length ? <span className="text-accent"> · {ar(decisions.length)}</span> : ""}</h2>
-          <div className="flex flex-col gap-3 mt-5 shrink-0">
-            {decisions.length ? (showAllDecisions ? decisions : decisions.slice(0,3)).map((d,i)=>(
-              <div key={i} className="px-5 sm:px-6 py-4 rounded-[22px] bg-panel2">
-                <div className="flex flex-col min-[560px]:flex-row min-[560px]:items-center gap-3 min-[560px]:gap-5">
-                  <div className="flex-1 min-w-0"><b className="text-[21px] block leading-snug">{d.text}</b>
-                    <span className="block mt-1.5 text-[16px] text-grey">{d.meta}</span></div>
-                  <button onClick={()=>{ if(d.transferId){ setApproveId(approveId===d.transferId?null:d.transferId); setApprovePin(""); }
-                      else { onSwitch("full"); go(d.screen); } }}
-                    aria-expanded={d.transferId ? approveId===d.transferId : undefined}
-                    aria-controls={d.transferId ? `exec-approve-${d.transferId}` : undefined}
-                    className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[18px] shrink-0 ${i===0
-                      ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
-                      : "bg-panel hover:text-accent"}`}>{d.action}</button>
-                </div>
-                {d.transferId && approveId===d.transferId && (
-                  <div id={`exec-approve-${d.transferId}`} className="flex flex-wrap items-center gap-3 mt-5">
-                    <input value={approvePin} autoFocus inputMode="numeric" type="password" maxLength={8}
-                      onChange={e=>setApprovePin(pinDigits(e.target.value))}
-                      onKeyDown={e=>e.key==="Enter"&&approvePin.length>=4&&approveTransfer(d.transferId!)}
-                      placeholder="الرقم السري" aria-label="الرقم السري لاعتماد التحويل"
-                      className="h-[58px] w-full max-w-[220px] rounded-[16px] bg-panel px-5 text-[20px] font-bold text-center tracking-[.3em] outline-none focus:ring-[3px] focus:ring-accentlight/50 placeholder:tracking-normal placeholder:text-faint"/>
-                    <button disabled={busy||approvePin.length<4} onClick={()=>approveTransfer(d.transferId!)}
-                      className="min-h-[58px] px-7 rounded-[16px] bg-accent text-onaccent font-bold text-[18px] ds-press disabled:opacity-40">أكّد الاعتماد</button>
-                  </div>)}
-              </div>))
-            : <p className="text-[18px] text-grey py-3">مفيش حاجة مستنية قرارك.</p>}
-            {decisions.length>3 && (
-              <button onClick={()=>setShowAllDecisions(v=>!v)} aria-expanded={showAllDecisions}
-                className="w-full min-h-[48px] rounded-[16px] bg-panel2 text-accent text-[17px] font-bold hover:bg-pinksoft">
-                {showAllDecisions ? "اقفل الباقي" : `شوف الباقي — لسه ${ar(decisions.length-3)}`}</button>
-            )}
+        <Section title={`رسايل مستنية${open.length ? ` · ${ar(open.length)}` : ""}`}
+          sub={`منها عاجلة ${ar(open.filter(m=>m.priority==="URGENT").length)} · اتقفلت ${ar(data.messages.filter(m=>m.status==="DONE").length)}`}>
+          {open.length ? (
+            <ul className="divide-y divide-hairline">
+              {(showAllMsgs ? open : open.slice(0,4)).map((m)=>msgRow(m,false))}
+            </ul>
+          ) : <Empty>مفيش رسايل مفتوحة.</Empty>}
+          {open.length>4 && (
+            <button onClick={()=>setShowAllMsgs(v=>!v)} aria-expanded={showAllMsgs}
+              className="btn btn-quiet btn-sm mt-2">
+              {showAllMsgs ? "اقفل الباقي" : `شوف الباقي — لسه ${ar(open.length-4)} رسالة`}
+            </button>
+          )}
+          <div>
+            <button onClick={()=>onSwitch("full")} className="btn btn-quiet btn-sm mt-2">
+              كل المراسلات والقواعد
+            </button>
           </div>
-          <h2 className="text-[28px] font-bold mt-8 shrink-0">رسايل مستنية{open.length ? <span className="text-accent"> · {ar(open.length)}</span> : ""}</h2>
-          <p className="text-[16px] text-grey mt-1.5">منها عاجلة <b className="text-ink">{ar(open.filter(m=>m.priority==="URGENT").length)}</b> · اتقفلت <b className="text-ink">{ar(data.messages.filter(m=>m.status==="DONE").length)}</b></p>
-          <div className="flex flex-col gap-3 mt-4 shrink-0">
-            {open.length ? (showAllMsgs ? open : open.slice(0,4)).map((m,i)=>simpleMsg(m,i===0))
-              : <p className="text-[18px] text-grey py-3">مفيش رسايل مفتوحة.</p>}
-            {open.length>4 && (
-              <button onClick={()=>setShowAllMsgs(v=>!v)} aria-expanded={showAllMsgs}
-                className="w-full min-h-[48px] rounded-[16px] bg-panel2 text-accent text-[17px] font-bold hover:bg-pinksoft">
-                {showAllMsgs ? "اقفل الباقي" : `شوف الباقي — لسه ${ar(open.length-4)} رسالة`}</button>
-            )}
-          </div>
-          <button onClick={()=>onSwitch("full")}
-            className="mt-6 self-start min-h-[52px] px-6 inline-flex items-center gap-2.5 rounded-full bg-panel2 text-[18px] font-bold hover:text-accent shrink-0">
-            <MessageSquare size={22}/> كل المراسلات والقواعد <ArrowLeft size={20}/></button>
-        </section>
+        </Section>
       </div>
     </div>);
 
-  /* ===== ١٣ المراسلات: قنوات + فقاعات + قواعد ونموذج ===== */
+  /* ===== المراسلات: قنوات + قائمة هادية + قواعد ونموذج ===== */
   const channels: [string,string,string][] = privileged ? [
     ["ALL","الكل","كل الرسايل والإعلانات"],
     ["BRANCH","الفروع","رسايل الفروع"],
@@ -441,134 +463,105 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
     ["BRANCH","المصنع والفروع","رسايل المصنع والفروع"],
   ];
   const channelName = channels.find(c=>c[0]===channel)?.[1] ?? "الكل";
+  const channelSub = channels.find(c=>c[0]===channel)?.[2] ?? "";
   const openIn = (c:string)=> c==="ALL" ? open.length
     : data.messages.filter(m=>m.channel===c && m.status!=="DONE").length;
 
-  const bubble=(m:WorkMessageDTO)=>{
-    const acked = m.status==="ACKED";
-    const done = m.status==="DONE";
-    return (
-    <article key={m.id} id={`exec-msg-${m.id}`}
-      className={`max-w-full sm:max-w-[86%] rounded-[24px] px-5 sm:px-7 py-5 shrink-0 ${acked
-        ? "bg-pinksoft self-end"
-        : done ? "bg-panel2 self-start opacity-80"
-        : `bg-panel ds-elev-panel self-start${m.priority==="URGENT" ? " ring-2 ring-danger/60" : ""}`}`}>
-      <b data-no-i18n className="text-[22px] leading-snug block">{m.title}</b>
-      <p data-no-i18n className="text-[18px] mt-2 leading-relaxed text-grey">{m.body}</p>
-      <p className="text-[16px] text-grey mt-3">
-        {KIND[m.kind]}{m.priority==="URGENT"?" عاجلة":""} · <span data-no-i18n>{m.branchName??CH[m.channel]}</span>
-        {m.assigneeName && <> · المسؤول: <span data-no-i18n>{m.assigneeName}</span></>}
-        {" "}· من <span data-no-i18n>{m.createdByName}</span>
-        {m.ackedByName && <> · شافها <span data-no-i18n>{m.ackedByName}</span></>}
-      </p>
-      <div className="flex gap-2.5 mt-4">
-        {m.status==="OPEN" && <button disabled={busy} onClick={()=>run(()=>messageAckAction(m.id))}
-          className="min-h-[50px] px-6 rounded-full bg-panel2 font-bold text-[17px] inline-flex items-center gap-2 hover:text-accent"><Check size={19}/> شفتها</button>}
-        {acked && <span className="min-h-[50px] px-6 rounded-full bg-successsoft text-successdeep font-bold text-[17px] inline-flex items-center gap-2"><Check size={19}/> شفتها</span>}
-        {m.status!=="DONE" && canDone(m) && <button disabled={busy} onClick={()=>run(()=>messageDoneAction(m.id))}
-          className="min-h-[50px] px-7 rounded-full font-bold text-[17px] inline-flex items-center gap-2 bg-accent text-onaccent ds-press hover:bg-accentlight"><CheckCheck size={19}/> خلصت</button>}
-        {done && <span className="min-h-[50px] px-6 rounded-full bg-panel font-bold text-[17px] text-success inline-flex items-center gap-2"><CheckCheck size={19}/> اتقفلت</span>}
-      </div>
-    </article>);};
-
   return (
     <div className="flex flex-col gap-5">
-      <div className="grid grid-cols-3 gap-2.5" role="tablist" aria-label="المراسلات">
-        {([["msgs","الرسايل"],["compose","رسالة جديدة"],["rules","القواعد"]] as const).map(([k,label])=>(
-          <button key={k} role="tab" aria-selected={fullTab===k} onClick={()=>setFullTab(k)}
-            className={`min-h-[52px] px-3 rounded-full text-[17px] leading-snug ${fullTab===k ? "bg-accent text-onaccent font-bold ds-elev-accent" : "bg-panel font-semibold hover:text-accent"}`}>
-            {label}{k==="msgs" && open.length ? ` · ${ar(open.length)}` : ""}</button>
-        ))}
-      </div>
+      <Tabs value={fullTab} onChange={setFullTab} options={[
+        { value: "msgs", label: "الرسايل", count: open.length || undefined },
+        { value: "compose", label: "رسالة جديدة" },
+        { value: "rules", label: "القواعد" },
+      ]} />
 
       {fullTab==="msgs" && (<>
-      {/* القنوات */}
-      <aside className="bg-panel rounded-[32px] px-5 sm:px-7 py-6 flex flex-col">
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-          <h2 className="text-[26px] font-bold">القنوات</h2>
-          <p className="text-[16px] text-grey">مفتوحة <b className="text-ink">{ar(open.length)}</b> · عاجلة <b className="text-ink">{ar(open.filter(m=>m.priority==="URGENT").length)}</b> · شافها ومستنية تقفل <b className="text-ink">{ar(data.messages.filter(m=>m.status==="ACKED").length)}</b> · اتقفلت <b className="text-ink">{ar(data.messages.filter(m=>m.status==="DONE").length)}</b></p>
-          {privileged && <button onClick={()=>onSwitch("simple")}
-            className="ms-auto min-h-[48px] px-5 rounded-full bg-panel2 font-bold text-[17px] inline-flex items-center gap-2.5 hover:text-accent shrink-0">
-            <Crown size={20}/> ارجع للبسيط</button>}
+        <div className="flex flex-wrap items-center gap-3">
+          <Tabs value={channel} onChange={(c)=>{ setChannel(c); setMsgsShown(8); }}
+            options={channels.map(([c,label])=>({
+              value: c, label, count: openIn(c) || undefined }))} />
+          {privileged && (
+            <button onClick={()=>onSwitch("simple")} className="btn btn-ghost btn-sm ms-auto">
+              ارجع للبسيط
+            </button>
+          )}
         </div>
-        <div className={`grid grid-cols-2 gap-3 mt-5 items-stretch ${channels.length > 2 ? "xl:grid-cols-4" : "xl:grid-cols-2"}`}>
-          {channels.map(([c,label,sub])=>{
-            const active = channel===c; const n = openIn(c);
-            return (
-            <button key={c} onClick={()=>setChannel(c)} aria-pressed={active} aria-controls="exec-messages"
-              className={`text-start px-5 py-4 rounded-[22px] h-full min-w-0 ${active
-                ? "bg-brand text-white ds-press"
-                : "bg-panel2 hover:text-accent"}`}>
-              <span className="block text-[21px] font-bold leading-snug">{label}</span>
-              <span className={`block mt-1.5 text-[16px] ${active?"text-white/75":"text-grey"}`}>
-                {n ? `${ar(n)} مفتوحة · ${sub}` : `مفيش مفتوح · ${sub}`}</span>
-            </button>);})}
-        </div>
-      </aside>
+        <p className="text-sm text-grey -mt-2">
+          {channelSub} · مفتوحة <b className="text-ink">{ar(open.length)}</b>
+          {" "}· عاجلة <b className="text-ink">{ar(open.filter(m=>m.priority==="URGENT").length)}</b>
+          {" "}· شافها ومستنية تقفل <b className="text-ink">{ar(data.messages.filter(m=>m.status==="ACKED").length)}</b>
+          {" "}· اتقفلت <b className="text-ink">{ar(data.messages.filter(m=>m.status==="DONE").length)}</b>
+        </p>
 
-      {/* الفقاعات */}
-      <section className="bg-porcelain rounded-[32px] px-5 sm:px-8 py-6 flex flex-col min-h-0">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 shrink-0">
-          <h2 className="text-[28px] font-bold">{channelName}</h2>
-          <span className="text-[17px] text-grey">آخر {ar(shown.length)} رسالة · {ar(openIn(channel))} مفتوحة</span>
-        </div>
-        <div id="exec-messages" className="flex flex-col gap-4 mt-5">
-          {shown.length?<ShowMore initial={8}>{shown.map(bubble)}</ShowMore>:<p className="text-[18px] text-grey py-6">لسه مفيش رسايل هنا.</p>}
-        </div>
-        <button onClick={()=>{ setFullTab("compose"); setTimeout(()=>document.getElementById("msg-title")?.focus(),60); }}
-          className="mt-5 shrink-0 flex items-center justify-between rounded-[20px] bg-panel2 px-6 h-[60px] text-[18px] text-grey hover:text-ink">
-          <span>اكتب رسالة…</span><Mic size={24} className="text-accent"/></button>
-      </section>
+        <Section title={channelName}
+          sub={`آخر ${ar(shown.length)} رسالة · ${ar(openIn(channel))} مفتوحة`}
+          actions={
+            <button className="btn btn-primary btn-sm"
+              onClick={()=>{ setFullTab("compose");
+                setTimeout(()=>document.getElementById("msg-title")?.focus(),60); }}>
+              اكتب رسالة…
+            </button>
+          }>
+          {shown.length ? (
+            <ul id="exec-messages" className="divide-y divide-hairline">
+              {shown.slice(0,msgsShown).map((m)=>msgRow(m,true))}
+            </ul>
+          ) : <Empty>لسه مفيش رسايل هنا.</Empty>}
+          {shown.length>msgsShown && (
+            <button className="btn btn-quiet btn-sm mt-2"
+              onClick={()=>setMsgsShown(v=>v+8)}>
+              شوف الباقي — لسه {ar(shown.length-msgsShown)}
+            </button>
+          )}
+        </Section>
       </>)}
 
       {fullTab==="rules" && (
-      <aside className="bg-panel rounded-[32px] px-5 sm:px-8 py-6">
-        <h2 className="text-[28px] font-bold">القواعد</h2>
-        <ol className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3 items-stretch">
-          {["الإعلان العام للمالك والمدير بس",
-            "العاجل يروح لفرع أو شخص بعينه",
-            "كل رسالة ليها مسؤول واحد",
-            "«شفتها» وبعدين «خلصت»، ومفيش حذف"].map((r,i)=>(
-            <li key={r} className="flex items-center gap-4 rounded-[20px] bg-panel2 px-5 py-4 h-full">
-              <span className="w-9 h-9 rounded-full bg-ink text-porcelain grid place-items-center text-[17px] font-bold shrink-0">{ar(i+1)}</span>
-              <span className="text-[19px] font-medium leading-relaxed">{r}</span>
-            </li>))}
-        </ol>
-      </aside>
+        <Section title="القواعد">
+          <ol className="flex flex-col divide-y divide-hairline">
+            {["الإعلان العام للمالك والمدير بس",
+              "العاجل يروح لفرع أو شخص بعينه",
+              "كل رسالة ليها مسؤول واحد",
+              "«شفتها» وبعدين «خلصت»، ومفيش حذف"].map((r,i)=>(
+              <li key={r} className="flex items-center gap-3 py-3">
+                <span className="w-7 h-7 rounded-full bg-panel2 grid place-items-center text-sm font-bold shrink-0">{ar(i+1)}</span>
+                <span>{r}</span>
+              </li>))}
+          </ol>
+        </Section>
       )}
 
       {fullTab==="compose" && (
-      <aside className="bg-panel rounded-[32px] px-5 sm:px-8 py-6">
-        <h2 className="text-[28px] font-bold">رسالة جديدة</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mt-5">
-          {([["نوع الرسالة",kind,setKind,Object.entries(KIND).filter(([k])=>privileged||k!=="ANNOUNCE")],
-            ["الأولوية",priority,setPriority,[["NORMAL","عادية"],["URGENT","عاجلة"]]],
-            ["الفرع",branchId,setBranchId,[["","من غير فرع"],...(privileged?data.branches:data.branches.filter(b=>b.id===data.user.branchId)).map(b=>[b.id,b.name])]],
-            ["المسؤول",assigneeId,setAssigneeId,[["","من غير مسؤول"],...data.users.filter(u=>u.active).map(u=>[u.id,u.name])]],
-          ] as [string,string,(v:string)=>void,[string,string][]][]).map(([label,val,set,opts])=>(
-            <label key={label} className="block">
-              <span className="text-[17px] font-semibold text-grey block mb-2.5">{label}</span>
-              <span className="relative block">
+        <Section title="رسالة جديدة">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {([["نوع الرسالة",kind,setKind,Object.entries(KIND).filter(([k])=>privileged||k!=="ANNOUNCE")],
+              ["الأولوية",priority,setPriority,[["NORMAL","عادية"],["URGENT","عاجلة"]]],
+              ["الفرع",branchId,setBranchId,[["","من غير فرع"],...(privileged?data.branches:data.branches.filter(b=>b.id===data.user.branchId)).map(b=>[b.id,b.name])]],
+              ["المسؤول",assigneeId,setAssigneeId,[["","من غير مسؤول"],...data.users.filter(u=>u.active).map(u=>[u.id,u.name])]],
+            ] as [string,string,(v:string)=>void,[string,string][]][]).map(([label,val,set,opts])=>(
+              <label key={label} className="block min-w-0">
+                <span className="block text-sm font-semibold text-grey mb-1.5">{label}</span>
                 <select aria-label={label} value={val} onChange={e=>set(e.target.value)}
-                  className="w-full h-[58px] rounded-[18px] bg-panel2 ps-5 pe-11 text-[18px] font-medium outline-none cursor-pointer focus:ring-[3px] focus:ring-accentlight/50">
+                  className="w-full">
                   {opts.map(([k,v])=><option key={k} value={k}>{v}</option>)}
                 </select>
-              </span></label>))}
-          <label className="block md:col-span-2">
-            <span className="text-[17px] font-semibold text-grey block mb-2.5">العنوان</span>
-            <input id="msg-title" value={title} onChange={e=>setTitle(e.target.value)} placeholder="العنوان في سطر" aria-label="عنوان الرسالة"
-              className="w-full h-[58px] rounded-[18px] bg-panel2 px-5 text-[18px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/50 placeholder:text-faint"/>
-          </label>
-          <label className="block md:col-span-2">
-            <span className="text-[17px] font-semibold text-grey block mb-2.5">المطلوب</span>
-            <textarea value={body} onChange={e=>setBody(e.target.value)} placeholder="المطلوب بالظبط…" aria-label="نص الرسالة" rows={4}
-              className="w-full rounded-[18px] bg-panel2 px-5 py-4 text-[18px] font-medium outline-none resize-none focus:ring-[3px] focus:ring-accentlight/50 placeholder:text-faint"/>
-          </label>
-          <button disabled={busy} onClick={send}
-            className="md:col-span-2 min-h-[64px] rounded-[18px] bg-accent text-onaccent font-bold text-[19px] ds-press hover:bg-accentlight inline-flex items-center justify-center gap-2.5">
-            <Send size={22}/> ابعت جوه السيستم</button>
-        </div>
-      </aside>
+              </label>))}
+            <label className="block min-w-0 md:col-span-2">
+              <span className="block text-sm font-semibold text-grey mb-1.5">العنوان</span>
+              <input id="msg-title" value={title} onChange={e=>setTitle(e.target.value)}
+                placeholder="العنوان في سطر" aria-label="عنوان الرسالة" className="w-full"/>
+            </label>
+            <label className="block min-w-0 md:col-span-2">
+              <span className="block text-sm font-semibold text-grey mb-1.5">المطلوب</span>
+              <textarea value={body} onChange={e=>setBody(e.target.value)}
+                placeholder="المطلوب بالظبط…" aria-label="نص الرسالة" rows={4}
+                className="w-full resize-none"/>
+            </label>
+          </div>
+          <button disabled={busy} onClick={send} className="btn btn-primary mt-4">
+            <Send size={16}/> ابعت جوه السيستم
+          </button>
+        </Section>
       )}
     </div>);
 }

@@ -1,12 +1,13 @@
 "use client";
-/** الإعدادات والمستخدمون — ثورة ٦٩: مستخدمون وصلاحيات، أهداف وحد هالك
- *  وإعدادات تشغيل، وخصوصية وتدقيق. الأصناف والأسعار صفحة لوحدها
- *  (PricesPanel تحت + الكتالوج) مش محشورة هنا. */
-import { useEffect, useState } from "react";
+/** الإعدادات والمستخدمون — مستخدمون جدول (أكشن رئيسي واحد والثانوي
+ *  في ⋯)، وأهداف/تشغيل/خصوصية Sections هادية بجداول. الأصناف
+ *  والأسعار صفحة لوحدها (PricesPanel تحت + الكتالوج). */
+import { useEffect, useState, type ReactNode } from "react";
 import { useI18n } from "@/lib/i18n";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, pct, unitLabel } from "@/lib/format";
-import { Panel, PinGate, bigInput, BigField , PanelTitle , ShowMore } from "./shared";
+import { PinGate } from "./shared";
+import { Section, StatStrip, StatusBadge, DataTable, RowMenu, MenuItem, Tabs } from "./ui";
 import { bpsOf, intOkOrEmpty, milliOf, moneyOk, moneyOkOrEmpty, pctOk, pctOkOrEmpty, piastersOf, pinDigits, qtyOkOrEmpty } from "./money-input";
 import {
   catalogSettingsAction, settingsBatchAction,
@@ -16,7 +17,17 @@ import {
 import { useAction, type Notify } from "./use-action";
 import { ROLE_LABEL, ROLES, canManageUser, type Role } from "@/lib/domain/core";
 
-const edgeInput = "w-[104px] sm:w-[150px] h-[60px] bg-panel rounded-[16px] px-4 text-center text-[22px] font-bold outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint shrink-0";
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="block min-w-0">
+      <span className="block text-sm font-semibold text-grey mb-1.5">{label}</span>
+      {children}
+    </label>
+  );
+}
+const closeMenus = () =>
+  document.querySelectorAll("details[open]").forEach((d) => d.removeAttribute("open"));
+const edgeInput = "w-32 text-center font-bold";
 
 export default function Settings({ data, notify }: { data: Snapshot; notify: Notify }) {
   const { locale } = useI18n();
@@ -49,6 +60,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
   const [tab, setTab] = useState<"users" | "targets" | "ops" | "privacy">("users");
   const [touch, setTouch] = useState(false);
   const [highlightId, setHighlightId] = useState("");
+  const [usersShown, setUsersShown] = useState(20);
   useEffect(() => {
     try { setTouch(localStorage.getItem("almaleka-density") === "touch"); } catch {}
     const apply = (kind?: string, id?: string) => {
@@ -71,7 +83,6 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
       window.dispatchEvent(new Event("almaleka-density")); } catch {}
   };
 
-  const isOwner = data.user.role === "OWNER";
   const users = [...data.users].sort((a, b) =>
     Number(b.role === "OWNER") - Number(a.role === "OWNER") ||
     Number(b.active) - Number(a.active));
@@ -126,309 +137,321 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5" role="tablist" aria-label="الإعدادات">
-        {([["users", "المستخدمون والصلاحيات"], ["targets", "الأهداف وحد الهالك"], ["ops", "التشغيل والمخزون"], ["privacy", "الخصوصية والتدقيق"]] as const).map(([k, label]) => (
-          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-            className={`min-h-[52px] px-3 rounded-full text-[17px] leading-snug ${tab === k ? "bg-accent text-onaccent font-bold ds-elev-accent" : "bg-panel font-semibold hover:text-accent"}`}>
-            {label}</button>
-        ))}
-      </div>
-      {tab === "users" && (
-      <Panel className="min-h-0">
-        <PanelTitle title="المستخدمون والصلاحيات" />
-        <div className="px-5 sm:px-7 flex flex-col gap-3">
-          <ShowMore initial={8}>{users.map((u) => {
-            const hero = u.id === ownerId;
-            const editing = editId === u.id;
-            return (
-              <div key={u.id} id={`settings-user-${u.id}`}
-                className={`rounded-[22px] px-5 sm:px-6 py-4 shrink-0 ${highlightId === u.id ? "ring-4 ring-accent bg-pinksoft" : hero ? "bg-pinksoft ring-2 ring-accent/35" : "bg-panel2"}`}>
-                <div className="flex flex-col min-[560px]:flex-row min-[560px]:items-center gap-3 min-[560px]:gap-5">
-                  <div className="flex-1 min-w-0">
-                    <div data-no-i18n className="text-[22px] font-bold leading-snug">{u.name}</div>
-                    <div className="text-[16px] text-grey mt-1">
-                      {ROLE_LABEL[u.role as Role] ?? u.role} · <span data-no-i18n>{hero ? "كل حاجة" : u.branchName ?? "كل الفروع"}</span>
-                      {" "}· <b className={!u.active && !hero ? "text-danger" : "text-ink"}>{u.active ? "نشط" : "موقوف"}</b>
-                      {u.mustChangePin && <> · الرقم <b className="text-ink">مؤقت</b></>}
-                    </div>
-                  </div>
-                  {canManageUser(data.user.role, u.role) ? (
-                  <button disabled={pending} aria-expanded={editing} aria-controls={`settings-edit-${u.id}`}
-                    onClick={() => { setEditId(editing ? null : u.id); setResetPin(""); }}
-                    className={`h-[56px] px-7 rounded-[16px] text-[18px] font-bold whitespace-nowrap shrink-0 w-full min-[560px]:w-auto disabled:opacity-45 ${hero ? "bg-panel text-accent ds-elev-accent" : "bg-panel text-accent hover:bg-pinksoft"}`}>
-                    {editing ? "اقفل" : "عدّل"}
-                  </button>
-                  ) : (
-                  <span className="h-[56px] px-6 rounded-[16px] bg-panel/60 text-grey text-[17px] font-bold inline-flex items-center justify-center shrink-0 w-full min-[560px]:w-auto">من المالك</span>
-                  )}
-                </div>
-                {editing && (
-                  <div id={`settings-edit-${u.id}`} className="mt-5 flex flex-col gap-4">
-                    <div className="flex flex-col min-[480px]:flex-row min-[480px]:items-end gap-3">
-                      <div className="flex-1">
-                        <BigField label="رقم مؤقت جديد">
-                          <input value={resetPin} onChange={(e) => setResetPin(pinDigits(e.target.value))} inputMode="numeric"
-                            placeholder="٤-٨ أرقام (المالك والمدير ٦+)" autoFocus
-                            className={hero ? "w-full h-[60px] bg-panel text-ink rounded-[16px] px-5 text-[19px] font-medium outline-none placeholder:text-faint" : "w-full h-[60px] bg-panel rounded-[16px] px-5 text-[19px] font-medium outline-none placeholder:text-faint"} />
-                        </BigField>
-                      </div>
-                      <button disabled={pending || resetPin.length < 4}
-                        onClick={() => setGate({ title: `تصفير رقم ${u.name}`, action: "users",
-                          binding: { entityId: u.id },
-                          exec: (token) => run(() => userResetPinAction(u.id, resetPin, token),
-                            () => { setEditId(null); setResetPin(""); }) })}
-                        className={`h-[60px] px-6 rounded-[16px] text-[18px] font-bold whitespace-nowrap disabled:opacity-45 ${hero ? "bg-panel text-accent" : "bg-pinksoft text-accent hover:bg-panel"}`}>
-                        {pending ? "بيصفّر…" : "تصفير الرقم"}
-                      </button>
-                    </div>
-                    <button disabled={pending}
-                      onClick={() => setGate({ title: u.active ? `إيقاف ${u.name}` : `تفعيل ${u.name}`,
-                        action: "users", binding: { entityId: u.id },
-                        exec: (token) => run(() => userToggleAction(u.id, !u.active, token),
-                          () => setEditId(null)) })}
-                      className={`h-[56px] rounded-[16px] text-[18px] font-bold disabled:opacity-45 ${u.active ? "bg-panel text-danger" : "bg-panel text-accent"}`}>
-                      {u.active ? "إيقاف المستخدم" : "تفعيل المستخدم"}
-                    </button>
-                  </div>
-                )}
-              </div>
-            );
-          })}</ShowMore>
+      <Tabs value={tab} onChange={setTab} options={[
+        { value: "users", label: "المستخدمون والصلاحيات" },
+        { value: "targets", label: "الأهداف وحد الهالك" },
+        { value: "ops", label: "التشغيل والمخزون" },
+        { value: "privacy", label: "الخصوصية والتدقيق",
+          count: data.deadLetters.length || undefined },
+      ]} />
 
-          <details className="rounded-[20px] bg-panel2 px-5 sm:px-6 py-2">
-            <summary className="min-h-[52px] flex items-center cursor-pointer list-none text-[19px] font-bold">الصلاحيات حسب الدور</summary>
-            <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 pb-5 pt-2 items-stretch">
-              {ROLES.map((r) => {
-                const n = data.users.filter((u) => u.role === r && u.active).length;
-                return (
-                  <div key={r} className="rounded-[18px] bg-panel px-5 py-4 h-full min-w-0">
-                    <div className="text-[17px] font-semibold">{ROLE_LABEL[r]}</div>
-                    <div className="text-[24px] font-bold text-accent mt-1.5 leading-none">{ar(n)} نشط</div>
-                  </div>
-                );
-              })}
-            </div>
-          </details>
-        </div>
-        <div className="shrink-0 px-5 sm:px-7 py-5">
-          {userForm ? (
-            <div id="settings-user-form" className="flex flex-col gap-4">
-              <BigField label="الاسم">
-                <input value={name} onChange={(e) => setName(e.target.value)} className={bigInput} placeholder="اسم الموظف" />
-              </BigField>
-              <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-4">
-                <BigField label="الدور">
-                  <select value={role} onChange={(e) => setRole(e.target.value)} className={`${bigInput} cursor-pointer`}>
-                    {ROLES.filter((r) => canManageUser(data.user.role, r)).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+      {tab === "users" && (<>
+        <StatStrip items={ROLES.map((r) => ({
+          label: ROLE_LABEL[r],
+          value: `${ar(data.users.filter((u) => u.role === r && u.active).length)} نشط`,
+        }))} />
+
+        <Section title="المستخدمون"
+          actions={
+            <button onClick={() => setUserForm((v) => !v)} aria-expanded={userForm}
+              aria-controls="settings-user-form" className="btn btn-primary btn-sm">
+              {userForm ? "اقفل" : "+ مستخدم جديد"}
+            </button>
+          }>
+          {userForm && (
+            <div id="settings-user-form" className="card-muted p-4 mb-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <Field label="الاسم">
+                  <input value={name} autoFocus placeholder="اسم الموظف" className="w-full"
+                    onChange={(e) => setName(e.target.value)} />
+                </Field>
+                <Field label="رقم مؤقت">
+                  <input value={pin} inputMode="numeric" className="w-full"
+                    placeholder="٤-٨ أرقام (المالك والمدير ٦+)"
+                    onChange={(e) => setPin(pinDigits(e.target.value))} />
+                </Field>
+                <Field label="الدور">
+                  <select value={role} className="w-full" onChange={(e) => setRole(e.target.value)}>
+                    {ROLES.filter((r) => canManageUser(data.user.role, r)).map((r) =>
+                      <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
                   </select>
-                </BigField>
-                <BigField label="الفرع">
-                  <select value={branchId} onChange={(e) => setBranchId(e.target.value)} className={`${bigInput} cursor-pointer`}>
+                </Field>
+                <Field label="الفرع">
+                  <select value={branchId} className="w-full" onChange={(e) => setBranchId(e.target.value)}>
                     <option value="">كل الفروع</option>
                     {data.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                   </select>
-                </BigField>
+                </Field>
               </div>
-              <BigField label="رقم مؤقت">
-                <input value={pin} onChange={(e) => setPin(pinDigits(e.target.value))} inputMode="numeric" placeholder="٤-٨ أرقام (المالك والمدير ٦+)" className={bigInput} />
-              </BigField>
-              <div className="grid grid-cols-2 gap-4">
-                <button disabled={pending || !name || pin.length < 4}
+              <div className="flex gap-2 mt-4">
+                <button disabled={pending || !name || pin.length < 4} className="btn btn-primary btn-sm"
                   onClick={() => setGate({ title: "إنشاء مستخدم جديد", action: "users",
                     exec: (token) => run(
                       () => userCreateAction({ name, role, branchId: branchId || undefined, pin, stepUpToken: token }),
-                      () => { setUserForm(false); setName(""); setPin(""); }) })}
-                  className="h-[60px] rounded-[18px] bg-panel2 text-accent text-[19px] font-bold hover:bg-pinksoft disabled:opacity-45">
+                      () => { setUserForm(false); setName(""); setPin(""); }) })}>
                   {pending ? "بيعمل…" : "إنشاء المستخدم"}
                 </button>
-                <button onClick={() => setUserForm(false)}
-                  className="h-[60px] rounded-[18px] bg-panel2 text-grey text-[19px] font-bold hover:text-ink">
-                  إلغاء
-                </button>
+                <button onClick={() => setUserForm(false)} className="btn btn-quiet btn-sm">إلغاء</button>
               </div>
             </div>
-          ) : (
-            <button onClick={() => setUserForm(true)} aria-expanded={userForm} aria-controls="settings-user-form"
-              className="w-full h-[64px] rounded-[18px] bg-panel2 text-ink text-[20px] font-bold hover:bg-pinksoft">
-              + مستخدم جديد
+          )}
+
+          <DataTable head={["المستخدم", "الدور", "الفرع", "الحالة", "", ""]}
+            empty={users.length === 0 ? "مفيش مستخدمين لسه." : undefined}>
+            {users.slice(0, usersShown).map((u) => {
+              const isOwnerRow = u.id === ownerId;
+              const editing = editId === u.id;
+              const manageable = canManageUser(data.user.role, u.role);
+              return [
+                <tr key={u.id} id={`settings-user-${u.id}`}
+                  className={highlightId === u.id ? "bg-panel2" : undefined}>
+                  <td><span data-no-i18n className="font-semibold">{u.name}</span></td>
+                  <td>{ROLE_LABEL[u.role as Role] ?? u.role}</td>
+                  <td><span data-no-i18n>{isOwnerRow ? "كل حاجة" : u.branchName ?? "كل الفروع"}</span></td>
+                  <td>
+                    <span className="flex flex-wrap gap-1.5">
+                      <StatusBadge tone={u.active ? "success" : "danger"}>
+                        {u.active ? "نشط" : "موقوف"}
+                      </StatusBadge>
+                      {u.mustChangePin && <StatusBadge tone="warn">الرقم مؤقت</StatusBadge>}
+                    </span>
+                  </td>
+                  <td className="whitespace-nowrap">
+                    {manageable ? (
+                      <button disabled={pending} aria-expanded={editing}
+                        aria-controls={`settings-edit-${u.id}`} className="btn btn-ghost btn-sm"
+                        onClick={() => { setEditId(editing ? null : u.id); setResetPin(""); }}>
+                        {editing ? "اقفل" : "عدّل"}
+                      </button>
+                    ) : (
+                      <span className="text-sm text-grey">من المالك</span>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap">
+                    {manageable && (
+                      <RowMenu label={`أكشنز ${u.name}`}>
+                        <MenuItem danger={u.active} onClick={() => { closeMenus();
+                          setGate({ title: u.active ? `إيقاف ${u.name}` : `تفعيل ${u.name}`,
+                            action: "users", binding: { entityId: u.id },
+                            exec: (token) => run(() => userToggleAction(u.id, !u.active, token),
+                              () => setEditId(null)) }); }}>
+                          {u.active ? "إيقاف المستخدم" : "تفعيل المستخدم"}
+                        </MenuItem>
+                      </RowMenu>
+                    )}
+                  </td>
+                </tr>,
+                editing && (
+                  <tr key={`${u.id}-x`}>
+                    <td colSpan={6} className="bg-panel2/50">
+                      <div id={`settings-edit-${u.id}`}
+                        className="flex flex-wrap items-end gap-3 py-1">
+                        <div className="w-64 max-w-full">
+                          <Field label="رقم مؤقت جديد">
+                            <input value={resetPin} autoFocus inputMode="numeric" className="w-full"
+                              placeholder="٤-٨ أرقام (المالك والمدير ٦+)"
+                              onChange={(e) => setResetPin(pinDigits(e.target.value))} />
+                          </Field>
+                        </div>
+                        <button disabled={pending || resetPin.length < 4} className="btn btn-primary btn-sm"
+                          onClick={() => setGate({ title: `تصفير رقم ${u.name}`, action: "users",
+                            binding: { entityId: u.id },
+                            exec: (token) => run(() => userResetPinAction(u.id, resetPin, token),
+                              () => { setEditId(null); setResetPin(""); }) })}>
+                          {pending ? "بيصفّر…" : "تصفير الرقم"}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ),
+              ];
+            })}
+          </DataTable>
+          {users.length > usersShown && (
+            <button className="btn btn-quiet btn-sm mt-3"
+              onClick={() => setUsersShown((v) => v + 20)}>
+              شوف الباقي — لسه {ar(users.length - usersShown)}
             </button>
           )}
-        </div>
-      </Panel>
-      )}
+        </Section>
+      </>)}
 
       {tab === "targets" && (
-      <Panel className="min-h-0">
-        <PanelTitle title="أهداف الفروع وحد الهالك" />
-        <div className="px-5 sm:px-7 flex flex-col gap-3">
-          {shops.map((b) => (
-            <div key={b.id} className="flex items-center gap-3 sm:gap-5 rounded-[22px] bg-panel2 px-4 sm:px-6 py-4 shrink-0">
-              <div className="flex-1 min-w-0">
-                <div className="text-[22px] font-bold leading-snug">هدف {b.name}</div>
-                <div className="text-[16px] text-grey mt-1">في اليوم · الحالي {egp(b.targetPiasters)} ج</div>
-              </div>
-              <input value={targetEdits[b.id] ?? ""} placeholder={ar(b.targetPiasters / 100)}
-                onChange={(e) => setTargetEdits({ ...targetEdits, [b.id]: e.target.value })}
-                inputMode="decimal" aria-label={`هدف ${b.name} الجديد (ج)`} className={edgeInput} />
-            </div>
-          ))}
-          <div className="flex items-center gap-3 sm:gap-5 rounded-[22px] bg-pinksoft ring-2 ring-accent/35 px-4 sm:px-6 py-4 shrink-0">
-            <div className="flex-1 min-w-0">
-              <div className="text-[22px] font-bold leading-snug">حد الهالك</div>
-              <div className="text-[16px] text-grey mt-1">الحالي {pct(data.wasteLimitBps / 100)} — فوقه بيتنبّه المالك</div>
-            </div>
-            <input value={wasteLimit} onChange={(e) => setWasteLimit(e.target.value)}
-              inputMode="decimal" aria-label="حد الهالك (٪)" className={edgeInput} />
-          </div>
-        </div>
-        <div className="shrink-0 px-5 sm:px-7 py-5">
+        <Section title="أهداف الفروع وحد الهالك">
+          <DataTable head={["الفرع", "الهدف الحالي في اليوم", "هدف جديد (ج)"]}>
+            {shops.map((b) => (
+              <tr key={b.id}>
+                <td className="font-semibold">هدف {b.name}</td>
+                <td className="whitespace-nowrap">{egp(b.targetPiasters)} ج</td>
+                <td>
+                  <input value={targetEdits[b.id] ?? ""} placeholder={ar(b.targetPiasters / 100)}
+                    inputMode="decimal" aria-label={`هدف ${b.name} الجديد (ج)`} className={edgeInput}
+                    onChange={(e) => setTargetEdits({ ...targetEdits, [b.id]: e.target.value })} />
+                </td>
+              </tr>
+            ))}
+            <tr>
+              <td className="font-semibold">حد الهالك
+                <span className="block text-sm font-normal text-grey">فوقه بيتنبّه المالك</span>
+              </td>
+              <td className="whitespace-nowrap">{pct(data.wasteLimitBps / 100)}</td>
+              <td>
+                <input value={wasteLimit} inputMode="decimal" placeholder="٠"
+                  aria-label="حد الهالك (٪)" className={edgeInput}
+                  onChange={(e) => setWasteLimit(e.target.value)} />
+              </td>
+            </tr>
+          </DataTable>
           {pricesDirty && (
-            <p className="text-[17px] text-grey mb-4">تعديلات مستنية <b className="text-ink">{ar(dirtyCount)}</b> · الحفظ كله مع بعض بضغطة واحدة</p>
+            <p className="text-sm text-grey mt-4">تعديلات مستنية <b className="text-ink">{ar(dirtyCount)}</b> · الحفظ كله مع بعض بضغطة واحدة</p>
           )}
           <button onClick={savePrices} disabled={pending || !pricesDirty}
-            className="w-full h-[64px] rounded-[18px] bg-accent text-onaccent text-[21px] font-bold ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none">
+            className="btn btn-primary mt-4">
             {pending ? "بيحفظ…" : "احفظ الأهداف وحد الهالك"}
           </button>
-        </div>
-      </Panel>
+        </Section>
       )}
 
       {tab === "ops" && (
-      <Panel className="min-h-0">
-        <PanelTitle title="مهلة التوريد وطلب الخامات" />
-        <div className="px-5 sm:px-7 pb-6 flex flex-col gap-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-stretch">
-          {([
-            ["leadDays", "مهلة التوريد (يوم)", "مثال: ٣"],
-            ["leadSigmaDays", "تذبذب المهلة (يوم)", "مثال: ١"],
-            ["serviceLevel", "مستوى الخدمة (٪)", "مثال: ٩٥"],
-            ["orderCost", "تكلفة طلب الشراء (ج)", "مثال: ٢٠٠"],
-            ["holding", "الاحتفاظ بالمخزون (٪/سنة)", "مثال: ٢٥"],
-            ["shelfLife", "صلاحية الخامات (يوم)", "مثال: ٣٠"],
-            ["packQty", "حجم عبوة الشراء (وحدة)", "مثال: ٢٥"],
-          ] as const).map(([k, label, ph]) => (
-            <div key={k} className="flex items-center gap-3 sm:gap-4 rounded-[22px] bg-panel2 px-4 sm:px-6 py-4 h-full">
-              <div className="flex-1 min-w-0">
-                <div className="text-[21px] font-bold leading-snug">{label}</div>
-                <div className="text-[16px] font-semibold text-accent mt-1.5">
-                  {settingOf({ leadDays: "ops.leadDays", leadSigmaDays: "ops.leadSigmaDays",
-                    serviceLevel: "ops.serviceLevel", orderCost: "ops.orderCostPiasters",
-                    holding: "ops.holdingRateBpsPerYear", shelfLife: "ops.ingredientShelfLifeDays",
-                    packQty: "ops.packQtyMilli" }[k]) ? "مضبوطة" : "لسه مش مضبوطة"}
-                </div>
-              </div>
-              <input value={ops[k]} placeholder={ph}
-                onChange={(e) => setOps({ ...ops, [k]: e.target.value })}
-                inputMode="decimal" aria-label={label} className={edgeInput} />
-            </div>
-          ))}
-          </div>
-          <button onClick={saveOps} disabled={pending}
-            className="h-[60px] rounded-[18px] bg-panel2 text-accent text-[19px] font-bold hover:bg-pinksoft disabled:opacity-45 shrink-0">
+        <Section title="مهلة التوريد وطلب الخامات">
+          <DataTable head={["الإعداد", "الحالة", "القيمة"]}>
+            {([
+              ["leadDays", "مهلة التوريد (يوم)", "مثال: ٣"],
+              ["leadSigmaDays", "تذبذب المهلة (يوم)", "مثال: ١"],
+              ["serviceLevel", "مستوى الخدمة (٪)", "مثال: ٩٥"],
+              ["orderCost", "تكلفة طلب الشراء (ج)", "مثال: ٢٠٠"],
+              ["holding", "الاحتفاظ بالمخزون (٪/سنة)", "مثال: ٢٥"],
+              ["shelfLife", "صلاحية الخامات (يوم)", "مثال: ٣٠"],
+              ["packQty", "حجم عبوة الشراء (وحدة)", "مثال: ٢٥"],
+            ] as const).map(([k, label, ph]) => {
+              const isSet = Boolean(settingOf({ leadDays: "ops.leadDays", leadSigmaDays: "ops.leadSigmaDays",
+                serviceLevel: "ops.serviceLevel", orderCost: "ops.orderCostPiasters",
+                holding: "ops.holdingRateBpsPerYear", shelfLife: "ops.ingredientShelfLifeDays",
+                packQty: "ops.packQtyMilli" }[k]));
+              return (
+                <tr key={k}>
+                  <td className="font-semibold">{label}</td>
+                  <td>
+                    <StatusBadge tone={isSet ? "success" : "warn"}>
+                      {isSet ? "مضبوطة" : "لسه مش مضبوطة"}
+                    </StatusBadge>
+                  </td>
+                  <td>
+                    <input value={ops[k]} placeholder={ph} inputMode="decimal"
+                      aria-label={label} className={edgeInput}
+                      onChange={(e) => setOps({ ...ops, [k]: e.target.value })} />
+                  </td>
+                </tr>
+              );
+            })}
+          </DataTable>
+          <button onClick={saveOps} disabled={pending} className="btn btn-primary mt-4">
             احفظ إعدادات التشغيل
           </button>
-        </div>
-      </Panel>
+        </Section>
       )}
 
-      {tab === "privacy" && (
-      <Panel className="min-h-0">
-        <PanelTitle title="الخصوصية والتدقيق" />
-        <div className="px-5 sm:px-7 pb-6 flex flex-col gap-3">
-          <div className="flex flex-col min-[560px]:flex-row min-[560px]:items-center gap-3 min-[560px]:gap-5 rounded-[22px] bg-panel2 px-5 sm:px-6 py-4 shrink-0">
-            <div className="flex-1 min-w-0">
-              <div className="text-[22px] font-bold leading-snug">أرقام عملاء التورت</div>
-              <div className="text-[16px] text-grey mt-1">المسح بعد التسليم <b className="text-ink">{ar(180)} يوم</b> · الطلب نفسه بيبقى للحسابات · اللي بيتمسح الرقم بس + تدقيق</div>
-            </div>
-            <button disabled={pending} onClick={() => setGate({ title: "مسح أرقام العملاء القديمة",
-              action: "settings",
-              exec: (token) => run(() => anonymizeOldPhonesAction(180, token)) })}
-              className="h-[56px] px-6 rounded-[16px] bg-panel text-accent text-[18px] font-bold whitespace-nowrap shrink-0 w-full min-[560px]:w-auto hover:bg-pinksoft disabled:opacity-45">
-              نفّذ المسح
-            </button>
-          </div>
-          <div className="flex flex-col min-[560px]:flex-row min-[560px]:items-center gap-3 min-[560px]:gap-5 rounded-[22px] bg-panel2 px-5 sm:px-6 py-4 shrink-0">
-            <div className="flex-1 min-w-0">
-              <div className="text-[22px] font-bold leading-snug">كثافة اللمس</div>
-              <div className="text-[16px] text-grey mt-1">الوضع <b className="text-ink">{touch ? "لمس — أزرار أكبر" : "تشغيل — كثافة عادية"}</b> · بيتحفظ على الجهاز ده</div>
-            </div>
-            <button role="switch" aria-checked={touch} onClick={toggleTouch}
-              className="h-[56px] px-6 rounded-[16px] bg-panel text-accent text-[18px] font-bold whitespace-nowrap shrink-0 w-full min-[560px]:w-auto hover:bg-pinksoft">
-              {touch ? "شغّالة" : "شغّلها"}
-            </button>
-          </div>
-          <div className="flex items-center gap-3 sm:gap-5 rounded-[22px] bg-panel2 px-4 sm:px-6 py-4 shrink-0">
-            <div className="flex-1 min-w-0">
-              <div className="text-[22px] font-bold leading-snug">سجل التدقيق</div>
-              <div className="text-[16px] text-grey mt-1">{ar(data.audit[0]?.seq ?? 0)} حدث · مربوط بسلسلة · {data.demoData ? "بيانات تجريبية للعرض — الأسعار الحقيقية لسه ما اتسجلتش" : "تشغيل حقيقي — دي بيانات المحل الفعلية"}</div>
-            </div>
-            <div className="text-end shrink-0">
-              <div className="text-[15px] text-grey">حد الهالك</div>
-              <div className="text-[26px] font-bold text-accent whitespace-nowrap leading-none mt-1">{pct(data.wasteLimitBps / 100)}</div>
-            </div>
-          </div>
-
-          {data.deadLetters.length > 0 && (<>
-          <h3 className="text-[22px] font-bold leading-snug pt-3">فواتير أوفلاين مستنية مراجعة</h3>
-          {data.deadLetters.map((d) => (
-            <div key={d.id} className="rounded-[18px] bg-panel2 px-6 py-5 shrink-0">
-              <div data-no-i18n className="text-[19px] font-semibold leading-snug">{d.error}</div>
-              <div className="text-[17px] text-grey mt-2 leading-relaxed">
-                <span data-no-i18n>{d.userName}{d.branchName ? ` · ${d.branchName}` : ""}</span> · {egp(d.totalPiasters)} · محاولات {ar(d.attempts)}
+      {tab === "privacy" && (<>
+        <Section title="الخصوصية">
+          <dl className="flex flex-col divide-y divide-hairline">
+            <div className="flex flex-wrap items-center gap-3 py-3">
+              <div className="flex-1 min-w-[min(260px,100%)]">
+                <dt className="!text-base font-semibold text-ink">أرقام عملاء التورت</dt>
+                <dd className="!font-normal text-sm text-grey">
+                  المسح بعد التسليم <b className="text-ink">{ar(180)} يوم</b> · الطلب نفسه بيبقى للحسابات · اللي بيتمسح الرقم بس + تدقيق
+                </dd>
               </div>
-              <div className="flex flex-wrap gap-3 mt-4">
-                <button disabled={pending} onClick={() => setGate({ title: "إعادة فاتورة أوفلاين مرفوضة",
-                  action: "deadletter-review", binding: { entityId: d.id },
-                  exec: (token) => run(() => deadLetterRetryAction(d.id, token)) })}
-                  className="h-[52px] px-6 rounded-[14px] bg-accent text-onaccent text-[17px] font-bold disabled:opacity-45">حاول تاني</button>
-                <button disabled={pending} onClick={() => setGate({ title: "استبعاد فاتورة أوفلاين مرفوضة",
-                  action: "deadletter-review", binding: { entityId: d.id },
-                  exec: (token) => run(() => deadLetterDiscardAction(d.id, token)) })}
-                  className="h-[52px] px-6 rounded-[14px] bg-panel text-accent text-[17px] font-bold disabled:opacity-45">استبعدها</button>
+              <button disabled={pending} className="btn btn-ghost btn-sm"
+                onClick={() => setGate({ title: "مسح أرقام العملاء القديمة",
+                  action: "settings",
+                  exec: (token) => run(() => anonymizeOldPhonesAction(180, token)) })}>
+                نفّذ المسح
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 py-3">
+              <div className="flex-1 min-w-[min(260px,100%)]">
+                <dt className="!text-base font-semibold text-ink">كثافة اللمس</dt>
+                <dd className="!font-normal text-sm text-grey">
+                  الوضع <b className="text-ink">{touch ? "لمس — أزرار أكبر" : "تشغيل — كثافة عادية"}</b> · بيتحفظ على الجهاز ده
+                </dd>
               </div>
+              <button role="switch" aria-checked={touch} onClick={toggleTouch}
+                className="btn btn-ghost btn-sm">
+                {touch ? "شغّالة" : "شغّلها"}
+              </button>
             </div>
-          ))}
-          </>)}
+          </dl>
+          <p className="text-sm text-grey mt-3">المالك <b className="text-ink">كل حاجة</b> · المدير <b className="text-ink">اعتماد</b> · المصنع <b className="text-ink">إنتاج</b> · الكاشير <b className="text-ink">بيع بحدوده</b></p>
+        </Section>
 
-          <details className="rounded-[20px] bg-panel2 px-5 sm:px-6 py-2">
-            <summary className="min-h-[52px] flex items-center cursor-pointer list-none text-[19px] font-bold">
-              آخر أحداث التدقيق · {ar(Math.min(10, data.audit.length))}</summary>
-            <div className="flex flex-col gap-3 pb-5 pt-2">
-              <ShowMore initial={5}>{data.audit.slice(0, 10).map((a) => (
-                <div key={a.seq} className="flex items-center gap-3 sm:gap-5 rounded-[18px] bg-panel px-4 sm:px-5 py-4">
-                  <div className="flex-1 min-w-0">
-                    <div data-no-i18n className="text-[18px] font-semibold leading-snug">{a.summary}</div>
-                    <div className="text-[16px] text-grey mt-1">{new Date(a.createdAt).toLocaleDateString(locale === "en" ? "en-GB" : "ar-EG")}</div>
-                  </div>
-                  <div className="text-[18px] font-bold text-grey whitespace-nowrap shrink-0">#{ar(a.seq)}</div>
-                </div>
-              ))}</ShowMore>
-              {data.audit.length === 0 && (
-                <div className="rounded-[18px] bg-panel px-6 py-5 text-[18px] text-grey">لسه مفيش أحداث تدقيق.</div>
-              )}
-            </div>
-          </details>
-          <p className="text-[17px] text-grey">المالك <b className="text-ink">كل حاجة</b> · المدير <b className="text-ink">اعتماد</b> · المصنع <b className="text-ink">إنتاج</b> · الكاشير <b className="text-ink">بيع بحدوده</b></p>
-        </div>
-      </Panel>
-      )}
-    {gate && <PinGate title={gate.title} action={gate.action} binding={gate.binding}
-      onClose={() => setGate(null)}
-      onToken={(token) => { const g = gate; setGate(null); g.exec(token); }} />}
+        {data.deadLetters.length > 0 && (
+          <Section title="فواتير أوفلاين مستنية مراجعة">
+            <DataTable head={["الخطأ", "المستخدم والفرع", "الإجمالي", "محاولات", "", ""]}>
+              {data.deadLetters.map((d) => (
+                <tr key={d.id}>
+                  <td><span data-no-i18n>{d.error}</span></td>
+                  <td><span data-no-i18n>{d.userName}{d.branchName ? ` · ${d.branchName}` : ""}</span></td>
+                  <td className="whitespace-nowrap"><b>{egp(d.totalPiasters)} ج</b></td>
+                  <td>{ar(d.attempts)}</td>
+                  <td className="whitespace-nowrap">
+                    <button disabled={pending} className="btn btn-primary btn-sm"
+                      onClick={() => setGate({ title: "إعادة فاتورة أوفلاين مرفوضة",
+                        action: "deadletter-review", binding: { entityId: d.id },
+                        exec: (token) => run(() => deadLetterRetryAction(d.id, token)) })}>
+                      حاول تاني
+                    </button>
+                  </td>
+                  <td className="whitespace-nowrap">
+                    <RowMenu label="أكشنز تانية للفاتورة">
+                      <MenuItem danger onClick={() => { closeMenus();
+                        setGate({ title: "استبعاد فاتورة أوفلاين مرفوضة",
+                          action: "deadletter-review", binding: { entityId: d.id },
+                          exec: (token) => run(() => deadLetterDiscardAction(d.id, token)) }); }}>
+                        استبعدها
+                      </MenuItem>
+                    </RowMenu>
+                  </td>
+                </tr>
+              ))}
+            </DataTable>
+          </Section>
+        )}
+
+        <Section title="سجل التدقيق"
+          sub={`${ar(data.audit[0]?.seq ?? 0)} حدث · مربوط بسلسلة · ${data.demoData ? "بيانات تجريبية للعرض — الأسعار الحقيقية لسه ما اتسجلتش" : "تشغيل حقيقي — دي بيانات المحل الفعلية"} · حد الهالك ${pct(data.wasteLimitBps / 100)}`}>
+          <DataTable head={["الحدث", "التاريخ", "رقمه"]}
+            empty={data.audit.length === 0 ? "لسه مفيش أحداث تدقيق." : undefined}>
+            {data.audit.slice(0, 10).map((a) => (
+              <tr key={a.seq}>
+                <td><span data-no-i18n>{a.summary}</span></td>
+                <td className="whitespace-nowrap text-grey">
+                  {new Date(a.createdAt).toLocaleDateString(locale === "en" ? "en-GB" : "ar-EG")}
+                </td>
+                <td className="whitespace-nowrap text-grey">#{ar(a.seq)}</td>
+              </tr>
+            ))}
+          </DataTable>
+        </Section>
+      </>)}
+
+      {gate && <PinGate title={gate.title} action={gate.action} binding={gate.binding}
+        onClose={() => setGate(null)}
+        onToken={(token) => { const g = gate; setGate(null); g.exec(token); }} />}
     </div>
   );
 }
 
-/** أسعار الأصناف — صفحة الأصناف والأسعار المستقلة (ثورة ٦٩).
- *  قائمة واسعة: كل صنف صف كبير بسعره الحالي وحقل السعر الجديد،
- *  حفظ واحد ببوابة رقم سري زي ما كان. */
+/** أسعار الأصناف — صفحة الأصناف والأسعار المستقلة: جدول، كل صنف
+ *  بسعره الحالي وحقل السعر الجديد، حفظ واحد ببوابة رقم سري. */
 export function PricesPanel({ data, notify }: { data: Snapshot; notify: Notify }) {
   const [priceEdits, setPriceEdits] = useState<Record<string, string>>({});
   const [gate, setGate] = useState<null | { title: string; action: string;
     binding?: { entityId?: string; amountPiasters?: number; payloadHash?: string };
     exec: (token: string) => void }>(null);
   const { pending, run } = useAction(notify);
+  const [shown, setShown] = useState(30);
   const dirty = Object.values(priceEdits).filter(Boolean).length;
+  const active = data.products.filter((p) => p.active);
   const save = () => {
     const bad = data.products.some((p) => priceEdits[p.id]
       && (!moneyOk(priceEdits[p.id]) || piastersOf(priceEdits[p.id]) <= 0));
@@ -444,33 +467,36 @@ export function PricesPanel({ data, notify }: { data: Snapshot; notify: Notify }
         () => setPriceEdits({})) });
   };
   return (
-    <Panel>
-      <PanelTitle title="أسعار الأصناف" />
-      <div className="px-5 sm:px-7 pb-6 grid grid-cols-1 lg:grid-cols-2 gap-3 items-stretch">
-        <ShowMore initial={12}>{data.products.filter((p) => p.active).map((p) => (
-          <div key={p.id} className="flex items-center gap-4 rounded-[22px] bg-panel2 px-5 sm:px-6 py-4 h-full">
-            <div className="flex-1 min-w-0">
-              <div className="text-[22px] font-bold leading-snug">{p.name}</div>
-              <div className="text-[16px] font-semibold text-accent mt-1">لكل {unitLabel(p.sellBy)} · الحالي {egp(p.pricePiasters)} ج</div>
-            </div>
-            <input value={priceEdits[p.id] ?? ""} placeholder={ar(p.pricePiasters / 100)}
-              onChange={(e) => setPriceEdits({ ...priceEdits, [p.id]: e.target.value })}
-              inputMode="decimal" aria-label={`سعر ${p.name} الجديد (ج)`} className={edgeInput} />
-          </div>
-        ))}</ShowMore>
-      </div>
-      <div className="px-5 sm:px-7 pb-6">
-        {dirty > 0 && (
-          <p className="text-[17px] text-grey mb-4">تعديلات مستنية <b className="text-ink">{ar(dirty)}</b> · الحفظ كله مع بعض بضغطة واحدة</p>
-        )}
-        <button onClick={save} disabled={pending || dirty === 0}
-          className="w-full h-[68px] rounded-[18px] bg-accent text-onaccent text-[22px] font-bold ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none">
-          {pending ? "بيحفظ…" : "احفظ الأسعار"}
+    <Section title="أسعار الأصناف">
+      <DataTable head={["الصنف", "لكل", "السعر الحالي", "سعر جديد (ج)"]}
+        empty={active.length === 0 ? "مفيش أصناف نشطة." : undefined}>
+        {active.slice(0, shown).map((p) => (
+          <tr key={p.id}>
+            <td className="font-semibold">{p.name}</td>
+            <td>{unitLabel(p.sellBy)}</td>
+            <td className="whitespace-nowrap">{egp(p.pricePiasters)} ج</td>
+            <td>
+              <input value={priceEdits[p.id] ?? ""} placeholder={ar(p.pricePiasters / 100)}
+                inputMode="decimal" aria-label={`سعر ${p.name} الجديد (ج)`} className={edgeInput}
+                onChange={(e) => setPriceEdits({ ...priceEdits, [p.id]: e.target.value })} />
+            </td>
+          </tr>
+        ))}
+      </DataTable>
+      {active.length > shown && (
+        <button className="btn btn-quiet btn-sm mt-3" onClick={() => setShown((v) => v + 30)}>
+          شوف الباقي — لسه {ar(active.length - shown)}
         </button>
-      </div>
+      )}
+      {dirty > 0 && (
+        <p className="text-sm text-grey mt-4">تعديلات مستنية <b className="text-ink">{ar(dirty)}</b> · الحفظ كله مع بعض بضغطة واحدة</p>
+      )}
+      <button onClick={save} disabled={pending || dirty === 0} className="btn btn-primary mt-4">
+        {pending ? "بيحفظ…" : "احفظ الأسعار"}
+      </button>
       {gate && <PinGate title={gate.title} action={gate.action} binding={gate.binding}
         onClose={() => setGate(null)}
         onToken={(token) => { const g = gate; setGate(null); g.exec(token); }} />}
-    </Panel>
+    </Section>
   );
 }

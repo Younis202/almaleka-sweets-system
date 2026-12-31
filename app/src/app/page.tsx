@@ -1,11 +1,10 @@
+import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/infra/auth";
-import { loadSnapshot } from "@/lib/infra/queries";
-import Shell from "@/components/shell";
+import { homeFor } from "@/lib/home";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
   const user = await requireUser();
-  const data = await loadSnapshot(user);
-  return <Shell data={data} />;
+  redirect(homeFor(user.role));
 }

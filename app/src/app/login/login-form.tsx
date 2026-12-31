@@ -44,22 +44,22 @@ export default function LoginForm({ demoRoles = [], needsBootstrap }:
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
-  const keyCls = "h-[clamp(50px,6.8vh,66px)] bg-panel rounded-[18px] text-[30px] font-bold ds-elev-card hover:bg-pinksoft disabled:opacity-40";
+  const keyCls = "h-[clamp(50px,6.8vh,66px)] bg-panel rounded-xl text-3xl font-bold ds-elev-card hover:bg-pinksoft disabled:opacity-40";
   return (
     <div data-theme={theme} className="relative min-h-[100dvh] bg-porcelain text-ink grid place-items-center px-0 sm:px-6 py-0 sm:py-8">
       {/* لوح واحد متوازن في نص الشاشة: مارون على قد محتواه،
           والفورم هو البطل — مفيش نصف فاضي عملاق */}
-      <div className="w-full max-w-[1180px] grid grid-cols-1 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] bg-panel sm:rounded-[32px] ds-elev-panel overflow-hidden">
+      <div className="w-full max-w-[1180px] grid grid-cols-1 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] bg-panel sm:rounded-2xl ds-elev-panel overflow-hidden">
       <section className="bg-brand text-white px-6 sm:px-10 py-6 lg:py-10 flex flex-col gap-6 lg:justify-between">
         <div className="flex items-center justify-between gap-4">
-          <span className="inline-flex items-center gap-3 text-[22px] font-semibold"><Crown size={28}/> الملكة</span>
-          <span data-no-i18n className="text-[16px] font-semibold text-white/70">نسخة {APP_VERSION}</span>
+          <span className="inline-flex items-center gap-3 text-2xl font-semibold"><Crown size={28}/> الملكة</span>
+          <span data-no-i18n className="text-base font-semibold text-white/70">نسخة {APP_VERSION}</span>
         </div>
         <div className="flex lg:flex-col items-center lg:items-start gap-4 lg:gap-6">
           <Crown size={56} strokeWidth={1.4} className="shrink-0" />
           <p className="text-[clamp(30px,6vw,54px)] font-bold leading-[1.2]">حلواني الملكة</p>
         </div>
-        {demo && <p className="text-[18px] font-semibold text-white/85">بيانات تجريبية للعرض</p>}
+        {demo && <p className="text-lg font-semibold text-white/85">بيانات تجريبية للعرض</p>}
       </section>
 
       {/* الفورم: كود + رقم + كيباد */}
@@ -79,37 +79,37 @@ export default function LoginForm({ demoRoles = [], needsBootstrap }:
           {demoRoles.map((r) => (
             <button key={r.code} onClick={() => { setCode(r.code); setPin(r.pin); setError(""); }}
               aria-pressed={code === r.code}
-              className={`min-h-[52px] px-2 rounded-full text-[17px] sm:text-[18px] leading-tight font-bold ds-elev-card ${code === r.code ? "bg-accent text-onaccent" : "bg-panel text-ink hover:bg-pinksoft"}`}>{r.label}</button>
+              className={`min-h-[52px] px-2 rounded-full text-base sm:text-lg leading-tight font-bold ds-elev-card ${code === r.code ? "bg-accent text-onaccent" : "bg-panel text-ink hover:bg-pinksoft"}`}>{r.label}</button>
           ))}
         </div>}
         <label className="block mt-7 [@media(max-height:820px)]:mt-4">
-          <span className="block text-[19px] font-semibold text-grey mb-3">كود الموظف</span>
+          <span className="block text-lg font-semibold text-grey mb-3">كود الموظف</span>
           <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="username"
             placeholder="مثال: matafi1" dir="ltr" aria-label="كود الموظف"
             onKeyDown={(e) => e.key === "Enter" && submit()}
-            className="w-full h-[62px] [@media(max-height:820px)]:h-[54px] px-7 rounded-[18px] bg-panel ds-elev-card outline-none text-[24px] font-semibold placeholder:text-faint focus:ring-[3px] focus:ring-accentlight/50" />
+            className="w-full h-[62px] [@media(max-height:820px)]:h-[54px] px-7 rounded-xl bg-panel ds-elev-card outline-none text-2xl font-semibold placeholder:text-faint focus:ring-[3px] focus:ring-accentlight/50" />
         </label>
         <div className="mt-6 [@media(max-height:820px)]:mt-3">
-          <span className="block text-[19px] font-semibold text-grey">الرقم السري</span>
+          <span className="block text-lg font-semibold text-grey">الرقم السري</span>
           <div className="flex gap-3.5 h-14 items-center mt-2" aria-label="الرقم المدخل">
             {Array.from({ length: Math.max(4, pin.length) }).map((_, i) => (
               <i key={i} className={`w-[18px] h-[18px] rounded-full ${pin.length > i ? "bg-accent" : "bg-faint/40"}`} />
             ))}
           </div>
-          {error ? <p role="alert" className="text-[18px] font-semibold text-danger min-h-7 leading-relaxed">{error}</p>
-            : <p className="min-h-7 text-[18px] text-grey">{pending ? "بيتحقق…" : ""}</p>}
+          {error ? <p role="alert" className="text-lg font-semibold text-danger min-h-7 leading-relaxed">{error}</p>
+            : <p className="min-h-7 text-lg text-grey">{pending ? "بيتحقق…" : ""}</p>}
         </div>
         <div className="grid grid-cols-3 gap-3 sm:gap-4 mt-3 sm:mt-4">
           {["1","2","3","4","5","6","7","8","9"].map((d) => (
             <button key={d} onClick={() => press(d)} disabled={pending} className={keyCls}>{arFor(locale, d)}</button>
           ))}
           <button onClick={() => setPin((p) => p.slice(0, -1))} disabled={pending}
-            className="h-[clamp(50px,6.8vh,66px)] bg-panel rounded-[18px] text-[clamp(20px,5vw,26px)] font-bold ds-elev-card hover:bg-pinksoft disabled:opacity-40">مسح</button>
+            className="h-[clamp(50px,6.8vh,66px)] bg-panel rounded-xl text-[clamp(20px,5vw,26px)] font-bold ds-elev-card hover:bg-pinksoft disabled:opacity-40">مسح</button>
           <button onClick={() => press("0")} disabled={pending} className={keyCls}>{arFor(locale, 0)}</button>
           <button onClick={submit} disabled={pending || !code.trim() || pin.length < 4}
-            className="h-[clamp(50px,6.8vh,66px)] bg-accent text-onaccent rounded-[18px] ds-press text-[clamp(21px,5.5vw,28px)] font-bold hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-40">دخول</button>
+            className="h-[clamp(50px,6.8vh,66px)] bg-accent text-onaccent rounded-xl ds-press text-[clamp(21px,5.5vw,28px)] font-bold hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-40">دخول</button>
         </div>
-        {needsBootstrap && <p role="status" className="mt-6 rounded-[18px] bg-panel2 px-6 py-5 text-[18px] leading-relaxed">
+        {needsBootstrap && <p role="status" className="mt-6 rounded-xl bg-panel2 px-6 py-5 text-lg leading-relaxed">
           لسه مفيش مستخدمين — أول مالك بيتعمل مرة واحدة من الخادم بأمر الإعداد، وبعدها الدخول من هنا.</p>}
 
       </section>

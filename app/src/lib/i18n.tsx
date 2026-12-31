@@ -588,13 +588,13 @@ export function I18nProvider({ children, initialLocale = "ar" }:
         <div data-no-i18n role="status" aria-live="polite" dir={switching === "en" ? "ltr" : "rtl"}
           className="fixed inset-0 z-[90] grid place-items-center bg-porcelain text-ink">
           <div className="flex flex-col items-center gap-7">
-            <span className="w-[104px] h-[104px] rounded-[28px] bg-brand text-white grid place-items-center ds-press-lg animate-pulse">
+            <span className="w-[104px] h-[104px] rounded-2xl bg-brand text-white grid place-items-center ds-press-lg animate-pulse">
               <Crown size={52} />
             </span>
-            <span className="text-[34px] font-bold leading-none">
+            <span className="text-3xl font-bold leading-none">
               {switching === "en" ? "Almaleka" : "الملكة"}
             </span>
-            <span className="text-[19px] font-semibold text-grey -mt-3">
+            <span className="text-lg font-semibold text-grey -mt-3">
               {switching === "en" ? "Switching to English…" : "بنبدّل للعربي…"}
             </span>
             <span className="block w-[240px] h-[10px] rounded-full bg-panel2 overflow-hidden" aria-hidden>
@@ -612,16 +612,16 @@ export function LanguageToggle({ className = "", rail = false }: { className?: s
   const label = locale === "ar" ? "English" : "العربية";
   if (rail) return (
     <button data-no-i18n onClick={toggle} title={label} aria-label={label}
-      className={`rounded-[20px] grid place-items-center bg-panel2 text-grey hover:text-ink shrink-0 ${className}`}>
+      className={`rounded-xl grid place-items-center bg-panel2 text-grey hover:text-ink shrink-0 ${className}`}>
       <span className="flex flex-col items-center gap-0.5">
         <Languages size={24} />
-        <span className="text-[16px] font-bold leading-none">{locale === "ar" ? "EN" : "ع"}</span>
+        <span className="text-base font-bold leading-none">{locale === "ar" ? "EN" : "ع"}</span>
       </span>
     </button>
   );
   return (
     <button data-no-i18n onClick={toggle} title={label} aria-label={label}
-      className={`inline-flex items-center gap-2.5 h-[54px] px-6 rounded-full bg-panel text-ink text-[18px] font-bold ds-elev-card hover:text-accent ${className}`}>
+      className={`inline-flex items-center gap-2.5 h-[54px] px-6 rounded-full bg-panel text-ink text-lg font-bold ds-elev-card hover:text-accent ${className}`}>
       <Languages size={21} /> {locale === "ar" ? "EN" : "عربي"}
     </button>
   );

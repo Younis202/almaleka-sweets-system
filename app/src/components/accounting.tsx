@@ -1,17 +1,21 @@
 "use client";
-/** المحاسبة والأجهزة وETA — مخطط ١٤: ٣ ألواح: ميزان مراجعة صفوف كبيرة
- *  (متوازن مارون) وآخر القيود، ETA بحقول كبيرة وحفظ، وأجهزة صفوف
- *  بتوصيل وبديل يدوي. ETA بحالتها الصريحة من غير ادعاء تكامل. */
-import { useState } from "react";
+/** المحاسبة والأجهزة — ٤ تابات: قيود (ميزان مراجعة + آخر القيود +
+ *  تكاليف مستحقة) / موردون / أجهزة / فاتورة إلكترونية (بيانات التسجيل
+ *  وطابور الإرسال والمستندات — مكانها الواحد هنا). جداول حقيقية،
+ *  والمارون للـprimary بس. ETA بحالتها الصريحة من غير ادعاء تكامل. */
+import { useEffect, useState, type ReactNode } from "react";
 import type { Snapshot } from "@/lib/types";
-import { ar, egp, formatLocale, parseNum } from "@/lib/format";
-import { Panel, PinGate, bigInput, useIdempotencyKey, BigField , PanelTitle , ShowMore } from "./shared";
+import { ar, egp, formatLocale } from "@/lib/format";
+import { PinGate, useIdempotencyKey } from "./shared";
+import { Section, StatStrip, StatusBadge, DataTable, Tabs } from "./ui";
 import { moneyOk, piastersOf } from "./money-input";
 import { DEFAULT_DEVICES, connectSerialScale, escposReceipt } from "@/lib/domain/devices";
 import { etaStatus } from "@/lib/domain/accounting";
-import { conversionSettleAction, settingsBatchAction } from "@/app/actions";
+import {
+  conversionSettleAction, settingsBatchAction,
+  etaQueueAction, etaRetryAction, etaRetryQueueAction,
+} from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
-
 
 const DEVICE_SUB: Record<string, string> = {
   scale: "على الميزان · USB تسلسلي — وبديله وزن يدوي",
@@ -22,6 +26,24 @@ const DEVICE_SUB: Record<string, string> = {
 const DEVICE_BTN: Record<string, string> = {
   scale: "وصّل الميزان", printer: "اختبر الطباعة", drawer: "اختبر الدرج",
 };
+type BadgeTone = "muted" | "danger" | "warn" | "success" | "info" | "accent";
+const ETA_DOC: Record<string, { label: string; tone: BadgeTone }> = {
+  QUEUED: { label: "في الطابور", tone: "warn" },
+  READY: { label: "جاهزة", tone: "info" },
+  SUBMITTED: { label: "اتبعتت", tone: "success" },
+  FAILED: { label: "فشلت", tone: "danger" },
+};
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="block min-w-0">
+      <span className="block text-sm font-semibold text-grey mb-1.5">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+type Tab = "journals" | "suppliers" | "devices" | "eta";
 
 export default function Accounting({ data, notify }: { data: Snapshot; notify: Notify }) {
   const trial = data.accounting.trial;
@@ -43,8 +65,31 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
     binding?: { entityId?: string; amountPiasters?: number; payloadHash?: string };
     exec: (token: string) => void }>(null);
   const [settle, setSettle] = useState({ amount: "", method: "CASH", branchId: "" });
-  const [tab, setTab] = useState<"trial" | "eta" | "settle" | "devices">("trial");
+  const [tab, setTabState] = useState<Tab>("journals");
+  const [journalsShown, setJournalsShown] = useState(15);
+  const [docsShown, setDocsShown] = useState(15);
+  const setTab = (t: Tab) => { setTabState(t); try { history.replaceState(null, "", `#accounting/${t}`); } catch {} };
+  useEffect(() => {
+    const fromHash = () => {
+      const t = location.hash.split("/")[1] as Tab | undefined;
+      if (t && ["journals", "suppliers", "devices", "eta"].includes(t)) setTabState(t);
+    };
+    fromHash(); window.addEventListener("hashchange", fromHash);
+    return () => window.removeEventListener("hashchange", fromHash);
+  }, []);
   const eta = etaStatus({ taxId: taxId || null, branchCode: branchCode || null, activityCode: activityCode || null, certificateReady: cert, itemCodesRegistered: itemCodes });
+  const etaDocs = data.growth.eta;
+  const etaReady = Boolean(setting("eta.taxId") && setting("eta.branchCode")
+    && setting("eta.activityCode") && setting("eta.cert") === "1"
+    && setting("eta.itemCodes") === "1"
+    && setting("eta.governate") && setting("eta.regionCity"));
+
+  const suppliers = data.ops.supplierBalances;
+  const supplierDue = suppliers.filter((s) => s.duePiasters > 0)
+    .reduce((a, s) => a + s.duePiasters, 0);
+  const supplierCredit = suppliers.filter((s) => s.duePiasters < 0)
+    .reduce((a, s) => a - s.duePiasters, 0);
+  const supplierInfo = (id: string) => data.suppliers.find((s) => s.id === id);
 
   const testPrinter = async () => {
     const nav = navigator as unknown as { usb?: { requestDevice(o: object): Promise<unknown> } };
@@ -61,166 +106,90 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
     return () => notify(`أمر فتح الدرج جاهز (${ar(escposReceipt([], true).length)} بايت) وبيتبعت مع الطباعة`);
   };
 
-  return (<>
+  return (
     <div className="flex flex-col gap-5">
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5" role="tablist" aria-label="المحاسبة والأجهزة">
-        {([["trial", "ميزان المراجعة"], ["eta", "الفاتورة الإلكترونية"], ["settle", "تكاليف مستحقة"], ["devices", "الأجهزة"]] as const).map(([k, label]) => (
-          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-            className={`min-h-[52px] px-3 rounded-full text-[17px] leading-snug ${tab === k ? "bg-accent text-onaccent font-bold ds-elev-accent" : "bg-panel font-semibold hover:text-accent"}`}>
-            {label}</button>
-        ))}
-      </div>
-      {tab === "trial" && (
-      <Panel className="min-h-0">
-        <PanelTitle title="ميزان المراجعة" />
-        <div className="px-5 sm:px-7 pb-6 flex flex-col gap-3">
-          <div className={`rounded-[22px] px-6 py-5 shrink-0 ${balanced ? "bg-pinksoft ring-2 ring-accent/35" : "bg-panel2"}`}>
-            <div className={`text-[26px] font-bold leading-snug ${balanced ? "" : "text-danger"}`}>
-              {balanced ? "متوازن ✓" : "في فرق"}
-            </div>
-            <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mt-4 items-stretch">
-              {[["مدين", `${egp(debit)} ج`], ["دائن", `${egp(credit)} ج`],
-                ["قيود مسجلة", ar(data.accounting.journalCount)],
-                ["معروض تحت", `آخر ${ar(data.accounting.journals.length)}`]].map(([l, v]) => (
-                <div key={l} className="rounded-[18px] bg-panel px-5 py-4 h-full min-w-0">
-                  <div className="text-[16px] text-grey">{l}</div>
-                  <div className="text-[24px] font-bold mt-1.5 leading-none">{v}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 items-stretch">
-          <ShowMore initial={8}>{trial.map((r) => {
-            const side = r.debitPiasters >= r.creditPiasters ? "مدين" : "دائن";
-            return (
-              <div key={r.account} className="flex items-center gap-4 rounded-[20px] bg-panel2 px-5 sm:px-6 py-4 h-full">
-                <div className="flex-1 min-w-0">
-                  <div className="text-[21px] font-bold leading-snug">{r.account}</div>
-                  <div className="text-[16px] text-grey mt-1">رصيد {side}</div>
-                </div>
-                <div className="text-[25px] font-bold text-accent whitespace-nowrap shrink-0">
-                  {egp(Math.abs(r.debitPiasters - r.creditPiasters))} ج
-                </div>
-              </div>
-            );
-          })}</ShowMore>
-          </div>
-          <details className="rounded-[20px] bg-panel2 px-5 sm:px-6 py-2">
-            <summary className="min-h-[52px] flex items-center cursor-pointer list-none text-[19px] font-bold">
-              آخر القيود · {ar(data.accounting.journals.length)}</summary>
-            <div className="flex flex-col gap-3 pb-5 pt-2">
-              <ShowMore initial={6}>{data.accounting.journals.map((j) => (
-                <div key={j.id} className="flex items-center gap-4 rounded-[18px] bg-panel px-5 py-4">
-                  <div className="flex-1 min-w-0">
-                    <div data-no-i18n className="text-[18px] font-semibold leading-snug">{j.summary}</div>
-                    <div className="text-[16px] text-grey mt-1">{new Date(j.createdAt).toLocaleDateString(formatLocale() === "en" ? "en-GB" : "ar-EG")}</div>
-                  </div>
-                  <div className="text-[21px] font-bold whitespace-nowrap shrink-0">{egp(j.totalPiasters)} ج</div>
-                </div>
-              ))}</ShowMore>
-              {data.accounting.journals.length === 0 && (
-                <div className="rounded-[18px] bg-panel px-6 py-5 text-[18px] text-grey">لسه مفيش قيود — أول بيع هيعمل أول قيد.</div>
-              )}
-            </div>
-          </details>
-        </div>
-      </Panel>
-      )}
+      <Tabs value={tab} onChange={setTab} options={[
+        { value: "journals", label: "القيود", count: data.accounting.journalCount || undefined },
+        { value: "suppliers", label: "الموردون",
+          count: suppliers.filter((s) => s.duePiasters > 0).length || undefined },
+        { value: "devices", label: "الأجهزة" },
+        { value: "eta", label: "الفاتورة الإلكترونية", count: etaDocs.failed || undefined },
+      ]} />
 
-      {tab === "eta" && (
-      <Panel className="min-h-0">
-        <PanelTitle title="الفاتورة الإلكترونية — ETA" />
-        <div className="px-5 sm:px-7 pb-6 flex flex-col gap-5">
-          <div className="rounded-[22px] bg-panel2 px-6 py-5 shrink-0">
-            <div className={`text-[26px] font-bold leading-snug ${eta.status === "غير مهيأة" ? "text-warn" : "text-accent"}`}>{eta.status}</div>
-            <div className="text-[17px] text-grey mt-2 leading-relaxed">
-              {eta.status === "غير مهيأة" ? "لسه ما اتسجلتش — مش بنوعد بامتثال" : "البيانات كاملة — لسه محتاجة اختبار فعلي قبل أي إرسال"}
-            </div>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-          <BigField label="رقم التسجيل الضريبي">
-            <input value={taxId} onChange={(e) => setTaxId(e.target.value)} className={bigInput} placeholder="لسه ما اتسجلش" />
-          </BigField>
-          <BigField label="كود الفرع">
-            <input value={branchCode} onChange={(e) => setBranchCode(e.target.value)} className={bigInput} placeholder="—" />
-          </BigField>
-          <BigField label="كود النشاط">
-            <input value={activityCode} onChange={(e) => setActivityCode(e.target.value)} className={bigInput} placeholder="—" />
-          </BigField>
-          </div>
-          <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-5 shrink-0">
-            <BigField label="محافظة المُصدر">
-              <input value={governate} onChange={(e) => setGovernate(e.target.value)} className={bigInput} placeholder="من تسجيل المصلحة" />
-            </BigField>
-            <BigField label="مدينة / منطقة المُصدر">
-              <input value={regionCity} onChange={(e) => setRegionCity(e.target.value)} className={bigInput} placeholder="من تسجيل المصلحة" />
-            </BigField>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
-          <button role="switch" aria-checked={cert} onClick={() => setCert((v) => !v)}
-            className="flex items-center gap-4 rounded-[22px] bg-panel2 px-6 py-5 text-start h-full hover:bg-pinksoft">
-            <span className="flex-1 min-w-0">
-              <span className="block text-[22px] font-bold leading-snug">الشهادة الرقمية</span>
-              <span className="block text-[17px] text-grey mt-2">{cert ? "جاهزة ومتوصلة" : "لسه ما اتوصلتش"}</span>
-            </span>
-            <span className={`text-[19px] font-bold whitespace-nowrap shrink-0 ${cert ? "text-accent" : "text-grey"}`}>{cert ? "جاهزة ✓" : "لسه"}</span>
-          </button>
-          <button role="switch" aria-checked={itemCodes} onClick={() => setItemCodes((v) => !v)}
-            className="flex items-center gap-4 rounded-[22px] bg-panel2 px-6 py-5 text-start h-full hover:bg-pinksoft">
-            <span className="flex-1 min-w-0">
-              <span className="block text-[22px] font-bold leading-snug">أكواد الأصناف EGS/GS1</span>
-              <span className="block text-[17px] text-grey mt-2">{itemCodes ? "معتمدة على بوابة المصلحة" : "لسه ما اعتمدتش — الكود الداخلي مش GS1"}</span>
-            </span>
-            <span className={`text-[19px] font-bold whitespace-nowrap shrink-0 ${itemCodes ? "text-accent" : "text-grey"}`}>{itemCodes ? "معتمدة ✓" : "لسه"}</span>
-          </button>
-          </div>
-          <button disabled={pending}
-            onClick={() => {
-              if (!taxId && !branchCode && !activityCode && !cert && !itemCodes) { notify("اكتب رقم التسجيل الضريبي الأول — مفيش حاجة تتحفظ", true); return; }
-              if (taxId && !/^\d{9}$/.test(taxId)) { notify("رقم التسجيل الضريبي ٩ أرقام", true); return; }
-              const entries = [["eta.taxId", taxId], ["eta.branchCode", branchCode],
-                ["eta.activityCode", activityCode], ["eta.governate", governate],
-                ["eta.regionCity", regionCity], ["eta.cert", cert ? "1" : "0"],
-                ["eta.itemCodes", itemCodes ? "1" : "0"]]
-                .map(([key, value]) => ({ key, value }));
-              setGate({ title: "حفظ بيانات الفاتورة الإلكترونية", action: "settings",
-                binding: { entityId: "eta-settings" },
-                exec: (token) => run(() => settingsBatchAction(entries, token, "eta-settings")) });
-            }}
-            className="h-[68px] rounded-[18px] bg-accent text-onaccent text-[22px] font-bold ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 shrink-0">
-            احفظ
-          </button>
-          <p className="text-[17px] text-grey">الإرسال للمصلحة <b className="text-ink">بعد اكتمال البيانات</b> · قبل الإرسال <b className="text-ink">اختبار فعلي على جهاز المحل</b></p>
-        </div>
-      </Panel>
-      )}
+      {tab === "journals" && (<>
+        <StatStrip items={[
+          { label: "الحالة", value: balanced ? "متوازن ✓" : "في فرق",
+            tone: balanced ? "success" : "danger" },
+          { label: "مدين", value: `${egp(debit)} ج` },
+          { label: "دائن", value: `${egp(credit)} ج` },
+          { label: "قيود مسجلة", value: ar(data.accounting.journalCount) },
+        ]} />
 
-      {tab === "settle" && (
-      <Panel className="min-h-0">
-        <PanelTitle title="تكاليف إنتاج مستحقة" />
-        <div className="px-5 sm:px-7 pb-6 flex flex-col gap-5">
-          <div className="rounded-[22px] bg-pinksoft ring-2 ring-accent/35 px-6 py-5">
-            <div className="text-[17px] text-grey">المستحق دلوقتي · عمالة وتغليف ومصروفات من تشغيلات الإنتاج</div>
-            <div className="text-[40px] font-bold leading-none mt-3">{egp(data.conversionAccrualPiasters)} ج</div>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-end">
-          <BigField label="مبلغ السداد (ج)">
-            <input value={settle.amount} onChange={(e) => setSettle({ ...settle, amount: e.target.value })}
-              inputMode="decimal" className={bigInput} placeholder="٠" />
-          </BigField>
-            <BigField label="طريقة السداد">
-              <select value={settle.method} onChange={(e) => setSettle({ ...settle, method: e.target.value })}
-                className={`${bigInput} cursor-pointer`}>
+        <Section title="ميزان المراجعة">
+          <DataTable head={["الحساب", "مدين", "دائن", "الرصيد"]}
+            empty={trial.length === 0 ? "لسه مفيش أرصدة — أول بيع هيعمل أول قيد." : undefined}>
+            {trial.map((r) => {
+              const side = r.debitPiasters >= r.creditPiasters ? "مدين" : "دائن";
+              return (
+                <tr key={r.account}>
+                  <td className="font-semibold">{r.account}</td>
+                  <td className="whitespace-nowrap">{r.debitPiasters ? `${egp(r.debitPiasters)} ج` : "—"}</td>
+                  <td className="whitespace-nowrap">{r.creditPiasters ? `${egp(r.creditPiasters)} ج` : "—"}</td>
+                  <td className="whitespace-nowrap">
+                    <b>{egp(Math.abs(r.debitPiasters - r.creditPiasters))} ج</b>
+                    <span className="text-sm text-grey"> {side}</span>
+                  </td>
+                </tr>
+              );
+            })}
+          </DataTable>
+        </Section>
+
+        <Section title="آخر القيود"
+          sub={`معروض آخر ${ar(Math.min(journalsShown, data.accounting.journals.length))} من ${ar(data.accounting.journals.length)}`}>
+          <DataTable head={["القيد", "التاريخ", "الإجمالي"]}
+            empty={data.accounting.journals.length === 0
+              ? "لسه مفيش قيود — أول بيع هيعمل أول قيد." : undefined}>
+            {data.accounting.journals.slice(0, journalsShown).map((j) => (
+              <tr key={j.id}>
+                <td><span data-no-i18n>{j.summary}</span></td>
+                <td className="whitespace-nowrap text-grey">
+                  {new Date(j.createdAt).toLocaleDateString(formatLocale() === "en" ? "en-GB" : "ar-EG")}
+                </td>
+                <td className="whitespace-nowrap"><b>{egp(j.totalPiasters)} ج</b></td>
+              </tr>
+            ))}
+          </DataTable>
+          {data.accounting.journals.length > journalsShown && (
+            <button className="btn btn-quiet btn-sm mt-3"
+              onClick={() => setJournalsShown((v) => v + 15)}>
+              شوف الباقي — لسه {ar(data.accounting.journals.length - journalsShown)}
+            </button>
+          )}
+        </Section>
+
+        <Section title="تكاليف إنتاج مستحقة"
+          sub="عمالة وتغليف ومصروفات من تشغيلات الإنتاج">
+          <p className="text-sm text-grey">المستحق دلوقتي</p>
+          <p className="text-2xl font-bold mb-4">{egp(data.conversionAccrualPiasters)} ج</p>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+            <Field label="مبلغ السداد (ج)">
+              <input value={settle.amount} inputMode="decimal" placeholder="٠" className="w-full"
+                onChange={(e) => setSettle({ ...settle, amount: e.target.value })} />
+            </Field>
+            <Field label="طريقة السداد">
+              <select value={settle.method} className="w-full"
+                onChange={(e) => setSettle({ ...settle, method: e.target.value })}>
                 <option value="CASH">نقدي من الدرج</option><option value="BANK">بنك / محفظة</option>
               </select>
-            </BigField>
-            <BigField label="الفرع">
-              <select value={settle.branchId} onChange={(e) => setSettle({ ...settle, branchId: e.target.value })}
-                className={`${bigInput} cursor-pointer`}>
+            </Field>
+            <Field label="الفرع">
+              <select value={settle.branchId} className="w-full"
+                onChange={(e) => setSettle({ ...settle, branchId: e.target.value })}>
                 <option value="">من غير درج فرع</option>
                 {data.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </select>
-            </BigField>
+            </Field>
           </div>
           <button disabled={pending || !moneyOk(settle.amount) || piastersOf(settle.amount) <= 0 || piastersOf(settle.amount) > data.conversionAccrualPiasters || data.conversionAccrualPiasters <= 0}
             onClick={() => {
@@ -232,50 +201,216 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
                   idempotencyKey: settleKey.key, stepUpToken: token }),
                   () => { settleKey.rotate(); setSettle({ ...settle, amount: "" }); }) });
             }}
-            className="h-[60px] rounded-[18px] bg-panel2 text-accent text-[19px] font-bold hover:bg-pinksoft disabled:opacity-45 shrink-0">
-            سدّد المستحق
-          </button>
-        </div>
-      </Panel>
-      )}
+            className="btn btn-primary mt-4">سدّد المستحق</button>
+        </Section>
+      </>)}
+
+      {tab === "suppliers" && (<>
+        <StatStrip items={[
+          { label: "مستحق للموردين", value: `${egp(supplierDue)} ج`,
+            tone: supplierDue > 0 ? "warn" : undefined },
+          { label: "رصيد دائن لينا عندهم", value: `${egp(supplierCredit)} ج` },
+          { label: "موردون ليهم حساب", value: ar(suppliers.length) },
+        ]} />
+        <Section title="أرصدة الموردين">
+          <DataTable head={["المورد", "مشتريات", "اتدفع", "المستحق"]}
+            empty={suppliers.length === 0 ? "مفيش أرصدة موردين لسه." : undefined}>
+            {[...suppliers].sort((a, b) => b.duePiasters - a.duePiasters).map((s) => {
+              const info = supplierInfo(s.supplierId);
+              return (
+                <tr key={s.supplierId}>
+                  <td>
+                    <span data-no-i18n className="font-semibold">{s.name}</span>
+                    {(info?.phone || info?.active === false) && (
+                      <span className="block text-sm text-grey">
+                        {info?.phone && <b dir="ltr" data-no-i18n>{ar(info.phone)}</b>}
+                        {info?.phone && info?.active === false ? " · " : ""}
+                        {info?.active === false ? "مش نشط" : ""}
+                      </span>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap">{egp(s.purchasedPiasters)} ج</td>
+                  <td className="whitespace-nowrap">{egp(s.paidPiasters)} ج</td>
+                  <td className="whitespace-nowrap">
+                    {s.duePiasters > 0
+                      ? <b>{egp(s.duePiasters)} ج</b>
+                      : s.duePiasters < 0
+                        ? <StatusBadge tone="info">رصيد دائن {egp(-s.duePiasters)} ج</StatusBadge>
+                        : <StatusBadge tone="success">خالص</StatusBadge>}
+                  </td>
+                </tr>
+              );
+            })}
+          </DataTable>
+        </Section>
+      </>)}
 
       {tab === "devices" && (
-      <Panel className="min-h-0">
-        <PanelTitle title="الأجهزة — جاهزة على التوصيل" />
-        <div className="px-5 sm:px-7 pb-6 flex flex-col gap-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
-          {DEFAULT_DEVICES.map((d, idx) => (
-            <div key={d.kind} className="rounded-[22px] bg-panel2 px-6 py-5 h-full flex flex-col">
-              <div className="flex-1 min-w-0">
-                <div className="text-[22px] font-bold leading-snug">{d.label}</div>
-                <p className="text-[16px] text-grey mt-2 leading-relaxed">{DEVICE_SUB[d.kind] ?? "يدوي"}
+        <Section title="الأجهزة"
+          sub="من غير جهاز؟ كل حاجة ليها بديل يدوي، والشغل ما بيقفش · التوصيل الفعلي على جهاز المحل">
+          <DataTable head={["الجهاز", "الوصف", "الحالة", ""]}>
+            {DEFAULT_DEVICES.map((d) => (
+              <tr key={d.kind}>
+                <td className="font-semibold whitespace-nowrap">{d.label}</td>
+                <td className="text-grey">
+                  {DEVICE_SUB[d.kind] ?? "يدوي"}
                   {d.paperMm ? <> · الورق <b className="text-ink">{ar(d.paperMm)} مم</b></> : null}
-                  {" "}· الحالة <b className="text-ink">{d.enabled ? "شغال" : "على التوصيل"}</b></p>
-              </div>
-              {d.kind === "barcode" ? (
-                <span className="mt-4 h-[56px] w-full rounded-[16px] bg-panel text-accent text-[18px] font-bold grid place-items-center whitespace-nowrap">شغّال ✓</span>
-              ) : (
-                <button onClick={deviceAction(d.kind)}
-                  className={`mt-4 w-full h-[56px] px-6 rounded-[16px] text-[18px] font-bold whitespace-nowrap ${idx === 0 ? "bg-accent text-onaccent ds-elev-accent hover:bg-accentlight" : "bg-panel text-accent hover:bg-pinksoft"}`}>
-                  {DEVICE_BTN[d.kind] ?? "وصّل واختبر"}
-                </button>
-              )}
-            </div>
-          ))}
-          </div>
+                </td>
+                <td>
+                  <StatusBadge tone={d.enabled ? "success" : "warn"}>
+                    {d.enabled ? "شغال" : "على التوصيل"}
+                  </StatusBadge>
+                </td>
+                <td className="whitespace-nowrap">
+                  {d.kind === "barcode"
+                    ? <span className="text-sm font-semibold text-success">شغّال ✓</span>
+                    : <button onClick={deviceAction(d.kind)} className="btn btn-ghost btn-sm">
+                        {DEVICE_BTN[d.kind] ?? "وصّل واختبر"}
+                      </button>}
+                </td>
+              </tr>
+            ))}
+          </DataTable>
           {scaleQty != null && (
-            <div className="rounded-[22px] bg-pinksoft px-6 py-5 text-[20px] font-bold text-accent shrink-0">
-              الميزان بيقرأ دلوقتي: {ar(scaleQty / 1000)} كجم
-            </div>
+            <p className="mt-4 font-bold">الميزان بيقرأ دلوقتي: {ar(scaleQty / 1000)} كجم</p>
           )}
-          <p className="text-[17px] text-grey">من غير جهاز؟ كل حاجة ليها بديل يدوي، والشغل ما بيقفش · الأجهزة <b className="text-ink">جاهزة</b> · التوصيل الفعلي <b className="text-ink">على جهاز المحل</b></p>
-        </div>
-      </Panel>
+        </Section>
       )}
-    </div>
-    {gate && <PinGate title={gate.title} action={gate.action} binding={gate.binding}
-      onClose={() => setGate(null)}
-      onToken={(token) => { const g = gate; setGate(null); g.exec(token); }} />}
-  </>);
-}
 
+      {tab === "eta" && (<>
+        <StatStrip items={[
+          { label: "الحالة", value: eta.status,
+            tone: eta.status === "غير مهيأة" ? "warn" : "success" },
+          { label: "في الطابور", value: ar(etaDocs.queued) },
+          { label: "جاهزة للإرسال", value: ar(etaDocs.ready) },
+          { label: "اتبعتت", value: ar(etaDocs.submitted) },
+          { label: "فشلت", value: ar(etaDocs.failed),
+            tone: etaDocs.failed > 0 ? "danger" : undefined },
+        ]} />
+
+        <Section title="مستندات الفاتورة الإلكترونية"
+          sub={etaReady
+            ? "البيانات كاملة — لسه محتاجة اختبار فعلي قبل أي إرسال"
+            : "الإرسال للمصلحة واقف · الناقص بيانات التسجيل والشهادة · الطابور دلوقتي بيجهّز الفواتير بس · قبل الإرسال اختبار فعلي"}
+          actions={<>
+            <button disabled={pending} className="btn btn-primary btn-sm"
+              onClick={() => setGate({ title: "تجهيز فواتير ETA", action: "eta",
+                exec: (token) => run(() => etaQueueAction({ stepUpToken: token })) })}>
+              {pending ? "بيجهّز…" : "ضيف فواتير النهاردة"}
+            </button>
+            {etaDocs.queued > 0 && (
+              <button disabled={pending} className="btn btn-ghost btn-sm"
+                onClick={() => setGate({ title: "إعادة تجهيز طابور ETA", action: "eta",
+                  exec: (token) => run(() => etaRetryQueueAction(50, token)) })}>
+                إعادة تجهيز الطابور
+              </button>
+            )}
+          </>}>
+          <DataTable head={["الفاتورة", "التاريخ", "الحالة", "الإجمالي", ""]}
+            empty={etaDocs.documents.length === 0 ? "الطابور فاضي." : undefined}>
+            {etaDocs.documents.slice(0, docsShown).map((d) => {
+              const st = ETA_DOC[d.status] ?? { label: d.status, tone: "muted" as BadgeTone };
+              return (
+                <tr key={d.id}>
+                  <td>
+                    <span className="font-semibold">فاتورة <span dir="ltr">{ar(d.code)}</span></span>
+                    {(d.status === "FAILED" || d.status === "QUEUED") && d.error && (
+                      <span data-no-i18n className="block text-sm font-semibold text-danger">{d.error}</span>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap text-grey">
+                    {new Date(d.createdAt).toLocaleDateString(formatLocale() === "en" ? "en-GB" : "ar-EG", { day: "numeric", month: "long" })}
+                  </td>
+                  <td><StatusBadge tone={st.tone}>{st.label}</StatusBadge></td>
+                  <td className="whitespace-nowrap"><b>{egp(d.totalPiasters)} ج</b></td>
+                  <td className="whitespace-nowrap">
+                    {(d.status === "FAILED" || d.status === "QUEUED") && (
+                      <button disabled={pending} className="btn btn-ghost btn-sm"
+                        onClick={() => setGate({ title: "إعادة تجهيز مستند ETA", action: "eta",
+                          binding: { entityId: d.id },
+                          exec: (token) => run(() => etaRetryAction(d.id, { stepUpToken: token })) })}>
+                        حاول تاني
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </DataTable>
+          {etaDocs.documents.length > docsShown && (
+            <button className="btn btn-quiet btn-sm mt-3"
+              onClick={() => setDocsShown((v) => v + 15)}>
+              شوف الباقي — لسه {ar(etaDocs.documents.length - docsShown)}
+            </button>
+          )}
+        </Section>
+
+        <Section title="بيانات التسجيل — ETA"
+          sub={eta.status === "غير مهيأة"
+            ? "لسه ما اتسجلتش — مش بنوعد بامتثال"
+            : "البيانات كاملة — لسه محتاجة اختبار فعلي قبل أي إرسال"}>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            <Field label="رقم التسجيل الضريبي">
+              <input value={taxId} placeholder="لسه ما اتسجلش" className="w-full"
+                onChange={(e) => setTaxId(e.target.value)} />
+            </Field>
+            <Field label="كود الفرع">
+              <input value={branchCode} placeholder="٠" className="w-full"
+                onChange={(e) => setBranchCode(e.target.value)} />
+            </Field>
+            <Field label="كود النشاط">
+              <input value={activityCode} placeholder="٠" className="w-full"
+                onChange={(e) => setActivityCode(e.target.value)} />
+            </Field>
+            <Field label="محافظة المُصدر">
+              <input value={governate} placeholder="من تسجيل المصلحة" className="w-full"
+                onChange={(e) => setGovernate(e.target.value)} />
+            </Field>
+            <Field label="مدينة / منطقة المُصدر">
+              <input value={regionCity} placeholder="من تسجيل المصلحة" className="w-full"
+                onChange={(e) => setRegionCity(e.target.value)} />
+            </Field>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-4">
+            <button role="switch" aria-checked={cert} onClick={() => setCert((v) => !v)}
+              className="flex items-center gap-3 rounded-xl border border-hairline px-4 py-3 text-start min-h-0">
+              <span className="flex-1 min-w-0">
+                <span className="block font-semibold">الشهادة الرقمية</span>
+                <span className="block text-sm text-grey">{cert ? "جاهزة ومتوصلة" : "لسه ما اتوصلتش"}</span>
+              </span>
+              <StatusBadge tone={cert ? "success" : "warn"}>{cert ? "جاهزة ✓" : "لسه"}</StatusBadge>
+            </button>
+            <button role="switch" aria-checked={itemCodes} onClick={() => setItemCodes((v) => !v)}
+              className="flex items-center gap-3 rounded-xl border border-hairline px-4 py-3 text-start min-h-0">
+              <span className="flex-1 min-w-0">
+                <span className="block font-semibold">أكواد الأصناف EGS/GS1</span>
+                <span className="block text-sm text-grey">{itemCodes ? "معتمدة على بوابة المصلحة" : "لسه ما اعتمدتش — الكود الداخلي مش GS1"}</span>
+              </span>
+              <StatusBadge tone={itemCodes ? "success" : "warn"}>{itemCodes ? "معتمدة ✓" : "لسه"}</StatusBadge>
+            </button>
+          </div>
+          <button disabled={pending} className="btn btn-primary mt-4"
+            onClick={() => {
+              if (!taxId && !branchCode && !activityCode && !cert && !itemCodes) { notify("اكتب رقم التسجيل الضريبي الأول — مفيش حاجة تتحفظ", true); return; }
+              if (taxId && !/^\d{9}$/.test(taxId)) { notify("رقم التسجيل الضريبي ٩ أرقام", true); return; }
+              const entries = [["eta.taxId", taxId], ["eta.branchCode", branchCode],
+                ["eta.activityCode", activityCode], ["eta.governate", governate],
+                ["eta.regionCity", regionCity], ["eta.cert", cert ? "1" : "0"],
+                ["eta.itemCodes", itemCodes ? "1" : "0"]]
+                .map(([key, value]) => ({ key, value }));
+              setGate({ title: "حفظ بيانات الفاتورة الإلكترونية", action: "settings",
+                binding: { entityId: "eta-settings" },
+                exec: (token) => run(() => settingsBatchAction(entries, token, "eta-settings")) });
+            }}>
+            احفظ
+          </button>
+          <p className="text-sm text-grey mt-3">الإرسال للمصلحة <b className="text-ink">بعد اكتمال البيانات</b> · قبل الإرسال <b className="text-ink">اختبار فعلي على جهاز المحل</b></p>
+        </Section>
+      </>)}
+
+      {gate && <PinGate title={gate.title} action={gate.action} binding={gate.binding}
+        onClose={() => setGate(null)}
+        onToken={(token) => { const g = gate; setGate(null); g.exec(token); }} />}
+    </div>
+  );
+}

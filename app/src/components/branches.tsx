@@ -1,23 +1,43 @@
 "use client";
-/** الفروع والتحويلات — هيكلة ٨٠: كروت فروع قد بعض على قد رقمها،
- *  وتحويلات ومخزون صفوف هادية والزرار في الصف. الاعتماد والاستلام
- *  بيحرّكوا المخزون FEFO. */
+/** الفروع والتحويلات — كارت لكل فرع بأرقام في بلاطات، وكل تحويل جدول
+ *  أصناف (مبعوت/واصل/فرق) بزرار رئيسي واحد، ومخزون جدول. الاعتماد
+ *  والاستلام بيحرّكوا المخزون FEFO. */
 import { useState } from "react";
 import type { Snapshot } from "@/lib/types";
-import { ar, egp, parseNum, pct, qtyLabel } from "@/lib/format";
-import { Panel, PinGate, bigInputOnSoft as inputCls, daysLabel, useIdempotencyKey , ShowMore } from "./shared";
+import { ar, egp, pct, qtyLabel } from "@/lib/format";
+import { PinGate, daysLabel, useIdempotencyKey } from "./shared";
 import { milliOf, qtyOk } from "./money-input";
 import { transferApproveAction, transferCreateAction, transferReceiveAction, transferResolveDiffAction } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
+import { DataTable, Empty, PageHeader, Section, StatusBadge } from "./ui";
 
-const STATUS: Record<string, { label: string; action?: string }> = {
-  PENDING: { label: "مستني اعتمادك", action: "اعتمد" },
-  IN_TRANSIT: { label: "في الطريق", action: "تأكيد الاستلام" },
-  RECEIVED: { label: "اتستلم" },
-  RECEIVED_DIFF: { label: "وصل بفرق" },
-  CANCELLED: { label: "اتلغى" },
+const STATUS: Record<string, { label: string; action?: string;
+  tone: "muted" | "danger" | "warn" | "success" | "info" }> = {
+  PENDING: { label: "مستني اعتمادك", action: "اعتمد", tone: "warn" },
+  IN_TRANSIT: { label: "في الطريق", action: "تأكيد الاستلام", tone: "info" },
+  RECEIVED: { label: "اتستلم", tone: "success" },
+  RECEIVED_DIFF: { label: "وصل بفرق", tone: "danger" },
+  CANCELLED: { label: "اتلغى", tone: "muted" },
 };
 const ORDER: Record<string, number> = { PENDING: 0, IN_TRANSIT: 1, RECEIVED_DIFF: 2, RECEIVED: 3, CANCELLED: 4 };
+
+function Fact({ label, value, danger = false }: { label: string; value: string; danger?: boolean }) {
+  return <div className={`fact${danger ? " danger" : ""}`}><span>{label}</span><b>{value}</b></div>;
+}
+function TargetBar({ label, value, over = false }: { label: string; value: number; over?: boolean }) {
+  return (
+    <div className="mt-4">
+      <div className="flex items-baseline justify-between gap-4">
+        <span className="text-sm font-semibold text-grey">{label}</span>
+        <b>{pct(value)}</b>
+      </div>
+      <span className="mt-1.5 block h-2 rounded-full bg-panel2 overflow-hidden">
+        <i className={`block h-full rounded-full ${over ? "bg-danger" : "bg-success"}`}
+          style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />
+      </span>
+    </div>
+  );
+}
 
 export default function Branches({ data, notify }: { data: Snapshot; notify: Notify }) {
   const shops = data.branches.filter((b) => b.kind === "SHOP");
@@ -25,6 +45,8 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
   const [formOpen, setFormOpen] = useState(false);
   const [approveId, setApproveId] = useState<string | null>(null);
   const [receiveId, setReceiveId] = useState<string | null>(null);
+  const [allTransfers, setAllTransfers] = useState(false);
+  const [allStock, setAllStock] = useState(false);
   const [from, setFrom] = useState(factory?.id ?? "");
   const [to, setTo] = useState(data.user.role === "CASHIER" && data.user.branchId ? data.user.branchId : shops[0]?.id ?? "");
   const [productId, setProductId] = useState(data.products.find((x) => x.active)?.id ?? "");
@@ -38,10 +60,10 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
   const privileged = data.user.role === "OWNER" || data.user.role === "ADMIN";
   const waiting = data.transfers.filter((t) => t.status === "IN_TRANSIT" || t.status === "PENDING").length;
   const transfers = [...data.transfers].sort((a, b) => (ORDER[a.status] ?? 9) - (ORDER[b.status] ?? 9));
+  const transfersShown = allTransfers ? transfers : transfers.slice(0, 4);
   const canAct = (t: (typeof transfers)[number]) =>
     (t.status === "PENDING" && privileged) ||
     (t.status === "IN_TRANSIT" && (privileged || t.toBranchId === data.user.branchId));
-  const firstActionable = transfers.find(canAct)?.id;
 
   const stockMap = new Map<string, (typeof data.inventory)[number] & { ratio: number }>();
   for (const i of data.inventory.filter((x) => !x.isIngredient)) {
@@ -54,6 +76,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
     .map((i) => ({ ...i, ratio: i.minStockQtyMilli ? i.qtyMilli / i.minStockQtyMilli : 9 }))
     .sort((a, b) => a.ratio - b.ratio)
     .slice(0, 12);
+  const stockShown = allStock ? stockRows : stockRows.slice(0, 8);
   const belowMin = isCashier && data.user.branchId
     ? data.products.filter((p) => p.active && (p.stockByBranch[data.user.branchId!] ?? 0) < p.minStockQtyMilli).length
     : data.products.filter((p) => p.active).reduce((a, p) =>
@@ -67,13 +90,18 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
       : branchId === factory?.id ? (shops[0]?.id ?? branchId) : branchId);
     if (pid) setProductId(pid);
     setFormOpen(true);
+    document.getElementById("transfers")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
-  const fieldLabel = "block text-[16px] font-semibold text-grey mb-2";
+  const fieldLabel = "block text-sm font-semibold text-grey mb-1.5";
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto scroll-thin pe-1 flex flex-col gap-5 pb-2">
-      {/* ===== كارت لكل فرع — قد بعض، رقم البطل وسطر حقائق وشريط هدف ===== */}
+      <PageHeader title="الفروع والتحويلات"
+        actions={waiting > 0
+          ? <StatusBadge tone="warn">{ar(waiting)} تحويل مستني</StatusBadge> : undefined} />
+
+      {/* ===== كارت لكل فرع ===== */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 items-stretch">
         {isCashier && myBranch ? (<>
           {(() => { const d = data.branchDay.find((x) => x.branchId === myBranch.id);
@@ -83,44 +111,30 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
             const arriving = data.transfers.filter((t) => t.toBranchId === myBranch.id && t.status === "IN_TRANSIT").length;
             const openCakes = data.cakes.filter((c) => c.status !== "DELIVERED" && c.status !== "CANCELLED").length;
             return (<>
-            <Panel className="px-5 sm:px-6 py-5">
-              <h2 className="text-[24px] font-bold leading-snug">{myBranch.name} — فرعك</h2>
-              <div className="mt-3 flex items-baseline gap-2.5">
-                <span className="text-[36px] font-bold leading-none">{egp(sales)}</span>
-                <span className="text-[17px] text-grey font-semibold">ج مبيعات اليوم</span>
+            <Section title={`${myBranch.name} — فرعك`}>
+              <div className="facts">
+                <Fact label="مبيعات اليوم" value={`${egp(sales)} ج`} />
+                <Fact label="فواتير اليوم" value={ar(d?.invoices ?? 0)} />
+                <Fact label="هالك اليوم" value={pct(d?.wastePct ?? 0, 1)} />
+                <Fact label="هدف اليوم" value={`${egp(myBranch.targetPiasters)} ج`} />
               </div>
-              <p className="mt-2 text-[15px] font-semibold text-grey leading-relaxed">
-                <b className="text-ink">{ar(d?.invoices ?? 0)}</b> فاتورة · هالك <b className="text-ink">{pct(d?.wastePct ?? 0, 1)}</b>
-              </p>
-              <div className="flex items-baseline justify-between gap-4 mt-4">
-                <span className="text-[16px] font-semibold">من الهدف</span>
-                <b className="text-[16px]">{pct(pctOfTarget)}</b>
+              <TargetBar label="من الهدف" value={pctOfTarget} />
+            </Section>
+            <Section title="في الطريق لفرعك">
+              <div className="facts">
+                <Fact label="تحويل في الطريق" value={arriving ? ar(arriving) : "صفر"} />
               </div>
-              <span className="mt-2 block h-[10px] rounded-full bg-panel2 overflow-hidden">
-                <i className="block h-full rounded-full bg-accent" style={{ width: `${Math.min(100, Math.max(0, pctOfTarget))}%` }} />
-              </span>
-              <p className="mt-2 text-grey text-[15px] leading-relaxed">هدف اليوم {egp(myBranch.targetPiasters)} ج</p>
-            </Panel>
-            <Panel className="px-5 sm:px-6 py-5">
-              <h2 className="text-[24px] font-bold leading-snug">في الطريق لفرعك</h2>
-              <div className="mt-3 flex items-baseline gap-2.5">
-                <span className="text-[36px] font-bold leading-none">{arriving ? ar(arriving) : "صفر"}</span>
-                <span className="text-[17px] text-grey font-semibold">تحويل</span>
-              </div>
-              <p className="mt-2 text-grey text-[16px] leading-relaxed">
+              <p className="text-sm text-grey mt-3">
                 {arriving ? "اتعتمد واتحرّك — أكّد الاستلام لما يوصل" : "مفيش تحويلات في الطريق دلوقتي"}
               </p>
-            </Panel>
-            <Panel className="px-5 sm:px-6 py-5">
-              <h2 className="text-[24px] font-bold leading-snug">محتاج متابعة في فرعك</h2>
-              <div className="mt-3 flex items-baseline gap-2.5">
-                <span className="text-[36px] font-bold leading-none">{belowMin ? ar(belowMin) : "صفر"}</span>
-                <span className="text-[17px] text-grey font-semibold">صنف تحت الحد</span>
+            </Section>
+            <Section title="محتاج متابعة في فرعك">
+              <div className="facts">
+                <Fact label="صنف تحت الحد" value={belowMin ? ar(belowMin) : "صفر"} danger={belowMin > 0} />
+                <Fact label="طلب تورتة مفتوح" value={ar(openCakes)} />
+                <Fact label="ورديتك" value={shift ? "مفتوحة" : "مش مفتوحة"} />
               </div>
-              <p className="mt-2 text-[15px] font-semibold text-grey leading-relaxed">
-                طلب تورتة مفتوح <b className="text-ink">{ar(openCakes)}</b> · ورديتك <b className="text-ink">{shift ? "مفتوحة" : "مش مفتوحة"}</b>
-              </p>
-            </Panel>
+            </Section>
             </>); })()}
         </>) : shops.map((b) => {
           const d = data.branchDay.find((x) => x.branchId === b.id);
@@ -131,220 +145,210 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
             const below = data.products.filter((prod) => prod.active && (prod.stockByBranch[b.id] ?? 0) < prod.minStockQtyMilli).length;
             const openCakes = data.cakes.filter((c) => c.branchId === b.id && c.status !== "DELIVERED" && c.status !== "CANCELLED").length;
             const arriving = data.transfers.filter((t) => t.toBranchId === b.id && t.status === "IN_TRANSIT").length;
+            const wasteOver = (d?.wastePct ?? 0) > data.wasteLimitBps / 100;
             return (
-            <Panel key={b.id} className="px-5 sm:px-6 py-5">
-              <h2 className="text-[24px] font-bold leading-snug">{b.name}</h2>
-              <div className="mt-3 flex items-baseline gap-2.5">
-                <span className="text-[36px] font-bold leading-none">{ar(below)}</span>
-                <span className="text-[17px] text-grey font-semibold">صنف تحت الحد</span>
+            <Section key={b.id} title={b.name}>
+              <div className="facts">
+                <Fact label="صنف تحت الحد" value={ar(below)} danger={below > 0} />
+                <Fact label="هالك الفرع" value={pct(d?.wastePct ?? 0, 1)} danger={wasteOver} />
+                <Fact label="طلب تورتة مفتوح" value={ar(openCakes)} />
+                <Fact label="تحويل في الطريق للفرع" value={arriving ? ar(arriving) : "صفر"} />
               </div>
-              <p className="mt-2 text-[15px] font-semibold text-grey leading-relaxed">
-                هالك الفرع <b className="text-ink">{pct(d?.wastePct ?? 0, 1)}</b> · طلب تورتة مفتوح <b className="text-ink">{ar(openCakes)}</b>
+              <TargetBar label={`هالك الفرع من حد ${pct(data.wasteLimitBps / 100)}`}
+                value={((d?.wastePct ?? 0) / Math.max(0.1, data.wasteLimitBps / 100)) * 100}
+                over={wasteOver} />
+              <p className="text-sm text-grey mt-3">
+                {below ? "اللي تحت الحد محتاج تحويل من المصنع" : "مفيش صنف تحت الحد في الفرع ده دلوقتي"}
+                {arriving ? " · تحويلات معتمدة لسه ما اتستلمتش" : " · مفيش تحويلات في الطريق"}
               </p>
-              <div className="flex items-baseline justify-between gap-4 mt-4">
-                <span className="text-[16px] font-semibold">حد الهالك</span>
-                <b className="text-[16px]">{pct(data.wasteLimitBps / 100)}</b>
-              </div>
-              <span className="mt-2 block h-[10px] rounded-full bg-panel2 overflow-hidden">
-                <i className={`block h-full rounded-full ${(d?.wastePct ?? 0) > data.wasteLimitBps / 100 ? "bg-danger" : "bg-accent"}`}
-                  style={{ width: `${Math.min(100, Math.max(0, ((d?.wastePct ?? 0) / Math.max(0.1, data.wasteLimitBps / 100)) * 100))}%` }} />
-              </span>
-              <p className="mt-2 text-grey text-[15px] leading-relaxed">{below ? "اللي تحت الحد محتاج تحويل من المصنع" : "مفيش صنف تحت الحد في الفرع ده دلوقتي"}</p>
-              <div className="mt-4 flex items-center justify-between gap-4 bg-panel2 rounded-[16px] px-4 py-3">
-                <div className="min-w-0">
-                  <div className="text-[18px] font-bold">في الطريق للفرع</div>
-                  <p className="mt-0.5 text-grey text-[15px] leading-relaxed">
-                    {arriving ? "تحويلات معتمدة لسه ما اتستلمتش" : "مفيش تحويلات في الطريق"}
-                  </p>
-                </div>
-                <b className="text-[24px] font-bold leading-none shrink-0 whitespace-nowrap">{arriving ? ar(arriving) : "صفر"}</b>
-              </div>
-            </Panel>
+            </Section>
             );
           }
           return (
-            <Panel key={b.id} className="px-5 sm:px-6 py-5">
-              <h2 className="text-[24px] font-bold leading-snug">{b.name}</h2>
-              <div className="mt-3 flex items-baseline gap-2.5">
-                <span className="text-[36px] font-bold leading-none">{egp(sales)}</span>
-                <span className="text-[17px] text-grey font-semibold">ج مبيعات اليوم</span>
+            <Section key={b.id} title={b.name}>
+              <div className="facts">
+                <Fact label="مبيعات اليوم" value={`${egp(sales)} ج`} />
+                <Fact label="فواتير اليوم" value={ar(d?.invoices ?? 0)} />
+                <Fact label="هالك اليوم" value={pct(d?.wastePct ?? 0, 1)} />
+                <Fact label="هدف اليوم" value={`${egp(b.targetPiasters)} ج`} />
+                <Fact label="الدرج" value={`${egp(d?.cashPiasters ?? 0)} ج`} />
+                <Fact label="الوردية" value={shift ? `مفتوحة · ${shift.userName}` : "مفيش وردية مفتوحة"} />
               </div>
-              <p className="mt-2 text-[15px] font-semibold text-grey leading-relaxed">
-                <b className="text-ink">{ar(d?.invoices ?? 0)}</b> فاتورة · هالك <b className="text-ink">{pct(d?.wastePct ?? 0, 1)}</b>
-              </p>
-              <div className="flex items-baseline justify-between gap-4 mt-4">
-                <span className="text-[16px] font-semibold">من الهدف</span>
-                <b className="text-[16px]">{pct(p)}</b>
-              </div>
-              <span className="mt-2 block h-[10px] rounded-full bg-panel2 overflow-hidden">
-                <i className="block h-full rounded-full bg-accent" style={{ width: `${Math.min(100, Math.max(0, p))}%` }} />
-              </span>
-              <p className="mt-2 text-grey text-[15px] leading-relaxed">هدف اليوم {egp(b.targetPiasters)} ج</p>
-              <div className="mt-4 flex items-center justify-between gap-4 bg-panel2 rounded-[16px] px-4 py-3">
-                <div className="min-w-0">
-                  <div className="text-[18px] font-bold">الدرج</div>
-                  <p className="mt-0.5 text-grey text-[15px] leading-relaxed">
-                    {shift ? `وردية مفتوحة · ${shift.userName}` : "مفيش وردية مفتوحة"}
-                  </p>
-                </div>
-                <b className="text-[24px] font-bold leading-none shrink-0 whitespace-nowrap">{egp(d?.cashPiasters ?? 0)} ج</b>
-              </div>
-            </Panel>
+              <TargetBar label="من الهدف" value={p} />
+            </Section>
           );
         })}
       </div>
 
-      {/* ===== التحويلات والمخزون جنب بعض — صفوف والزرار في الصف ===== */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
-        <Panel className="px-5 sm:px-6 py-6">
-          <div className="flex items-center justify-between gap-4">
-            <h2 className="text-[24px] font-bold">تحويلات مستنية</h2>
-            <button onClick={() => setFormOpen((v) => !v)}
-              className="h-[48px] px-5 shrink-0 rounded-[14px] bg-pinksoft text-accent text-[16px] font-bold hover:bg-accent hover:text-onaccent">
-              {isCashier ? "اطلب تحويل" : "تحويل جديد"}
-            </button>
-          </div>
-
-          {formOpen && (
-            <div className="mt-4 bg-panel2 rounded-[18px] px-5 py-5">
-              <div className="text-[19px] font-bold pb-4">{isCashier ? "اطلب تحويل لفرعك" : "تحويل جديد"}</div>
-              <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-3.5">
-                <label className="block min-w-0">
-                  <span className={fieldLabel}>من</span>
-                  <select value={from} onChange={(e) => setFrom(e.target.value)} disabled={isFactory || isCashier} className={inputCls}>
-                    {((isFactory || isCashier) && factory ? [factory] : data.branches).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                  </select>
-                </label>
-                <label className="block min-w-0">
-                  <span className={fieldLabel}>إلى</span>
-                  <select value={to} onChange={(e) => setTo(e.target.value)} disabled={isCashier} className={inputCls}>
-                    {(isCashier && myBranch ? [myBranch] : isFactory ? shops : data.branches).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                  </select>
-                </label>
-                <label className="block min-w-0">
-                  <span className={fieldLabel}>الصنف</span>
-                  <select value={productId} onChange={(e) => setProductId(e.target.value)} className={inputCls}>
-                    {data.products.filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.name} — باقي عند المصدر {qtyLabel(p.stockByBranch[from] ?? 0, p.sellBy)}</option>)}
-                  </select>
-                </label>
-                <label className="block min-w-0">
-                  <span className={fieldLabel}>الكمية ({product?.sellBy === "WEIGHT" ? "كجم" : "عدد"})</span>
-                  <input value={qty} onChange={(e) => setQty(e.target.value)} inputMode="decimal" placeholder="٠" className={inputCls} />
-                </label>
-              </div>
-              <div className="flex gap-3 pt-4">
-                <button disabled={pending || !qtyOk(qty) || milliOf(qty) <= 0}
-                  onClick={() => run(
-                    () => transferCreateAction({
-                      fromBranchId: from, toBranchId: to,
-                      lines: [{ productId, qtyMilli: milliOf(qty) }], idempotencyKey: transferKey.key,
-                    }),
-                    () => { setFormOpen(false); setQty(""); transferKey.rotate(); },
-                  )}
-                  className="flex-1 h-[56px] bg-accent text-onaccent text-[18px] font-bold rounded-[16px] ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none">
-                  {pending ? "بيعمل…" : isCashier ? "ابعت الطلب للمدير" : "إنشاء التحويل"}
-                </button>
-                <button onClick={() => setFormOpen(false)}
-                  className="h-[56px] px-6 rounded-[16px] bg-panel text-[16px] font-bold text-grey hover:text-ink">إلغاء</button>
-              </div>
+      {/* ===== التحويلات: كل تحويل جدول أصناف ===== */}
+      <div id="transfers">
+      <Section title="تحويلات مستنية"
+        actions={(
+          <button onClick={() => setFormOpen((v) => !v)} className="btn btn-primary">
+            {isCashier ? "اطلب تحويل" : "تحويل جديد"}
+          </button>
+        )}>
+        {formOpen && (
+          <div className="card-muted p-4 mb-5">
+            <h3 className="mb-4">{isCashier ? "اطلب تحويل لفرعك" : "تحويل جديد"}</h3>
+            <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-3">
+              <label className="block min-w-0">
+                <span className={fieldLabel}>من</span>
+                <select value={from} onChange={(e) => setFrom(e.target.value)} disabled={isFactory || isCashier} className="w-full">
+                  {((isFactory || isCashier) && factory ? [factory] : data.branches).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+              </label>
+              <label className="block min-w-0">
+                <span className={fieldLabel}>إلى</span>
+                <select value={to} onChange={(e) => setTo(e.target.value)} disabled={isCashier} className="w-full">
+                  {(isCashier && myBranch ? [myBranch] : isFactory ? shops : data.branches).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+              </label>
+              <label className="block min-w-0">
+                <span className={fieldLabel}>الصنف</span>
+                <select value={productId} onChange={(e) => setProductId(e.target.value)} className="w-full">
+                  {data.products.filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.name} — باقي عند المصدر {qtyLabel(p.stockByBranch[from] ?? 0, p.sellBy)}</option>)}
+                </select>
+              </label>
+              <label className="block min-w-0">
+                <span className={fieldLabel}>الكمية ({product?.sellBy === "WEIGHT" ? "كجم" : "عدد"})</span>
+                <input value={qty} onChange={(e) => setQty(e.target.value)} inputMode="decimal" placeholder="٠" className="w-full" />
+              </label>
             </div>
-          )}
+            <div className="flex gap-3 pt-4">
+              <button disabled={pending || !qtyOk(qty) || milliOf(qty) <= 0}
+                onClick={() => run(
+                  () => transferCreateAction({
+                    fromBranchId: from, toBranchId: to,
+                    lines: [{ productId, qtyMilli: milliOf(qty) }], idempotencyKey: transferKey.key,
+                  }),
+                  () => { setFormOpen(false); setQty(""); transferKey.rotate(); },
+                )}
+                className="btn btn-primary btn-lg flex-1">
+                {pending ? "بيعمل…" : isCashier ? "ابعت الطلب للمدير" : "إنشاء التحويل"}
+              </button>
+              <button onClick={() => setFormOpen(false)} className="btn btn-ghost btn-lg">إلغاء</button>
+            </div>
+          </div>
+        )}
 
-          <div className="mt-4 flex flex-col gap-2.5">
-            {transfers.length === 0 && (
-              <div className="bg-panel2 rounded-[16px] px-5 py-5">
-                <div className="text-[20px] font-bold">مفيش تحويلات لسه</div>
-                <p className="mt-1.5 text-grey text-[16px] leading-relaxed">اعمل أول تحويل من المصنع لفرع من زرار «تحويل جديد».</p>
-              </div>
-            )}
-            <ShowMore initial={6}>{transfers.map((t) => {
+        {transfers.length === 0 ? (
+          <Empty>مفيش تحويلات لسه — اعمل أول تحويل من المصنع لفرع من زرار «تحويل جديد».</Empty>
+        ) : (
+          <div className="flex flex-col gap-5">
+            {transfersShown.map((t) => {
               const base = STATUS[t.status] ?? STATUS.PENDING;
               const st = t.status === "PENDING" && !privileged
-                ? { label: "مستني اعتماد المدير" } : base;
-              const diffs = t.lines.filter((l) => l.receivedQtyMilli !== null && l.receivedQtyMilli !== l.qtyMilli);
-              const primary = t.id === firstActionable;
+                ? { ...base, label: "مستني اعتماد المدير" } : base;
               return (
-                <div key={t.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 bg-panel2 rounded-[16px] px-4 py-3.5">
-                  <div className="min-w-0 flex-1 basis-[240px]">
-                    <div className={`text-[19px] font-bold leading-snug ${t.status === "RECEIVED_DIFF" ? "text-danger" : ""}`}>
-                      {ar(t.code)} · {st.label}
-                    </div>
-                    <div className="mt-0.5 text-[15px] font-semibold text-grey leading-relaxed"><span data-no-i18n>{t.fromName} ← {t.toName}</span>{t.note ? <> — <span data-no-i18n>{t.note}</span></> : ""}</div>
-                    <div className="mt-1 text-[15px] font-semibold text-grey leading-relaxed">
-                      {t.lines.map((l, li) => (
-                        <span key={li}>{li > 0 ? " · " : ""}{l.productName} <b className="text-ink">{qtyLabel(l.qtyMilli, l.sellBy)}</b></span>
-                      ))}
-                      {diffs.map((l, li) => (
-                        <span key={`d${li}`} className="text-danger"> · ناقص — {l.productName} <b>{qtyLabel(Math.abs(l.qtyMilli - (l.receivedQtyMilli ?? 0)), l.sellBy)}</b></span>
-                      ))}
-                    </div>
+                <article key={t.id} className="border border-hairline rounded-xl p-5">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mb-3">
+                    <b>{ar(t.code)}</b>
+                    <span className="text-sm text-grey" data-no-i18n>{t.fromName} ← {t.toName}</span>
+                    {t.note && <span className="text-sm text-grey" data-no-i18n>{t.note}</span>}
+                    <span className="ms-auto flex items-center gap-2">
+                      <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
+                      {st.action && canAct(t) ? (
+                        <button disabled={pending}
+                          onClick={() => t.status === "PENDING" ? setApproveId(t.id) : setReceiveId(t.id)}
+                          className="btn btn-primary btn-sm">
+                          {st.action}
+                        </button>
+                      ) : t.status === "RECEIVED_DIFF" && privileged ? (
+                        <button disabled={pending} onClick={() => run(() => transferResolveDiffAction(t.id))}
+                          className="btn btn-primary btn-sm">
+                          اقبل الفرق واقفل
+                        </button>
+                      ) : null}
+                    </span>
                   </div>
-                  {st.action && canAct(t) ? (
-                    <button disabled={pending}
-                      onClick={() => t.status === "PENDING" ? setApproveId(t.id) : setReceiveId(t.id)}
-                      className={`min-h-[48px] px-5 rounded-[14px] text-[16px] font-bold disabled:opacity-45 shrink-0 whitespace-nowrap ${primary
-                        ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
-                        : "bg-pinksoft text-accent hover:bg-accent hover:text-onaccent"}`}>
-                      {st.action}
-                    </button>
-                  ) : t.status === "RECEIVED_DIFF" && ["OWNER","ADMIN"].includes(data.user.role) ? (
-                    <button disabled={pending} onClick={() => run(() => transferResolveDiffAction(t.id))}
-                      className="min-h-[48px] px-5 rounded-[14px] text-[16px] font-bold disabled:opacity-45 shrink-0 whitespace-nowrap bg-accent text-onaccent ds-press hover:bg-accentlight disabled:hover:bg-accent">
-                      اقبل الفرق واقفل
-                    </button>
-                  ) : (
-                    <span className="min-h-[48px] px-4 rounded-[14px] bg-panel inline-flex items-center text-center text-[15px] font-bold text-grey shrink-0">{st.label}</span>
-                  )}
-                </div>
+                  <DataTable head={["الصنف", "مبعوت", "واصل", "فرق"]}>
+                    {t.lines.map((l, li) => {
+                      const diff = l.receivedQtyMilli === null
+                        ? null : l.qtyMilli - l.receivedQtyMilli;
+                      return (
+                        <tr key={li}>
+                          <td><b>{l.productName}</b></td>
+                          <td>{qtyLabel(l.qtyMilli, l.sellBy)}</td>
+                          <td>{l.receivedQtyMilli === null ? "—" : qtyLabel(l.receivedQtyMilli, l.sellBy)}</td>
+                          <td>{diff === null ? "—" : diff === 0
+                            ? <StatusBadge tone="success">مفيش فرق</StatusBadge>
+                            : <StatusBadge tone="danger">
+                                {diff > 0 ? "ناقص" : "زايد"} {qtyLabel(Math.abs(diff), l.sellBy)}
+                              </StatusBadge>}</td>
+                        </tr>
+                      );
+                    })}
+                  </DataTable>
+                </article>
               );
-            })}</ShowMore>
-          </div>
-        </Panel>
-
-        <Panel className="px-5 sm:px-6 py-6">
-          <h2 className="text-[24px] font-bold">مخزون محتاج متابعة</h2>
-          <div className="mt-4 flex flex-col gap-2.5">
-            {stockRows.length === 0 && (
-              <div className="bg-panel2 rounded-[16px] px-5 py-5">
-                <div className="text-[20px] font-bold">المخزون فاضي</div>
-                <p className="mt-1.5 text-grey text-[16px] leading-relaxed">اعمل تحويل من المصنع لفرع عشان الأصناف تظهر هنا.</p>
-              </div>
+            })}
+            {transfers.length > 4 && (
+              <button onClick={() => setAllTransfers((v) => !v)} className="btn btn-quiet btn-sm self-start">
+                {allTransfers ? "اقفل الباقي" : `شوف الباقي — ${ar(transfers.length - 4)} تحويل`}
+              </button>
             )}
-            <ShowMore initial={8}>{stockRows.map((s, i) => {
-              const exp = s.expiresAt ? new Date(s.expiresAt) : null;
-              const days = exp ? Math.ceil((exp.getTime() - Date.now()) / 86400_000) : null;
-              const nearMin = s.ratio < 1.1;
-              const expiring = days !== null && days <= 1;
-              return (
-                <div key={s.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 bg-panel2 rounded-[16px] px-4 py-3.5">
-                  <div className="min-w-0 flex-1 basis-[240px]">
-                    <div className="text-[19px] font-bold leading-snug">
-                      {s.itemName}{nearMin ? " — الأقرب للحد الأدنى" : expiring ? " — قرب ينتهي" : ""}
-                    </div>
-                    <div className="mt-0.5 text-[15px] font-semibold text-grey leading-relaxed">
-                      {s.branchName} · باقي <b className="text-ink">{qtyLabel(s.qtyMilli, s.sellBy)}</b>
-                      {" "}· الحد <b className="text-ink">{qtyLabel(s.minStockQtyMilli, s.sellBy)}</b>
-                      {days !== null && <> · الصلاحية <b className={expiring ? "text-danger" : "text-ink"}>{days <= 0 ? "ينتهي الليلة" : days === 1 ? "ينتهي بكرة" : `بعد ${daysLabel(days)}`}</b></>}
-                    </div>
-                  </div>
-                  <button onClick={() => requestTransfer(s.branchId, s.productId)}
-                    className={`min-h-[48px] px-5 rounded-[14px] text-[16px] font-bold shrink-0 whitespace-nowrap ${i === 0
-                      ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
-                      : "bg-pinksoft text-accent hover:bg-accent hover:text-onaccent"}`}>
-                    {s.branchId === factory?.id ? "حوّل لفرع" : "اطلب تحويل"}
-                  </button>
-                </div>
-              );
-            })}</ShowMore>
           </div>
-        </Panel>
+        )}
+      </Section>
       </div>
-  {approveId && <PinGate title="اعتماد التحويل وتحريك البضاعة" action="transfer-approve" binding={{ entityId: approveId }}
-      onClose={() => setApproveId(null)}
-      onToken={(tok) => { const id = approveId; setApproveId(null); run(() => transferApproveAction(id, tok)); }} />}
-  {receiveId && <PinGate title="تأكيد استلام التحويل" action="transfer-receive" binding={{ entityId: receiveId }}
-      onClose={() => setReceiveId(null)}
-      onToken={(tok) => { const id = receiveId; setReceiveId(null); run(() => transferReceiveAction(id, undefined, tok)); }} />}
+
+      {/* ===== مخزون محتاج متابعة: جدول ===== */}
+      <Section title="مخزون محتاج متابعة"
+        actions={belowMin > 0
+          ? <StatusBadge tone="danger">{ar(belowMin)} تحت الحد</StatusBadge> : undefined}>
+        {stockRows.length === 0 ? (
+          <Empty>المخزون فاضي — اعمل تحويل من المصنع لفرع عشان الأصناف تظهر هنا.</Empty>
+        ) : (
+          <>
+            <DataTable head={["الصنف", "الفرع", "باقي", "الحد الأدنى", "الصلاحية", "الحالة", ""]}>
+              {stockShown.map((s) => {
+                const exp = s.expiresAt ? new Date(s.expiresAt) : null;
+                const days = exp ? Math.ceil((exp.getTime() - Date.now()) / 86400_000) : null;
+                const below = s.qtyMilli < s.minStockQtyMilli;
+                const nearMin = !below && s.ratio < 1.1;
+                const expiring = days !== null && days <= 1;
+                return (
+                  <tr key={s.id}>
+                    <td><b>{s.itemName}</b></td>
+                    <td>{s.branchName}</td>
+                    <td><b className={below ? "text-danger" : ""}>{qtyLabel(s.qtyMilli, s.sellBy)}</b></td>
+                    <td>{qtyLabel(s.minStockQtyMilli, s.sellBy)}</td>
+                    <td>{days === null ? "—"
+                      : days <= 0 ? "ينتهي الليلة"
+                      : days === 1 ? "ينتهي بكرة" : `بعد ${daysLabel(days)}`}</td>
+                    <td>{expiring
+                      ? <StatusBadge tone="danger">قرب ينتهي</StatusBadge>
+                      : below
+                        ? <StatusBadge tone="danger">تحت الحد</StatusBadge>
+                        : nearMin
+                          ? <StatusBadge tone="warn">قرب الحد الأدنى</StatusBadge>
+                          : <StatusBadge tone="success">تمام</StatusBadge>}</td>
+                    <td className="text-end">
+                      <button onClick={() => requestTransfer(s.branchId, s.productId)}
+                        className="btn btn-ghost btn-sm whitespace-nowrap">
+                        {s.branchId === factory?.id ? "حوّل لفرع" : "اطلب تحويل"}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </DataTable>
+            {stockRows.length > 8 && (
+              <button onClick={() => setAllStock((v) => !v)} className="btn btn-quiet btn-sm mt-3">
+                {allStock ? "اقفل الباقي" : `شوف الباقي — ${ar(stockRows.length - 8)} صنف`}
+              </button>
+            )}
+          </>
+        )}
+      </Section>
+
+      {approveId && <PinGate title="اعتماد التحويل وتحريك البضاعة" action="transfer-approve" binding={{ entityId: approveId }}
+          onClose={() => setApproveId(null)}
+          onToken={(tok) => { const id = approveId; setApproveId(null); run(() => transferApproveAction(id, tok)); }} />}
+      {receiveId && <PinGate title="تأكيد استلام التحويل" action="transfer-receive" binding={{ entityId: receiveId }}
+          onClose={() => setReceiveId(null)}
+          onToken={(tok) => { const id = receiveId; setReceiveId(null); run(() => transferReceiveAction(id, undefined, tok)); }} />}
     </div>
   );
 }
