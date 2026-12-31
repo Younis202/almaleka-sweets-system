@@ -46,6 +46,7 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
       ? String(Number(settingOf("ops.packQtyMilli")) / 1000) : "",
   });
   const { pending, run } = useAction(notify);
+  const [tab, setTab] = useState<"users" | "targets" | "ops" | "privacy">("users");
   const [touch, setTouch] = useState(false);
   const [highlightId, setHighlightId] = useState("");
   useEffect(() => {
@@ -124,25 +125,31 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
   };
 
   return (
-    <div>
-    <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
+    <div className="flex flex-col gap-5">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5" role="tablist" aria-label="الإعدادات">
+        {([["users", "المستخدمون والصلاحيات"], ["targets", "الأهداف وحد الهالك"], ["ops", "التشغيل والمخزون"], ["privacy", "الخصوصية والتدقيق"]] as const).map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+            className={`min-h-[52px] px-3 rounded-full text-[17px] leading-snug ${tab === k ? "bg-accent text-onaccent font-bold ds-elev-accent" : "bg-panel font-semibold hover:text-accent"}`}>
+            {label}</button>
+        ))}
+      </div>
+      {tab === "users" && (
       <Panel className="min-h-0">
         <PanelTitle title="المستخدمون والصلاحيات" />
-        <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 flex flex-col gap-4">
-          <ShowMore initial={10}>{users.map((u) => {
+        <div className="px-5 sm:px-7 flex flex-col gap-3">
+          <ShowMore initial={8}>{users.map((u) => {
             const hero = u.id === ownerId;
             const editing = editId === u.id;
             return (
               <div key={u.id} id={`settings-user-${u.id}`}
-                className={`rounded-[22px] px-5 sm:px-7 py-6 shrink-0 ${highlightId === u.id ? "ring-4 ring-accent bg-pinksoft" : hero ? "bg-pinksoft ring-2 ring-accent/35" : "bg-panel2"}`}>
-                <div className="flex flex-col min-[560px]:flex-row min-[560px]:items-center gap-4 min-[560px]:gap-5">
+                className={`rounded-[22px] px-5 sm:px-6 py-4 shrink-0 ${highlightId === u.id ? "ring-4 ring-accent bg-pinksoft" : hero ? "bg-pinksoft ring-2 ring-accent/35" : "bg-panel2"}`}>
+                <div className="flex flex-col min-[560px]:flex-row min-[560px]:items-center gap-3 min-[560px]:gap-5">
                   <div className="flex-1 min-w-0">
-                    <div data-no-i18n className="text-[24px] font-bold leading-snug">{u.name}</div>
-                    <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(120px,46%),1fr))"}}>
-                      <div className="fact"><span>الدور</span><b>{ROLE_LABEL[u.role as Role] ?? u.role}</b></div>
-                      <div className="fact"><span>المكان</span><b data-no-i18n>{hero ? "كل حاجة" : u.branchName ?? "كل الفروع"}</b></div>
-                      <div className="fact"><span>الحالة</span><b className={!u.active && !hero ? "text-danger" : ""}>{u.active ? "نشط" : "موقوف"}</b></div>
-                      {u.mustChangePin && <div className="fact"><span>الرقم</span><b>مؤقت</b></div>}
+                    <div data-no-i18n className="text-[22px] font-bold leading-snug">{u.name}</div>
+                    <div className="text-[16px] text-grey mt-1">
+                      {ROLE_LABEL[u.role as Role] ?? u.role} · <span data-no-i18n>{hero ? "كل حاجة" : u.branchName ?? "كل الفروع"}</span>
+                      {" "}· <b className={!u.active && !hero ? "text-danger" : "text-ink"}>{u.active ? "نشط" : "موقوف"}</b>
+                      {u.mustChangePin && <> · الرقم <b className="text-ink">مؤقت</b></>}
                     </div>
                   </div>
                   {canManageUser(data.user.role, u.role) ? (
@@ -188,18 +195,22 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
             );
           })}</ShowMore>
 
-          <h3 className="text-[22px] font-bold leading-snug pt-3">الصلاحيات حسب الدور</h3>
-          {ROLES.map((r) => {
-            const n = data.users.filter((u) => u.role === r && u.active).length;
-            return (
-              <div key={r} className="flex items-center gap-5 rounded-[18px] bg-panel2 px-6 py-5 shrink-0">
-                <div className="flex-1 text-[20px] font-semibold">{ROLE_LABEL[r]}</div>
-                <div className="text-[22px] font-bold text-accent whitespace-nowrap shrink-0">{ar(n)} نشط</div>
-              </div>
-            );
-          })}
+          <details className="rounded-[20px] bg-panel2 px-5 sm:px-6 py-2">
+            <summary className="min-h-[52px] flex items-center cursor-pointer list-none text-[19px] font-bold">الصلاحيات حسب الدور</summary>
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 pb-5 pt-2 items-stretch">
+              {ROLES.map((r) => {
+                const n = data.users.filter((u) => u.role === r && u.active).length;
+                return (
+                  <div key={r} className="rounded-[18px] bg-panel px-5 py-4 h-full min-w-0">
+                    <div className="text-[17px] font-semibold">{ROLE_LABEL[r]}</div>
+                    <div className="text-[24px] font-bold text-accent mt-1.5 leading-none">{ar(n)} نشط</div>
+                  </div>
+                );
+              })}
+            </div>
+          </details>
         </div>
-        <div className="shrink-0 px-5 sm:px-8 py-6">
+        <div className="shrink-0 px-5 sm:px-7 py-5">
           {userForm ? (
             <div id="settings-user-form" className="flex flex-col gap-4">
               <BigField label="الاسم">
@@ -244,30 +255,49 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
           )}
         </div>
       </Panel>
+      )}
 
+      {tab === "targets" && (
       <Panel className="min-h-0">
         <PanelTitle title="أهداف الفروع وحد الهالك" />
-        <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 flex flex-col gap-4">
+        <div className="px-5 sm:px-7 flex flex-col gap-3">
           {shops.map((b) => (
-            <div key={b.id} className="flex items-center gap-3 sm:gap-5 rounded-[22px] bg-panel2 px-4 sm:px-7 py-5 sm:py-6 shrink-0">
+            <div key={b.id} className="flex items-center gap-3 sm:gap-5 rounded-[22px] bg-panel2 px-4 sm:px-6 py-4 shrink-0">
               <div className="flex-1 min-w-0">
-                <div className="text-[24px] font-bold leading-snug">هدف {b.name}</div>
-                <div className="text-[17px] text-grey mt-2">في اليوم · الحالي {egp(b.targetPiasters)} ج</div>
+                <div className="text-[22px] font-bold leading-snug">هدف {b.name}</div>
+                <div className="text-[16px] text-grey mt-1">في اليوم · الحالي {egp(b.targetPiasters)} ج</div>
               </div>
               <input value={targetEdits[b.id] ?? ""} placeholder={ar(b.targetPiasters / 100)}
                 onChange={(e) => setTargetEdits({ ...targetEdits, [b.id]: e.target.value })}
                 inputMode="decimal" aria-label={`هدف ${b.name} الجديد (ج)`} className={edgeInput} />
             </div>
           ))}
-          <div className="flex items-center gap-3 sm:gap-5 rounded-[22px] bg-panel2 px-4 sm:px-7 py-5 sm:py-6 shrink-0">
+          <div className="flex items-center gap-3 sm:gap-5 rounded-[22px] bg-pinksoft ring-2 ring-accent/35 px-4 sm:px-6 py-4 shrink-0">
             <div className="flex-1 min-w-0">
-              <div className="text-[24px] font-bold leading-snug">حد الهالك</div>
-              <div className="text-[17px] text-grey mt-2">الحالي {pct(data.wasteLimitBps / 100)} — فوقه بيتنبّه المالك</div>
+              <div className="text-[22px] font-bold leading-snug">حد الهالك</div>
+              <div className="text-[16px] text-grey mt-1">الحالي {pct(data.wasteLimitBps / 100)} — فوقه بيتنبّه المالك</div>
             </div>
             <input value={wasteLimit} onChange={(e) => setWasteLimit(e.target.value)}
               inputMode="decimal" aria-label="حد الهالك (٪)" className={edgeInput} />
           </div>
-          <h3 className="text-[22px] font-bold leading-snug pt-3">مهلة التوريد وطلب الخامات</h3>
+        </div>
+        <div className="shrink-0 px-5 sm:px-7 py-5">
+          {pricesDirty && (
+            <p className="text-[17px] text-grey mb-4">تعديلات مستنية <b className="text-ink">{ar(dirtyCount)}</b> · الحفظ كله مع بعض بضغطة واحدة</p>
+          )}
+          <button onClick={savePrices} disabled={pending || !pricesDirty}
+            className="w-full h-[64px] rounded-[18px] bg-accent text-onaccent text-[21px] font-bold ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none">
+            {pending ? "بيحفظ…" : "احفظ الأهداف وحد الهالك"}
+          </button>
+        </div>
+      </Panel>
+      )}
+
+      {tab === "ops" && (
+      <Panel className="min-h-0">
+        <PanelTitle title="مهلة التوريد وطلب الخامات" />
+        <div className="px-5 sm:px-7 pb-6 flex flex-col gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-stretch">
           {([
             ["leadDays", "مهلة التوريد (يوم)", "مثال: ٣"],
             ["leadSigmaDays", "تذبذب المهلة (يوم)", "مثال: ١"],
@@ -277,10 +307,10 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
             ["shelfLife", "صلاحية الخامات (يوم)", "مثال: ٣٠"],
             ["packQty", "حجم عبوة الشراء (وحدة)", "مثال: ٢٥"],
           ] as const).map(([k, label, ph]) => (
-            <div key={k} className="flex items-center gap-3 sm:gap-5 rounded-[22px] bg-panel2 px-4 sm:px-7 py-5 sm:py-6 shrink-0">
+            <div key={k} className="flex items-center gap-3 sm:gap-4 rounded-[22px] bg-panel2 px-4 sm:px-6 py-4 h-full">
               <div className="flex-1 min-w-0">
-                <div className="text-[24px] font-bold leading-snug">{label}</div>
-                <div className="text-[17px] font-semibold text-accent mt-2.5">
+                <div className="text-[21px] font-bold leading-snug">{label}</div>
+                <div className="text-[16px] font-semibold text-accent mt-1.5">
                   {settingOf({ leadDays: "ops.leadDays", leadSigmaDays: "ops.leadSigmaDays",
                     serviceLevel: "ops.serviceLevel", orderCost: "ops.orderCostPiasters",
                     holding: "ops.holdingRateBpsPerYear", shelfLife: "ops.ingredientShelfLifeDays",
@@ -292,36 +322,23 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
                 inputMode="decimal" aria-label={label} className={edgeInput} />
             </div>
           ))}
+          </div>
           <button onClick={saveOps} disabled={pending}
             className="h-[60px] rounded-[18px] bg-panel2 text-accent text-[19px] font-bold hover:bg-pinksoft disabled:opacity-45 shrink-0">
             احفظ إعدادات التشغيل
           </button>
         </div>
-        <div className="shrink-0 px-5 sm:px-8 py-6">
-          {pricesDirty && (
-            <div className="facts on-panel mb-4">
-              <div className="fact"><span>تعديلات مستنية</span><b>{ar(dirtyCount)}</b></div>
-              <div className="fact"><span>الحفظ</span><b>كله مع بعض بضغطة واحدة</b></div>
-            </div>
-          )}
-          <button onClick={savePrices} disabled={pending || !pricesDirty}
-            className="w-full h-[68px] rounded-[18px] bg-accent text-onaccent text-[22px] font-bold ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none">
-            {pending ? "بيحفظ…" : "احفظ الأهداف وحد الهالك"}
-          </button>
-        </div>
       </Panel>
+      )}
 
-      <Panel className="min-h-0 xl:col-span-2">
+      {tab === "privacy" && (
+      <Panel className="min-h-0">
         <PanelTitle title="الخصوصية والتدقيق" />
-        <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 pb-7 flex flex-col gap-4">
-          <div className="flex flex-col min-[560px]:flex-row min-[560px]:items-center gap-4 min-[560px]:gap-5 rounded-[22px] bg-panel2 px-5 sm:px-7 py-6 shrink-0">
+        <div className="px-5 sm:px-7 pb-6 flex flex-col gap-3">
+          <div className="flex flex-col min-[560px]:flex-row min-[560px]:items-center gap-3 min-[560px]:gap-5 rounded-[22px] bg-panel2 px-5 sm:px-6 py-4 shrink-0">
             <div className="flex-1 min-w-0">
-              <div className="text-[24px] font-bold leading-snug">أرقام عملاء التورت</div>
-              <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(120px,46%),1fr))"}}>
-                <div className="fact"><span>المسح بعد التسليم</span><b>{ar(180)} يوم</b></div>
-                <div className="fact"><span>الطلب نفسه</span><b>بيبقى للحسابات</b></div>
-                <div className="fact"><span>اللي بيتمسح</span><b>الرقم بس + تدقيق</b></div>
-              </div>
+              <div className="text-[22px] font-bold leading-snug">أرقام عملاء التورت</div>
+              <div className="text-[16px] text-grey mt-1">المسح بعد التسليم <b className="text-ink">{ar(180)} يوم</b> · الطلب نفسه بيبقى للحسابات · اللي بيتمسح الرقم بس + تدقيق</div>
             </div>
             <button disabled={pending} onClick={() => setGate({ title: "مسح أرقام العملاء القديمة",
               action: "settings",
@@ -330,32 +347,24 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
               نفّذ المسح
             </button>
           </div>
-          <div className="flex flex-col min-[560px]:flex-row min-[560px]:items-center gap-4 min-[560px]:gap-5 rounded-[22px] bg-panel2 px-5 sm:px-7 py-6 shrink-0">
+          <div className="flex flex-col min-[560px]:flex-row min-[560px]:items-center gap-3 min-[560px]:gap-5 rounded-[22px] bg-panel2 px-5 sm:px-6 py-4 shrink-0">
             <div className="flex-1 min-w-0">
-              <div className="text-[24px] font-bold leading-snug">كثافة اللمس</div>
-              <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(120px,46%),1fr))"}}>
-                <div className="fact"><span>الوضع</span><b>{touch ? "لمس — أزرار أكبر" : "تشغيل — كثافة عادية"}</b></div>
-                <div className="fact"><span>بيتحفظ</span><b>على الجهاز ده</b></div>
-              </div>
+              <div className="text-[22px] font-bold leading-snug">كثافة اللمس</div>
+              <div className="text-[16px] text-grey mt-1">الوضع <b className="text-ink">{touch ? "لمس — أزرار أكبر" : "تشغيل — كثافة عادية"}</b> · بيتحفظ على الجهاز ده</div>
             </div>
             <button role="switch" aria-checked={touch} onClick={toggleTouch}
               className="h-[56px] px-6 rounded-[16px] bg-panel text-accent text-[18px] font-bold whitespace-nowrap shrink-0 w-full min-[560px]:w-auto hover:bg-pinksoft">
               {touch ? "شغّالة" : "شغّلها"}
             </button>
           </div>
-          <div className="flex items-center gap-3 sm:gap-5 rounded-[22px] bg-panel2 px-4 sm:px-7 py-5 sm:py-6 shrink-0">
+          <div className="flex items-center gap-3 sm:gap-5 rounded-[22px] bg-panel2 px-4 sm:px-6 py-4 shrink-0">
             <div className="flex-1 min-w-0">
-              <div className="text-[24px] font-bold leading-snug">سجل التدقيق</div>
-              <div className="text-[17px] text-grey mt-2">{ar(data.audit[0]?.seq ?? 0)} حدث · مربوط بسلسلة</div>
+              <div className="text-[22px] font-bold leading-snug">سجل التدقيق</div>
+              <div className="text-[16px] text-grey mt-1">{ar(data.audit[0]?.seq ?? 0)} حدث · مربوط بسلسلة · {data.demoData ? "بيانات تجريبية للعرض — الأسعار الحقيقية لسه ما اتسجلتش" : "تشغيل حقيقي — دي بيانات المحل الفعلية"}</div>
             </div>
-            <div className="text-[28px] font-bold text-accent whitespace-nowrap shrink-0">{pct(data.wasteLimitBps / 100)}</div>
-          </div>
-          <div className="rounded-[22px] bg-panel2 px-5 sm:px-7 py-6 shrink-0">
-            <div className="text-[24px] font-bold leading-snug">
-              {data.demoData ? "بيانات تجريبية للعرض" : "تشغيل حقيقي"}
-            </div>
-            <div className="text-[17px] text-grey mt-2 leading-relaxed">
-              {data.demoData ? "الأسعار الحقيقية لسه ما اتسجلتش" : "دي بيانات المحل الفعلية"}
+            <div className="text-end shrink-0">
+              <div className="text-[15px] text-grey">حد الهالك</div>
+              <div className="text-[26px] font-bold text-accent whitespace-nowrap leading-none mt-1">{pct(data.wasteLimitBps / 100)}</div>
             </div>
           </div>
 
@@ -381,28 +390,28 @@ export default function Settings({ data, notify }: { data: Snapshot; notify: Not
           ))}
           </>)}
 
-          <h3 className="text-[22px] font-bold leading-snug pt-3">آخر أحداث التدقيق</h3>
-          {data.audit.slice(0, 10).map((a) => (
-            <div key={a.seq} className="flex items-center gap-3 sm:gap-5 rounded-[18px] bg-panel2 px-4 sm:px-6 py-5 shrink-0">
-              <div className="flex-1 min-w-0">
-                <div data-no-i18n className="text-[19px] font-semibold leading-snug">{a.summary}</div>
-                <div className="text-[17px] text-grey mt-2">{new Date(a.createdAt).toLocaleDateString(locale === "en" ? "en-GB" : "ar-EG")}</div>
-              </div>
-              <div className="text-[19px] font-bold text-grey whitespace-nowrap shrink-0">#{ar(a.seq)}</div>
+          <details className="rounded-[20px] bg-panel2 px-5 sm:px-6 py-2">
+            <summary className="min-h-[52px] flex items-center cursor-pointer list-none text-[19px] font-bold">
+              آخر أحداث التدقيق · {ar(Math.min(10, data.audit.length))}</summary>
+            <div className="flex flex-col gap-3 pb-5 pt-2">
+              <ShowMore initial={5}>{data.audit.slice(0, 10).map((a) => (
+                <div key={a.seq} className="flex items-center gap-3 sm:gap-5 rounded-[18px] bg-panel px-4 sm:px-5 py-4">
+                  <div className="flex-1 min-w-0">
+                    <div data-no-i18n className="text-[18px] font-semibold leading-snug">{a.summary}</div>
+                    <div className="text-[16px] text-grey mt-1">{new Date(a.createdAt).toLocaleDateString(locale === "en" ? "en-GB" : "ar-EG")}</div>
+                  </div>
+                  <div className="text-[18px] font-bold text-grey whitespace-nowrap shrink-0">#{ar(a.seq)}</div>
+                </div>
+              ))}</ShowMore>
+              {data.audit.length === 0 && (
+                <div className="rounded-[18px] bg-panel px-6 py-5 text-[18px] text-grey">لسه مفيش أحداث تدقيق.</div>
+              )}
             </div>
-          ))}
-          {data.audit.length === 0 && (
-            <div className="rounded-[18px] bg-panel2 px-6 py-5 text-[18px] text-grey">لسه مفيش أحداث تدقيق.</div>
-          )}
-          <div className="facts on-panel shrink-0">
-            <div className="fact"><span>المالك</span><b>كل حاجة</b></div>
-            <div className="fact"><span>المدير</span><b>اعتماد</b></div>
-            <div className="fact"><span>المصنع</span><b>إنتاج</b></div>
-            <div className="fact"><span>الكاشير</span><b>بيع بحدوده</b></div>
-          </div>
+          </details>
+          <p className="text-[17px] text-grey">المالك <b className="text-ink">كل حاجة</b> · المدير <b className="text-ink">اعتماد</b> · المصنع <b className="text-ink">إنتاج</b> · الكاشير <b className="text-ink">بيع بحدوده</b></p>
         </div>
       </Panel>
-    </div>
+      )}
     {gate && <PinGate title={gate.title} action={gate.action} binding={gate.binding}
       onClose={() => setGate(null)}
       onToken={(token) => { const g = gate; setGate(null); g.exec(token); }} />}
@@ -436,26 +445,23 @@ export function PricesPanel({ data, notify }: { data: Snapshot; notify: Notify }
   };
   return (
     <Panel>
-      <PanelTitle title="أسعار الأصناف" sub="غيّر اللي عاوزه واحفظ كله بضغطة واحدة" />
-      <div className="px-5 sm:px-8 pb-8 grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {data.products.filter((p) => p.active).map((p) => (
-          <div key={p.id} className="flex items-center gap-4 sm:gap-5 rounded-[22px] bg-panel2 px-5 sm:px-7 py-5">
+      <PanelTitle title="أسعار الأصناف" />
+      <div className="px-5 sm:px-7 pb-6 grid grid-cols-1 lg:grid-cols-2 gap-3 items-stretch">
+        <ShowMore initial={12}>{data.products.filter((p) => p.active).map((p) => (
+          <div key={p.id} className="flex items-center gap-4 rounded-[22px] bg-panel2 px-5 sm:px-6 py-4 h-full">
             <div className="flex-1 min-w-0">
-              <div className="text-[24px] font-bold leading-snug">{p.name}</div>
-              <div className="text-[17px] font-semibold text-accent mt-2">لكل {unitLabel(p.sellBy)} · الحالي {egp(p.pricePiasters)} ج</div>
+              <div className="text-[22px] font-bold leading-snug">{p.name}</div>
+              <div className="text-[16px] font-semibold text-accent mt-1">لكل {unitLabel(p.sellBy)} · الحالي {egp(p.pricePiasters)} ج</div>
             </div>
             <input value={priceEdits[p.id] ?? ""} placeholder={ar(p.pricePiasters / 100)}
               onChange={(e) => setPriceEdits({ ...priceEdits, [p.id]: e.target.value })}
               inputMode="decimal" aria-label={`سعر ${p.name} الجديد (ج)`} className={edgeInput} />
           </div>
-        ))}
+        ))}</ShowMore>
       </div>
-      <div className="px-5 sm:px-8 pb-8">
+      <div className="px-5 sm:px-7 pb-6">
         {dirty > 0 && (
-          <div className="facts on-panel mb-4">
-            <div className="fact"><span>تعديلات مستنية</span><b>{ar(dirty)}</b></div>
-            <div className="fact"><span>الحفظ</span><b>كله مع بعض بضغطة واحدة</b></div>
-          </div>
+          <p className="text-[17px] text-grey mb-4">تعديلات مستنية <b className="text-ink">{ar(dirty)}</b> · الحفظ كله مع بعض بضغطة واحدة</p>
         )}
         <button onClick={save} disabled={pending || dirty === 0}
           className="w-full h-[68px] rounded-[18px] bg-accent text-onaccent text-[22px] font-bold ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none">

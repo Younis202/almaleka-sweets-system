@@ -235,6 +235,9 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
   const [title,setTitle]=useState(""); const [body,setBody]=useState("");
   const [branchId,setBranchId]=useState(privileged ? "" : (data.user.branchId ?? "")); const [assigneeId,setAssigneeId]=useState("");
   const [channel,setChannel]=useState("ALL");
+  const [showAllDecisions,setShowAllDecisions]=useState(false);
+  const [showAllMsgs,setShowAllMsgs]=useState(false);
+  const [fullTab,setFullTab]=useState<"msgs"|"compose"|"rules">("msgs");
   const [approveId,setApproveId]=useState<string|null>(null); const [approvePin,setApprovePin]=useState("");
   const approveTransfer=(id:string)=>run(async()=>{
     const ok=await verifyPinAction(approvePin,"transfer-approve",{entityId:id});
@@ -291,17 +294,17 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
     r.onerror=()=>{setListening(false); if(!followUp) notify("ما سمعتكش كويس — جرّب تاني أو اكتب سؤالك",true);};
     r.onend=()=>setListening(false); setListening(true);
     try{ r.start(); }catch{ setListening(false); } };
-  const send=()=>run(()=>messageCreateAction({kind,priority,title,body,branchId:branchId||undefined,assigneeId:assigneeId||undefined}),()=>{setTitle("");setBody("");setChannel(!privileged?"ALL":kind==="ANNOUNCE"?"ALL":branchId?"BRANCH":"MANAGEMENT");});
+  const send=()=>run(()=>messageCreateAction({kind,priority,title,body,branchId:branchId||undefined,assigneeId:assigneeId||undefined}),()=>{setTitle("");setBody("");setChannel(!privileged?"ALL":kind==="ANNOUNCE"?"ALL":branchId?"BRANCH":"MANAGEMENT");setFullTab("msgs");});
 
   const metaOf=(m:WorkMessageDTO)=>
     `${KIND[m.kind]}${m.priority==="URGENT"?" عاجلة":""} · ${m.branchName??CH[m.channel]} · ${m.createdByName}${m.assigneeName?` · المسؤول ${m.assigneeName}`:""}`;
 
   /* صف رسالة في البسيط: من غير نقطة، وزرار مارون واحد بس في القسم كله */
   const simpleMsg=(m:WorkMessageDTO, primary:boolean)=>(
-    <article key={m.id} className="flex flex-col min-[560px]:flex-row min-[560px]:items-center gap-4 min-[560px]:gap-5 px-6 sm:px-7 py-6 rounded-[22px] bg-panel2 shrink-0">
+    <article key={m.id} className="flex flex-col min-[560px]:flex-row min-[560px]:items-center gap-3 min-[560px]:gap-5 px-5 sm:px-6 py-4 rounded-[22px] bg-panel2 shrink-0">
       <div className="flex-1 min-w-0">
-        <b data-no-i18n className="text-[24px] leading-snug block">{m.title}</b>
-        <span className="block mt-2.5 text-[17px] text-grey">{metaOf(m)}</span>
+        <b data-no-i18n className="text-[21px] leading-snug block">{m.title}</b>
+        <span className="block mt-1.5 text-[16px] text-grey">{metaOf(m)}</span>
       </div>
       <div className="flex gap-2.5 shrink-0">
         {m.status==="OPEN" && <button disabled={busy} onClick={()=>run(()=>messageAckAction(m.id))}
@@ -331,28 +334,21 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
 
       <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,58fr)_minmax(0,42fr)] gap-6">
         {/* البطل المارون يمين */}
-        <section className="bg-brand text-white flex flex-col rounded-[32px] px-6 sm:px-9 2xl:px-12 py-7 2xl:py-10 min-h-0">
+        <section className="bg-brand text-white flex flex-col rounded-[32px] px-6 sm:px-8 py-6 min-h-0">
           <div className="shrink-0">
             <div className="text-[22px] text-white/85">مبيعات الفترة</div>
             <div className="text-[clamp(38px,9.5vw,92px)] whitespace-nowrap font-bold leading-tight mt-4">{egp(data.owner.monthSalesPiasters)} <span className="text-[36px] font-semibold">ج</span></div>
-            <div className="grid grid-cols-2 min-[900px]:grid-cols-4 gap-4 mt-6">
-              {[[ "قرارات مستنية", ar(decisions.length) ],[ "تميّز التشغيل", ar(erxExcellence(data).score) ],
-                [ "الأدراج", `${egp(data.owner.drawerCashPiasters)} ج` ],
-                [ "ورديات مفتوحة", ar(data.shifts.filter(s=>s.status==="OPEN").length) ]].map(([l,v])=>(
-                <span key={l} className="block min-w-0 rounded-[20px] bg-white/13 px-4 sm:px-6 py-5">
-                  <span className="block text-[18px] text-white/80">{l}</span>
-                  <span className="block text-[clamp(22px,2vw,36px)] font-bold mt-4 leading-none">{v}</span>
+            <p className="text-[17px] text-white/85 mt-3">قرارات مستنية <b className="text-white">{ar(decisions.length)}</b> · تميّز التشغيل <b className="text-white">{ar(erxExcellence(data).score)}</b> · ورديات مفتوحة <b className="text-white">{ar(data.shifts.filter(s=>s.status==="OPEN").length)}</b></p>
+            <div className="grid grid-cols-2 min-[900px]:grid-cols-4 gap-3 mt-5 items-stretch">
+              {[[ "مبيعات اليوم", `${egp(data.branchDay.reduce((a,b)=>a+b.salesPiasters,0))} ج` ],
+                [ "فواتير اليوم", ar(data.branchDay.reduce((a,b)=>a+b.invoices,0)) ],
+                [ "هامش الفترة", pct(data.owner.monthSalesPiasters?((data.owner.monthSalesPiasters-data.owner.monthCostPiasters)/data.owner.monthSalesPiasters)*100:0) ],
+                [ "الأدراج", `${egp(data.owner.drawerCashPiasters)} ج` ]].map(([l,v])=>(
+                <span key={l} className="block min-w-0 h-full rounded-[20px] bg-white/13 px-4 sm:px-5 py-4">
+                  <span className="block text-[16px] text-white/80">{l}</span>
+                  <span className="block text-[clamp(21px,1.9vw,32px)] font-bold mt-2.5 leading-none">{v}</span>
                 </span>))}
             </div>
-          </div>
-          <div className="grid grid-cols-1 min-[560px]:grid-cols-3 gap-4 mt-5 shrink-0">
-            {[[ "مبيعات اليوم", `${egp(data.branchDay.reduce((a,b)=>a+b.salesPiasters,0))} ج` ],
-              [ "فواتير اليوم", ar(data.branchDay.reduce((a,b)=>a+b.invoices,0)) ],
-              [ "هامش الفترة", pct(data.owner.monthSalesPiasters?((data.owner.monthSalesPiasters-data.owner.monthCostPiasters)/data.owner.monthSalesPiasters)*100:0) ]].map(([l,v])=>(
-              <span key={l} className="block min-w-0 rounded-[20px] bg-black/20 px-4 sm:px-6 py-5">
-                <span className="block text-[18px] text-white/80">{l}</span>
-                <span className="block text-[clamp(21px,1.8vw,32px)] font-bold mt-3 leading-none">{v}</span>
-              </span>))}
           </div>
           {/* السؤال هو شغلانة البسيط — على الموبايل يفضل لازق تحت عينه مش تحت أرقام */}
           <div className="order-first xl:order-none shrink-0 pb-7 xl:pb-0 xl:pt-6 xl:mt-auto">
@@ -362,13 +358,11 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
                 : "")}
             </p>
             <RagCitations citations={citations} dark locale={en?"en":"ar"}/>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-0 mt-4 text-[18px] text-white/80">
-              <span>اسأل عن:</span>
-              {["كلمني عن النهاردة","إيه اللي مستني قراري؟","مين ما قفلش ورديته؟","التحويلات المستنية إيه؟","خطة بكرة؟","الهالك كام في كل فرع؟","وصفة البسبوسة فيها إيه؟"].map((s,i)=>(
-                <span key={s} className="inline-flex items-center gap-3">
-                  {i>0 && <span aria-hidden>·</span>}
-                  <button onClick={()=>{setQ(s);ask(s);}} className="min-h-[48px] px-5 rounded-full bg-white/12 font-bold text-white hover:bg-white/22">{s}</button>
-                </span>))}
+            <div className="flex items-center gap-2.5 mt-4 text-[17px] text-white/80 overflow-x-auto scroll-thin pb-1">
+              <span className="shrink-0">اسأل عن:</span>
+              {["كلمني عن النهاردة","إيه اللي مستني قراري؟","مين ما قفلش ورديته؟","التحويلات المستنية إيه؟","خطة بكرة؟","الهالك كام في كل فرع؟","وصفة البسبوسة فيها إيه؟"].map((s)=>(
+                <button key={s} onClick={()=>{setQ(s);ask(s);}} className="min-h-[46px] px-4 rounded-full bg-white/12 font-bold text-white hover:bg-white/22 whitespace-nowrap shrink-0">{s}</button>
+              ))}
             </div>
             <div className="flex flex-wrap gap-3 mt-4">
               <input value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>e.key==="Enter"&&ask()}
@@ -381,14 +375,14 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
         </section>
 
         {/* لوح القرارات والرسايل الأبيض شمال */}
-        <section className="flex flex-col min-h-0 rounded-[32px] bg-panel px-5 sm:px-7 2xl:px-9 py-7 2xl:py-9 overflow-y-auto scroll-thin">
-          <h2 className="text-[32px] font-bold shrink-0">مستني قرارك</h2>
-          <div className="flex flex-col gap-4 mt-6 shrink-0">
-            {decisions.length ? decisions.map((d,i)=>(
-              <div key={i} className="px-6 sm:px-7 py-6 rounded-[22px] bg-panel2">
-                <div className="flex flex-col min-[560px]:flex-row min-[560px]:items-center gap-4 min-[560px]:gap-5">
-                  <div className="flex-1 min-w-0"><b className="text-[24px] block leading-snug">{d.text}</b>
-                    <span className="block mt-2.5 text-[17px] text-grey">{d.meta}</span></div>
+        <section className="flex flex-col min-h-0 rounded-[32px] bg-panel px-5 sm:px-7 py-6">
+          <h2 className="text-[28px] font-bold shrink-0">مستني قرارك{decisions.length ? <span className="text-accent"> · {ar(decisions.length)}</span> : ""}</h2>
+          <div className="flex flex-col gap-3 mt-5 shrink-0">
+            {decisions.length ? (showAllDecisions ? decisions : decisions.slice(0,3)).map((d,i)=>(
+              <div key={i} className="px-5 sm:px-6 py-4 rounded-[22px] bg-panel2">
+                <div className="flex flex-col min-[560px]:flex-row min-[560px]:items-center gap-3 min-[560px]:gap-5">
+                  <div className="flex-1 min-w-0"><b className="text-[21px] block leading-snug">{d.text}</b>
+                    <span className="block mt-1.5 text-[16px] text-grey">{d.meta}</span></div>
                   <button onClick={()=>{ if(d.transferId){ setApproveId(approveId===d.transferId?null:d.transferId); setApprovePin(""); }
                       else { onSwitch("full"); go(d.screen); } }}
                     aria-expanded={d.transferId ? approveId===d.transferId : undefined}
@@ -408,22 +402,26 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
                       className="min-h-[58px] px-7 rounded-[16px] bg-accent text-onaccent font-bold text-[18px] ds-press disabled:opacity-40">أكّد الاعتماد</button>
                   </div>)}
               </div>))
-            : <p className="text-[19px] text-grey py-4">مفيش حاجة مستنية قرارك.</p>}
+            : <p className="text-[18px] text-grey py-3">مفيش حاجة مستنية قرارك.</p>}
+            {decisions.length>3 && (
+              <button onClick={()=>setShowAllDecisions(v=>!v)} aria-expanded={showAllDecisions}
+                className="w-full min-h-[48px] rounded-[16px] bg-panel2 text-accent text-[17px] font-bold hover:bg-pinksoft">
+                {showAllDecisions ? "اقفل الباقي" : `شوف الباقي — لسه ${ar(decisions.length-3)}`}</button>
+            )}
           </div>
-          <h2 className="text-[32px] font-bold mt-10 shrink-0">رسايل مستنية</h2>
-          <div className="flex flex-col gap-4 mt-6 shrink-0">
-            {open.length ? open.slice(0,4).map((m,i)=>simpleMsg(m,i===0))
-              : <p className="text-[19px] text-grey py-4">مفيش رسايل مفتوحة.</p>}
-          </div>
-          {open.length>4 && <p className="text-[17px] text-grey mt-4 shrink-0">ولسه {ar(open.length-4)} رسالة في المراسلات.</p>}
-          <div className="facts on-panel mt-8 shrink-0">
-            <div className="fact"><span>قرارات مستنية</span><b>{ar(decisions.length)}</b></div>
-            <div className="fact"><span>رسايل مفتوحة</span><b>{ar(open.length)}</b></div>
-            <div className="fact"><span>منها عاجلة</span><b>{ar(open.filter(m=>m.priority==="URGENT").length)}</b></div>
-            <div className="fact"><span>اتقفلت</span><b>{ar(data.messages.filter(m=>m.status==="DONE").length)}</b></div>
+          <h2 className="text-[28px] font-bold mt-8 shrink-0">رسايل مستنية{open.length ? <span className="text-accent"> · {ar(open.length)}</span> : ""}</h2>
+          <p className="text-[16px] text-grey mt-1.5">منها عاجلة <b className="text-ink">{ar(open.filter(m=>m.priority==="URGENT").length)}</b> · اتقفلت <b className="text-ink">{ar(data.messages.filter(m=>m.status==="DONE").length)}</b></p>
+          <div className="flex flex-col gap-3 mt-4 shrink-0">
+            {open.length ? (showAllMsgs ? open : open.slice(0,4)).map((m,i)=>simpleMsg(m,i===0))
+              : <p className="text-[18px] text-grey py-3">مفيش رسايل مفتوحة.</p>}
+            {open.length>4 && (
+              <button onClick={()=>setShowAllMsgs(v=>!v)} aria-expanded={showAllMsgs}
+                className="w-full min-h-[48px] rounded-[16px] bg-panel2 text-accent text-[17px] font-bold hover:bg-pinksoft">
+                {showAllMsgs ? "اقفل الباقي" : `شوف الباقي — لسه ${ar(open.length-4)} رسالة`}</button>
+            )}
           </div>
           <button onClick={()=>onSwitch("full")}
-            className="mt-auto pt-8 self-start min-h-[52px] px-6 inline-flex items-center gap-2.5 rounded-full bg-panel2 text-[18px] font-bold hover:text-accent shrink-0">
+            className="mt-6 self-start min-h-[52px] px-6 inline-flex items-center gap-2.5 rounded-full bg-panel2 text-[18px] font-bold hover:text-accent shrink-0">
             <MessageSquare size={22}/> كل المراسلات والقواعد <ArrowLeft size={20}/></button>
         </section>
       </div>
@@ -451,25 +449,19 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
     const done = m.status==="DONE";
     return (
     <article key={m.id} id={`exec-msg-${m.id}`}
-      className={`max-w-full sm:max-w-[86%] rounded-[26px] px-6 sm:px-8 py-6 sm:py-7 shrink-0 ${acked
+      className={`max-w-full sm:max-w-[86%] rounded-[24px] px-5 sm:px-7 py-5 shrink-0 ${acked
         ? "bg-pinksoft self-end"
         : done ? "bg-panel2 self-start opacity-80"
         : `bg-panel ds-elev-panel self-start${m.priority==="URGENT" ? " ring-2 ring-danger/60" : ""}`}`}>
-      <b data-no-i18n className="text-[24px] sm:text-[24px] leading-snug block">{m.title}</b>
-      <p data-no-i18n className="text-[19px] mt-3 leading-relaxed text-grey">{m.body}</p>
-      <div className="flex flex-wrap items-center gap-2.5 mt-5">
-        <span className={`px-4 py-1.5 rounded-full text-[16px] font-semibold ${acked?"bg-panel":"bg-panel2"}`}>
-          {KIND[m.kind]}{m.priority==="URGENT"?" عاجلة":""}</span>
-        <span className={`px-4 py-1.5 rounded-full text-[16px] font-semibold ${acked?"bg-panel":"bg-panel2"}`}>
-          <span data-no-i18n>{m.branchName??CH[m.channel]}</span></span>
-        {m.assigneeName && <span className={`px-4 py-1.5 rounded-full text-[16px] font-semibold ${acked?"bg-panel":"bg-panel2"}`}>
-          المسؤول: <span data-no-i18n>{m.assigneeName}</span></span>}
-        <span className={`px-4 py-1.5 rounded-full text-[16px] font-semibold ${acked?"bg-panel":"bg-panel2"}`}>
-          من <span data-no-i18n>{m.createdByName}</span></span>
-        {m.ackedByName && <span className={`px-4 py-1.5 rounded-full text-[16px] font-semibold ${acked?"bg-panel":"bg-panel2"}`}>
-          شافها <span data-no-i18n>{m.ackedByName}</span></span>}
-      </div>
-      <div className="flex gap-2.5 mt-5">
+      <b data-no-i18n className="text-[22px] leading-snug block">{m.title}</b>
+      <p data-no-i18n className="text-[18px] mt-2 leading-relaxed text-grey">{m.body}</p>
+      <p className="text-[16px] text-grey mt-3">
+        {KIND[m.kind]}{m.priority==="URGENT"?" عاجلة":""} · <span data-no-i18n>{m.branchName??CH[m.channel]}</span>
+        {m.assigneeName && <> · المسؤول: <span data-no-i18n>{m.assigneeName}</span></>}
+        {" "}· من <span data-no-i18n>{m.createdByName}</span>
+        {m.ackedByName && <> · شافها <span data-no-i18n>{m.ackedByName}</span></>}
+      </p>
+      <div className="flex gap-2.5 mt-4">
         {m.status==="OPEN" && <button disabled={busy} onClick={()=>run(()=>messageAckAction(m.id))}
           className="min-h-[50px] px-6 rounded-full bg-panel2 font-bold text-[17px] inline-flex items-center gap-2 hover:text-accent"><Check size={19}/> شفتها</button>}
         {acked && <span className="min-h-[50px] px-6 rounded-full bg-successsoft text-successdeep font-bold text-[17px] inline-flex items-center gap-2"><Check size={19}/> شفتها</span>}
@@ -480,64 +472,75 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
     </article>);};
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[300px_minmax(0,1fr)] 2xl:grid-cols-[330px_minmax(0,1fr)_420px] gap-6 items-start">
+    <div className="flex flex-col gap-5">
+      <div className="grid grid-cols-3 gap-2.5" role="tablist" aria-label="المراسلات">
+        {([["msgs","الرسايل"],["compose","رسالة جديدة"],["rules","القواعد"]] as const).map(([k,label])=>(
+          <button key={k} role="tab" aria-selected={fullTab===k} onClick={()=>setFullTab(k)}
+            className={`min-h-[52px] px-3 rounded-full text-[17px] leading-snug ${fullTab===k ? "bg-accent text-onaccent font-bold ds-elev-accent" : "bg-panel font-semibold hover:text-accent"}`}>
+            {label}{k==="msgs" && open.length ? ` · ${ar(open.length)}` : ""}</button>
+        ))}
+      </div>
+
+      {fullTab==="msgs" && (<>
       {/* القنوات */}
-      <aside className="bg-panel rounded-[32px] px-5 sm:px-7 py-8 flex flex-col min-h-0 overflow-y-auto scroll-thin">
-        <h2 className="text-[30px] font-bold shrink-0">القنوات</h2>
-        <div className="grid grid-cols-1 min-[560px]:grid-cols-2 lg:flex lg:flex-col gap-4 mt-6 lg:flex-1 lg:min-h-0 lg:overflow-y-auto scroll-thin pe-1">
+      <aside className="bg-panel rounded-[32px] px-5 sm:px-7 py-6 flex flex-col">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <h2 className="text-[26px] font-bold">القنوات</h2>
+          <p className="text-[16px] text-grey">مفتوحة <b className="text-ink">{ar(open.length)}</b> · عاجلة <b className="text-ink">{ar(open.filter(m=>m.priority==="URGENT").length)}</b> · شافها ومستنية تقفل <b className="text-ink">{ar(data.messages.filter(m=>m.status==="ACKED").length)}</b> · اتقفلت <b className="text-ink">{ar(data.messages.filter(m=>m.status==="DONE").length)}</b></p>
+          {privileged && <button onClick={()=>onSwitch("simple")}
+            className="ms-auto min-h-[48px] px-5 rounded-full bg-panel2 font-bold text-[17px] inline-flex items-center gap-2.5 hover:text-accent shrink-0">
+            <Crown size={20}/> ارجع للبسيط</button>}
+        </div>
+        <div className={`grid grid-cols-2 gap-3 mt-5 items-stretch ${channels.length > 2 ? "xl:grid-cols-4" : "xl:grid-cols-2"}`}>
           {channels.map(([c,label,sub])=>{
             const active = channel===c; const n = openIn(c);
             return (
             <button key={c} onClick={()=>setChannel(c)} aria-pressed={active} aria-controls="exec-messages"
-              className={`text-start px-5 lg:px-6 py-4 lg:py-4 rounded-[22px] shrink-0 min-w-0 ${active
+              className={`text-start px-5 py-4 rounded-[22px] h-full min-w-0 ${active
                 ? "bg-brand text-white ds-press"
                 : "bg-panel2 hover:text-accent"}`}>
-              <span className="block text-[24px] font-bold leading-snug">{label}</span>
-              <span className={`block mt-2.5 text-[17px] ${active?"text-white/75":"text-grey"}`}>
+              <span className="block text-[21px] font-bold leading-snug">{label}</span>
+              <span className={`block mt-1.5 text-[16px] ${active?"text-white/75":"text-grey"}`}>
                 {n ? `${ar(n)} مفتوحة · ${sub}` : `مفيش مفتوح · ${sub}`}</span>
             </button>);})}
         </div>
-        <div className="facts on-panel mt-6 shrink-0">
-          <div className="fact"><span>مفتوحة</span><b>{ar(open.length)}</b></div>
-          <div className="fact"><span>عاجلة</span><b>{ar(open.filter(m=>m.priority==="URGENT").length)}</b></div>
-          <div className="fact"><span>شافها ومستنية تقفل</span><b>{ar(data.messages.filter(m=>m.status==="ACKED").length)}</b></div>
-          <div className="fact"><span>اتقفلت</span><b>{ar(data.messages.filter(m=>m.status==="DONE").length)}</b></div>
-        </div>
-        {privileged && <button onClick={()=>onSwitch("simple")}
-          className="mt-6 self-start min-h-[52px] px-6 rounded-full bg-panel2 font-bold text-[18px] inline-flex items-center gap-2.5 hover:text-accent shrink-0">
-          <Crown size={21}/> ارجع للبسيط</button>}
       </aside>
 
       {/* الفقاعات */}
-      <section className="bg-porcelain rounded-[32px] px-5 sm:px-9 py-8 flex flex-col min-h-0">
+      <section className="bg-porcelain rounded-[32px] px-5 sm:px-8 py-6 flex flex-col min-h-0">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 shrink-0">
-          <h2 className="text-[32px] font-bold">{channelName}</h2>
+          <h2 className="text-[28px] font-bold">{channelName}</h2>
           <span className="text-[17px] text-grey">آخر {ar(shown.length)} رسالة · {ar(openIn(channel))} مفتوحة</span>
         </div>
-        <div id="exec-messages" className="flex-1 min-h-0 overflow-y-auto scroll-thin flex flex-col gap-5 mt-7 pe-1 pb-2">
-          {shown.length?<ShowMore initial={10}>{shown.map(bubble)}</ShowMore>:<p className="text-[19px] text-grey py-8">لسه مفيش رسايل هنا.</p>}
+        <div id="exec-messages" className="flex flex-col gap-4 mt-5">
+          {shown.length?<ShowMore initial={8}>{shown.map(bubble)}</ShowMore>:<p className="text-[18px] text-grey py-6">لسه مفيش رسايل هنا.</p>}
         </div>
-        <button onClick={()=>document.getElementById("msg-title")?.focus()}
-          className="mt-6 shrink-0 flex items-center justify-between rounded-[20px] bg-panel2 px-7 h-[68px] text-[19px] text-grey hover:text-ink">
+        <button onClick={()=>{ setFullTab("compose"); setTimeout(()=>document.getElementById("msg-title")?.focus(),60); }}
+          className="mt-5 shrink-0 flex items-center justify-between rounded-[20px] bg-panel2 px-6 h-[60px] text-[18px] text-grey hover:text-ink">
           <span>اكتب رسالة…</span><Mic size={24} className="text-accent"/></button>
       </section>
+      </>)}
 
-      {/* القواعد + رسالة جديدة */}
-      <aside className="bg-panel rounded-[32px] px-5 sm:px-8 py-8 overflow-y-auto scroll-thin min-h-0 lg:col-span-2 2xl:col-span-1">
-        <h2 className="text-[30px] font-bold">القواعد</h2>
-        <ol className="mt-6 flex flex-col">
+      {fullTab==="rules" && (
+      <aside className="bg-panel rounded-[32px] px-5 sm:px-8 py-6">
+        <h2 className="text-[28px] font-bold">القواعد</h2>
+        <ol className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3 items-stretch">
           {["الإعلان العام للمالك والمدير بس",
             "العاجل يروح لفرع أو شخص بعينه",
             "كل رسالة ليها مسؤول واحد",
             "«شفتها» وبعدين «خلصت»، ومفيش حذف"].map((r,i)=>(
-            <li key={r} className="flex items-center gap-4 py-4 border-b border-panel2 last:border-0">
+            <li key={r} className="flex items-center gap-4 rounded-[20px] bg-panel2 px-5 py-4 h-full">
               <span className="w-9 h-9 rounded-full bg-ink text-porcelain grid place-items-center text-[17px] font-bold shrink-0">{ar(i+1)}</span>
               <span className="text-[19px] font-medium leading-relaxed">{r}</span>
             </li>))}
         </ol>
+      </aside>
+      )}
 
-        <h2 className="text-[28px] font-bold mt-10">رسالة جديدة</h2>
-        <div className="flex flex-col gap-5 mt-6">
+      {fullTab==="compose" && (
+      <aside className="bg-panel rounded-[32px] px-5 sm:px-8 py-6">
+        <h2 className="text-[28px] font-bold">رسالة جديدة</h2>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mt-5">
           {([["نوع الرسالة",kind,setKind,Object.entries(KIND).filter(([k])=>privileged||k!=="ANNOUNCE")],
             ["الأولوية",priority,setPriority,[["NORMAL","عادية"],["URGENT","عاجلة"]]],
             ["الفرع",branchId,setBranchId,[["","من غير فرع"],...(privileged?data.branches:data.branches.filter(b=>b.id===data.user.branchId)).map(b=>[b.id,b.name])]],
@@ -551,20 +554,21 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
                   {opts.map(([k,v])=><option key={k} value={k}>{v}</option>)}
                 </select>
               </span></label>))}
-          <label className="block">
+          <label className="block md:col-span-2">
             <span className="text-[17px] font-semibold text-grey block mb-2.5">العنوان</span>
             <input id="msg-title" value={title} onChange={e=>setTitle(e.target.value)} placeholder="العنوان في سطر" aria-label="عنوان الرسالة"
               className="w-full h-[58px] rounded-[18px] bg-panel2 px-5 text-[18px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/50 placeholder:text-faint"/>
           </label>
-          <label className="block">
+          <label className="block md:col-span-2">
             <span className="text-[17px] font-semibold text-grey block mb-2.5">المطلوب</span>
             <textarea value={body} onChange={e=>setBody(e.target.value)} placeholder="المطلوب بالظبط…" aria-label="نص الرسالة" rows={4}
               className="w-full rounded-[18px] bg-panel2 px-5 py-4 text-[18px] font-medium outline-none resize-none focus:ring-[3px] focus:ring-accentlight/50 placeholder:text-faint"/>
           </label>
           <button disabled={busy} onClick={send}
-            className="min-h-[64px] rounded-[18px] bg-accent text-onaccent font-bold text-[19px] ds-press hover:bg-accentlight inline-flex items-center justify-center gap-2.5">
+            className="md:col-span-2 min-h-[64px] rounded-[18px] bg-accent text-onaccent font-bold text-[19px] ds-press hover:bg-accentlight inline-flex items-center justify-center gap-2.5">
             <Send size={22}/> ابعت جوه السيستم</button>
         </div>
       </aside>
+      )}
     </div>);
 }

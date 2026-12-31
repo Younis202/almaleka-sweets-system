@@ -1,6 +1,7 @@
 "use client";
-/** الفروع والتحويلات — بطاقة قرار لكل فرع على المخطط، تحويلات مستنية
- *  صفوف قرار، ومخزون محتاج متابعة. الاعتماد والاستلام بيحرّكوا المخزون FEFO. */
+/** الفروع والتحويلات — هيكلة ٨٠: كروت فروع قد بعض على قد رقمها،
+ *  وتحويلات ومخزون صفوف هادية والزرار في الصف. الاعتماد والاستلام
+ *  بيحرّكوا المخزون FEFO. */
 import { useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum, pct, qtyLabel } from "@/lib/format";
@@ -68,12 +69,12 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
     setFormOpen(true);
   };
 
-  const fieldLabel = "block text-[17px] font-semibold text-grey mb-3";
+  const fieldLabel = "block text-[16px] font-semibold text-grey mb-2";
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto scroll-thin pe-1 flex flex-col gap-5">
-      {/* ===== بطاقة لكل فرع ===== */}
-      <div className="shrink-0 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+    <div className="flex-1 min-h-0 overflow-y-auto scroll-thin pe-1 flex flex-col gap-5 pb-2">
+      {/* ===== كارت لكل فرع — قد بعض، رقم البطل وسطر حقائق وشريط هدف ===== */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 items-stretch">
         {isCashier && myBranch ? (<>
           {(() => { const d = data.branchDay.find((x) => x.branchId === myBranch.id);
             const sales = d?.salesPiasters ?? 0;
@@ -82,36 +83,43 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
             const arriving = data.transfers.filter((t) => t.toBranchId === myBranch.id && t.status === "IN_TRANSIT").length;
             const openCakes = data.cakes.filter((c) => c.status !== "DELIVERED" && c.status !== "CANCELLED").length;
             return (<>
-            <Panel className="px-5 sm:px-8 py-6 sm:py-7">
-              <h2 className="text-[28px] font-bold leading-snug">{myBranch.name} — فرعك</h2>
-              <div className="facts on-panel mt-5">
-                <div className="fact"><span>مبيعات اليوم</span><b>{egp(sales)} ج</b></div>
-                <div className="fact"><span>فاتورة</span><b>{ar(d?.invoices ?? 0)}</b></div>
-                <div className="fact"><span>هالك</span><b>{pct(d?.wastePct ?? 0, 1)}</b></div>
+            <Panel className="px-5 sm:px-6 py-5">
+              <h2 className="text-[24px] font-bold leading-snug">{myBranch.name} — فرعك</h2>
+              <div className="mt-3 flex items-baseline gap-2.5">
+                <span className="text-[36px] font-bold leading-none">{egp(sales)}</span>
+                <span className="text-[17px] text-grey font-semibold">ج مبيعات اليوم</span>
               </div>
-              <div className="flex items-baseline justify-between gap-4 mt-6">
-                <span className="text-[18px] font-semibold">من الهدف</span>
-                <b className="text-[18px]">{pct(pctOfTarget)}</b>
+              <p className="mt-2 text-[15px] font-semibold text-grey leading-relaxed">
+                <b className="text-ink">{ar(d?.invoices ?? 0)}</b> فاتورة · هالك <b className="text-ink">{pct(d?.wastePct ?? 0, 1)}</b>
+              </p>
+              <div className="flex items-baseline justify-between gap-4 mt-4">
+                <span className="text-[16px] font-semibold">من الهدف</span>
+                <b className="text-[16px]">{pct(pctOfTarget)}</b>
               </div>
-              <span className="mt-3 block h-[14px] rounded-full bg-panel2 overflow-hidden">
+              <span className="mt-2 block h-[10px] rounded-full bg-panel2 overflow-hidden">
                 <i className="block h-full rounded-full bg-accent" style={{ width: `${Math.min(100, Math.max(0, pctOfTarget))}%` }} />
               </span>
-              <p className="mt-2.5 text-grey text-[16px] leading-relaxed">هدف اليوم {egp(myBranch.targetPiasters)} ج</p>
+              <p className="mt-2 text-grey text-[15px] leading-relaxed">هدف اليوم {egp(myBranch.targetPiasters)} ج</p>
             </Panel>
-            <Panel className="px-5 sm:px-8 py-6 sm:py-7">
-              <h2 className="text-[28px] font-bold leading-snug">في الطريق لفرعك</h2>
-              <div className="mt-4 flex items-baseline gap-4"><span className="text-[56px] font-bold leading-none">{arriving ? ar(arriving) : "صفر"}</span><span className="text-[22px] text-grey font-semibold">تحويل</span></div>
-              <p className="mt-3 text-grey text-[17px] leading-relaxed">
+            <Panel className="px-5 sm:px-6 py-5">
+              <h2 className="text-[24px] font-bold leading-snug">في الطريق لفرعك</h2>
+              <div className="mt-3 flex items-baseline gap-2.5">
+                <span className="text-[36px] font-bold leading-none">{arriving ? ar(arriving) : "صفر"}</span>
+                <span className="text-[17px] text-grey font-semibold">تحويل</span>
+              </div>
+              <p className="mt-2 text-grey text-[16px] leading-relaxed">
                 {arriving ? "اتعتمد واتحرّك — أكّد الاستلام لما يوصل" : "مفيش تحويلات في الطريق دلوقتي"}
               </p>
             </Panel>
-            <Panel className="px-5 sm:px-8 py-6 sm:py-7">
-              <h2 className="text-[28px] font-bold leading-snug">محتاج متابعة في فرعك</h2>
-              <div className="mt-4 flex items-baseline gap-4"><span className="text-[56px] font-bold leading-none">{belowMin ? ar(belowMin) : "صفر"}</span><span className="text-[22px] text-grey font-semibold">صنف تحت الحد</span></div>
-              <div className="facts on-panel mt-4">
-                <div className="fact"><span>طلب تورتة مفتوح</span><b>{ar(openCakes)}</b></div>
-                <div className="fact"><span>ورديتك</span><b>{shift ? "مفتوحة" : "مش مفتوحة"}</b></div>
+            <Panel className="px-5 sm:px-6 py-5">
+              <h2 className="text-[24px] font-bold leading-snug">محتاج متابعة في فرعك</h2>
+              <div className="mt-3 flex items-baseline gap-2.5">
+                <span className="text-[36px] font-bold leading-none">{belowMin ? ar(belowMin) : "صفر"}</span>
+                <span className="text-[17px] text-grey font-semibold">صنف تحت الحد</span>
               </div>
+              <p className="mt-2 text-[15px] font-semibold text-grey leading-relaxed">
+                طلب تورتة مفتوح <b className="text-ink">{ar(openCakes)}</b> · ورديتك <b className="text-ink">{shift ? "مفتوحة" : "مش مفتوحة"}</b>
+              </p>
             </Panel>
             </>); })()}
         </>) : shops.map((b) => {
@@ -124,81 +132,83 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
             const openCakes = data.cakes.filter((c) => c.branchId === b.id && c.status !== "DELIVERED" && c.status !== "CANCELLED").length;
             const arriving = data.transfers.filter((t) => t.toBranchId === b.id && t.status === "IN_TRANSIT").length;
             return (
-            <Panel key={b.id} className="px-5 sm:px-8 py-6 sm:py-7">
-              <h2 className="text-[28px] font-bold leading-snug">{b.name}</h2>
-              <div className="mt-4 flex items-baseline gap-4"><span className="text-[56px] font-bold leading-none">{ar(below)}</span><span className="text-[22px] text-grey font-semibold">صنف تحت الحد</span></div>
-              <div className="facts on-panel mt-4">
-                <div className="fact"><span>هالك الفرع</span><b>{pct(d?.wastePct ?? 0, 1)}</b></div>
-                <div className="fact"><span>طلب تورتة مفتوح</span><b>{ar(openCakes)}</b></div>
+            <Panel key={b.id} className="px-5 sm:px-6 py-5">
+              <h2 className="text-[24px] font-bold leading-snug">{b.name}</h2>
+              <div className="mt-3 flex items-baseline gap-2.5">
+                <span className="text-[36px] font-bold leading-none">{ar(below)}</span>
+                <span className="text-[17px] text-grey font-semibold">صنف تحت الحد</span>
               </div>
-              <div className="flex items-baseline justify-between gap-4 mt-6">
-                <span className="text-[18px] font-semibold">حد الهالك</span>
-                <b className="text-[18px]">{pct(data.wasteLimitBps / 100)}</b>
+              <p className="mt-2 text-[15px] font-semibold text-grey leading-relaxed">
+                هالك الفرع <b className="text-ink">{pct(d?.wastePct ?? 0, 1)}</b> · طلب تورتة مفتوح <b className="text-ink">{ar(openCakes)}</b>
+              </p>
+              <div className="flex items-baseline justify-between gap-4 mt-4">
+                <span className="text-[16px] font-semibold">حد الهالك</span>
+                <b className="text-[16px]">{pct(data.wasteLimitBps / 100)}</b>
               </div>
-              <span className="mt-3 block h-[14px] rounded-full bg-panel2 overflow-hidden">
+              <span className="mt-2 block h-[10px] rounded-full bg-panel2 overflow-hidden">
                 <i className={`block h-full rounded-full ${(d?.wastePct ?? 0) > data.wasteLimitBps / 100 ? "bg-danger" : "bg-accent"}`}
                   style={{ width: `${Math.min(100, Math.max(0, ((d?.wastePct ?? 0) / Math.max(0.1, data.wasteLimitBps / 100)) * 100))}%` }} />
               </span>
-              <p className="mt-2.5 text-grey text-[16px] leading-relaxed">{below ? "اللي تحت الحد محتاج تحويل من المصنع" : "مفيش صنف تحت الحد في الفرع ده دلوقتي"}</p>
-              <div className="mt-5 flex items-center justify-between gap-5 bg-panel2 rounded-[22px] px-7 py-5">
+              <p className="mt-2 text-grey text-[15px] leading-relaxed">{below ? "اللي تحت الحد محتاج تحويل من المصنع" : "مفيش صنف تحت الحد في الفرع ده دلوقتي"}</p>
+              <div className="mt-4 flex items-center justify-between gap-4 bg-panel2 rounded-[16px] px-4 py-3">
                 <div className="min-w-0">
-                  <div className="text-[22px] font-bold">في الطريق للفرع</div>
-                  <p className="mt-2 text-grey text-[16px] leading-relaxed">
+                  <div className="text-[18px] font-bold">في الطريق للفرع</div>
+                  <p className="mt-0.5 text-grey text-[15px] leading-relaxed">
                     {arriving ? "تحويلات معتمدة لسه ما اتستلمتش" : "مفيش تحويلات في الطريق"}
                   </p>
                 </div>
-                <b className="text-[30px] font-bold leading-none shrink-0 whitespace-nowrap">{arriving ? ar(arriving) : "صفر"}</b>
+                <b className="text-[24px] font-bold leading-none shrink-0 whitespace-nowrap">{arriving ? ar(arriving) : "صفر"}</b>
               </div>
             </Panel>
             );
           }
           return (
-            <Panel key={b.id} className="px-5 sm:px-8 py-6 sm:py-7">
-              <h2 className="text-[28px] font-bold leading-snug">{b.name}</h2>
-              <div className="facts on-panel mt-5">
-                <div className="fact"><span>مبيعات اليوم</span><b>{egp(sales)} ج</b></div>
-                <div className="fact"><span>فاتورة</span><b>{ar(d?.invoices ?? 0)}</b></div>
-                <div className="fact"><span>هالك</span><b>{pct(d?.wastePct ?? 0, 1)}</b></div>
+            <Panel key={b.id} className="px-5 sm:px-6 py-5">
+              <h2 className="text-[24px] font-bold leading-snug">{b.name}</h2>
+              <div className="mt-3 flex items-baseline gap-2.5">
+                <span className="text-[36px] font-bold leading-none">{egp(sales)}</span>
+                <span className="text-[17px] text-grey font-semibold">ج مبيعات اليوم</span>
               </div>
-              <div className="flex items-baseline justify-between gap-4 mt-6">
-                <span className="text-[18px] font-semibold">من الهدف</span>
-                <b className="text-[18px]">{pct(p)}</b>
+              <p className="mt-2 text-[15px] font-semibold text-grey leading-relaxed">
+                <b className="text-ink">{ar(d?.invoices ?? 0)}</b> فاتورة · هالك <b className="text-ink">{pct(d?.wastePct ?? 0, 1)}</b>
+              </p>
+              <div className="flex items-baseline justify-between gap-4 mt-4">
+                <span className="text-[16px] font-semibold">من الهدف</span>
+                <b className="text-[16px]">{pct(p)}</b>
               </div>
-              <span className="mt-3 block h-[14px] rounded-full bg-panel2 overflow-hidden">
+              <span className="mt-2 block h-[10px] rounded-full bg-panel2 overflow-hidden">
                 <i className="block h-full rounded-full bg-accent" style={{ width: `${Math.min(100, Math.max(0, p))}%` }} />
               </span>
-              <p className="mt-2.5 text-grey text-[16px] leading-relaxed">هدف اليوم {egp(b.targetPiasters)} ج</p>
-              <div className="mt-5 flex items-center justify-between gap-5 bg-panel2 rounded-[22px] px-7 py-5">
+              <p className="mt-2 text-grey text-[15px] leading-relaxed">هدف اليوم {egp(b.targetPiasters)} ج</p>
+              <div className="mt-4 flex items-center justify-between gap-4 bg-panel2 rounded-[16px] px-4 py-3">
                 <div className="min-w-0">
-                  <div className="text-[22px] font-bold">الدرج</div>
-                  <p className="mt-2 text-grey text-[16px] leading-relaxed">
+                  <div className="text-[18px] font-bold">الدرج</div>
+                  <p className="mt-0.5 text-grey text-[15px] leading-relaxed">
                     {shift ? `وردية مفتوحة · ${shift.userName}` : "مفيش وردية مفتوحة"}
                   </p>
                 </div>
-                <b className="text-[30px] font-bold leading-none shrink-0 whitespace-nowrap">{egp(d?.cashPiasters ?? 0)} ج</b>
+                <b className="text-[24px] font-bold leading-none shrink-0 whitespace-nowrap">{egp(d?.cashPiasters ?? 0)} ج</b>
               </div>
             </Panel>
           );
         })}
       </div>
 
-      <div className="lg:flex-1 lg:min-h-0 grid grid-cols-1 lg:grid-cols-2 gap-5 pb-2">
-        {/* ===== تحويلات مستنية: صفوف قرار ===== */}
-        <Panel className="min-h-[520px] lg:min-h-0">
-          <div className="flex items-center justify-between gap-4 px-5 sm:px-8 pt-7 pb-4 shrink-0">
-            <div>
-              <h2 className="text-[26px] font-bold">تحويلات مستنية</h2>
-            </div>
+      {/* ===== التحويلات والمخزون جنب بعض — صفوف والزرار في الصف ===== */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+        <Panel className="px-5 sm:px-6 py-6">
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="text-[24px] font-bold">تحويلات مستنية</h2>
             <button onClick={() => setFormOpen((v) => !v)}
-              className="h-[52px] px-6 shrink-0 rounded-[16px] bg-pinksoft text-accent text-[17px] font-bold hover:bg-accent hover:text-onaccent">
+              className="h-[48px] px-5 shrink-0 rounded-[14px] bg-pinksoft text-accent text-[16px] font-bold hover:bg-accent hover:text-onaccent">
               {isCashier ? "اطلب تحويل" : "تحويل جديد"}
             </button>
           </div>
 
           {formOpen && (
-            <div className="shrink-0 mx-5 sm:mx-8 mb-5 bg-panel2 rounded-[24px] px-7 py-6">
-              <div className="text-[20px] font-bold pb-5">{isCashier ? "اطلب تحويل لفرعك" : "تحويل جديد"}</div>
-              <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-4">
+            <div className="mt-4 bg-panel2 rounded-[18px] px-5 py-5">
+              <div className="text-[19px] font-bold pb-4">{isCashier ? "اطلب تحويل لفرعك" : "تحويل جديد"}</div>
+              <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-3.5">
                 <label className="block min-w-0">
                   <span className={fieldLabel}>من</span>
                   <select value={from} onChange={(e) => setFrom(e.target.value)} disabled={isFactory || isCashier} className={inputCls}>
@@ -222,7 +232,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                   <input value={qty} onChange={(e) => setQty(e.target.value)} inputMode="decimal" placeholder="٠" className={inputCls} />
                 </label>
               </div>
-              <div className="flex gap-3 pt-5">
+              <div className="flex gap-3 pt-4">
                 <button disabled={pending || !qtyOk(qty) || milliOf(qty) <= 0}
                   onClick={() => run(
                     () => transferCreateAction({
@@ -231,59 +241,59 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                     }),
                     () => { setFormOpen(false); setQty(""); transferKey.rotate(); },
                   )}
-                  className="flex-1 h-[60px] bg-accent text-onaccent text-[19px] font-bold rounded-[16px] ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none">
+                  className="flex-1 h-[56px] bg-accent text-onaccent text-[18px] font-bold rounded-[16px] ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 disabled:shadow-none">
                   {pending ? "بيعمل…" : isCashier ? "ابعت الطلب للمدير" : "إنشاء التحويل"}
                 </button>
                 <button onClick={() => setFormOpen(false)}
-                  className="h-[60px] px-7 rounded-[16px] bg-panel text-[17px] font-bold text-grey hover:text-ink">إلغاء</button>
+                  className="h-[56px] px-6 rounded-[16px] bg-panel text-[16px] font-bold text-grey hover:text-ink">إلغاء</button>
               </div>
             </div>
           )}
 
-          <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 pb-7 space-y-3.5">
+          <div className="mt-4 flex flex-col gap-2.5">
             {transfers.length === 0 && (
-              <div className="bg-panel2 rounded-[22px] px-7 py-6">
-                <div className="text-[22px] font-bold">مفيش تحويلات لسه</div>
-                <p className="mt-2.5 text-grey text-[17px] leading-relaxed">اعمل أول تحويل من المصنع لفرع من زرار «تحويل جديد».</p>
+              <div className="bg-panel2 rounded-[16px] px-5 py-5">
+                <div className="text-[20px] font-bold">مفيش تحويلات لسه</div>
+                <p className="mt-1.5 text-grey text-[16px] leading-relaxed">اعمل أول تحويل من المصنع لفرع من زرار «تحويل جديد».</p>
               </div>
             )}
-            <ShowMore initial={8}>{transfers.map((t) => {
+            <ShowMore initial={6}>{transfers.map((t) => {
               const base = STATUS[t.status] ?? STATUS.PENDING;
               const st = t.status === "PENDING" && !privileged
                 ? { label: "مستني اعتماد المدير" } : base;
               const diffs = t.lines.filter((l) => l.receivedQtyMilli !== null && l.receivedQtyMilli !== l.qtyMilli);
               const primary = t.id === firstActionable;
               return (
-                <div key={t.id} className="bg-panel2 rounded-[22px] px-7 py-6">
-                  <div className="min-w-0">
-                    <div className={`text-[22px] font-bold leading-snug ${t.status === "RECEIVED_DIFF" ? "text-danger" : ""}`}>
+                <div key={t.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 bg-panel2 rounded-[16px] px-4 py-3.5">
+                  <div className="min-w-0 flex-1 basis-[240px]">
+                    <div className={`text-[19px] font-bold leading-snug ${t.status === "RECEIVED_DIFF" ? "text-danger" : ""}`}>
                       {ar(t.code)} · {st.label}
                     </div>
-                    <div className="mt-2 text-[17px] font-semibold text-grey"><span data-no-i18n>{t.fromName} ← {t.toName}</span>{t.note ? <> — <span data-no-i18n>{t.note}</span></> : ""}</div>
-                    <div className="facts mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(150px,100%),1fr))"}}>
+                    <div className="mt-0.5 text-[15px] font-semibold text-grey leading-relaxed"><span data-no-i18n>{t.fromName} ← {t.toName}</span>{t.note ? <> — <span data-no-i18n>{t.note}</span></> : ""}</div>
+                    <div className="mt-1 text-[15px] font-semibold text-grey leading-relaxed">
                       {t.lines.map((l, li) => (
-                        <div key={li} className="fact"><span>{l.productName}</span><b>{qtyLabel(l.qtyMilli, l.sellBy)}</b></div>
+                        <span key={li}>{li > 0 ? " · " : ""}{l.productName} <b className="text-ink">{qtyLabel(l.qtyMilli, l.sellBy)}</b></span>
                       ))}
                       {diffs.map((l, li) => (
-                        <div key={`d${li}`} className="fact danger"><span>ناقص — {l.productName}</span><b>{qtyLabel(Math.abs(l.qtyMilli - (l.receivedQtyMilli ?? 0)), l.sellBy)}</b></div>
+                        <span key={`d${li}`} className="text-danger"> · ناقص — {l.productName} <b>{qtyLabel(Math.abs(l.qtyMilli - (l.receivedQtyMilli ?? 0)), l.sellBy)}</b></span>
                       ))}
                     </div>
                   </div>
                   {st.action && canAct(t) ? (
                     <button disabled={pending}
                       onClick={() => t.status === "PENDING" ? setApproveId(t.id) : setReceiveId(t.id)}
-                      className={`mt-4 w-full h-[56px] px-7 rounded-[16px] text-[18px] font-bold disabled:opacity-45 ${primary
+                      className={`min-h-[48px] px-5 rounded-[14px] text-[16px] font-bold disabled:opacity-45 shrink-0 whitespace-nowrap ${primary
                         ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
                         : "bg-pinksoft text-accent hover:bg-accent hover:text-onaccent"}`}>
                       {st.action}
                     </button>
                   ) : t.status === "RECEIVED_DIFF" && ["OWNER","ADMIN"].includes(data.user.role) ? (
                     <button disabled={pending} onClick={() => run(() => transferResolveDiffAction(t.id))}
-                      className="mt-4 w-full h-[56px] px-7 rounded-[16px] text-[18px] font-bold disabled:opacity-45 bg-accent text-onaccent ds-press hover:bg-accentlight disabled:hover:bg-accent">
+                      className="min-h-[48px] px-5 rounded-[14px] text-[16px] font-bold disabled:opacity-45 shrink-0 whitespace-nowrap bg-accent text-onaccent ds-press hover:bg-accentlight disabled:hover:bg-accent">
                       اقبل الفرق واقفل
                     </button>
                   ) : (
-                    <span className="mt-4 min-h-[56px] px-5 py-2 w-full rounded-[16px] bg-panel inline-flex items-center justify-center text-center leading-tight text-[17px] font-bold text-grey">{st.label}</span>
+                    <span className="min-h-[48px] px-4 rounded-[14px] bg-panel inline-flex items-center text-center text-[15px] font-bold text-grey shrink-0">{st.label}</span>
                   )}
                 </div>
               );
@@ -291,38 +301,34 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
           </div>
         </Panel>
 
-        {/* ===== مخزون محتاج متابعة ===== */}
-        <Panel className="min-h-[520px] lg:min-h-0">
-          <div className="px-5 sm:px-8 pt-7 pb-4 shrink-0">
-            <h2 className="text-[26px] font-bold">مخزون محتاج متابعة</h2>
-          </div>
-          <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 pb-7 space-y-3.5">
+        <Panel className="px-5 sm:px-6 py-6">
+          <h2 className="text-[24px] font-bold">مخزون محتاج متابعة</h2>
+          <div className="mt-4 flex flex-col gap-2.5">
             {stockRows.length === 0 && (
-              <div className="bg-panel2 rounded-[22px] px-7 py-6">
-                <div className="text-[22px] font-bold">المخزون فاضي</div>
-                <p className="mt-2.5 text-grey text-[17px] leading-relaxed">اعمل تحويل من المصنع لفرع عشان الأصناف تظهر هنا.</p>
+              <div className="bg-panel2 rounded-[16px] px-5 py-5">
+                <div className="text-[20px] font-bold">المخزون فاضي</div>
+                <p className="mt-1.5 text-grey text-[16px] leading-relaxed">اعمل تحويل من المصنع لفرع عشان الأصناف تظهر هنا.</p>
               </div>
             )}
-            <ShowMore initial={10}>{stockRows.map((s, i) => {
+            <ShowMore initial={8}>{stockRows.map((s, i) => {
               const exp = s.expiresAt ? new Date(s.expiresAt) : null;
               const days = exp ? Math.ceil((exp.getTime() - Date.now()) / 86400_000) : null;
               const nearMin = s.ratio < 1.1;
               const expiring = days !== null && days <= 1;
               return (
-                <div key={s.id} className="bg-panel2 rounded-[22px] px-7 py-6">
-                  <div className="min-w-0">
-                    <div className="text-[22px] font-bold leading-snug">
+                <div key={s.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 bg-panel2 rounded-[16px] px-4 py-3.5">
+                  <div className="min-w-0 flex-1 basis-[240px]">
+                    <div className="text-[19px] font-bold leading-snug">
                       {s.itemName}{nearMin ? " — الأقرب للحد الأدنى" : expiring ? " — قرب ينتهي" : ""}
                     </div>
-                    <div className="mt-2 text-[17px] font-semibold text-grey">{s.branchName}</div>
-                    <div className="facts mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(150px,100%),1fr))"}}>
-                      <div className="fact"><span>باقي</span><b>{qtyLabel(s.qtyMilli, s.sellBy)}</b></div>
-                      <div className="fact"><span>الحد</span><b>{qtyLabel(s.minStockQtyMilli, s.sellBy)}</b></div>
-                      {days !== null && <div className={`fact${expiring ? " danger" : ""}`}><span>الصلاحية</span><b>{days <= 0 ? "ينتهي الليلة" : days === 1 ? "ينتهي بكرة" : `بعد ${daysLabel(days)}`}</b></div>}
+                    <div className="mt-0.5 text-[15px] font-semibold text-grey leading-relaxed">
+                      {s.branchName} · باقي <b className="text-ink">{qtyLabel(s.qtyMilli, s.sellBy)}</b>
+                      {" "}· الحد <b className="text-ink">{qtyLabel(s.minStockQtyMilli, s.sellBy)}</b>
+                      {days !== null && <> · الصلاحية <b className={expiring ? "text-danger" : "text-ink"}>{days <= 0 ? "ينتهي الليلة" : days === 1 ? "ينتهي بكرة" : `بعد ${daysLabel(days)}`}</b></>}
                     </div>
                   </div>
                   <button onClick={() => requestTransfer(s.branchId, s.productId)}
-                    className={`mt-4 w-full h-[56px] px-7 rounded-[16px] text-[18px] font-bold ${i === 0
+                    className={`min-h-[48px] px-5 rounded-[14px] text-[16px] font-bold shrink-0 whitespace-nowrap ${i === 0
                       ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
                       : "bg-pinksoft text-accent hover:bg-accent hover:text-onaccent"}`}>
                     {s.branchId === factory?.id ? "حوّل لفرع" : "اطلب تحويل"}

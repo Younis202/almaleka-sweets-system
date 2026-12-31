@@ -46,7 +46,7 @@ export function Subtext({ children }: { children: React.ReactNode }) {
 }
 export function PanelTitle({ title, sub }: { title: string; sub?: string }) {
   return (
-    <div className="px-5 sm:px-7 pt-6 pb-4 shrink-0">
+    <div className="px-5 sm:px-7 pt-5 pb-3 shrink-0">
       <h2 className="text-[20px] font-bold leading-snug">{title}</h2>
       {sub && <Subtext>{sub}</Subtext>}
     </div>
@@ -197,7 +197,7 @@ export function ShowMore({ children, initial = 10, step = 20 }: {
       {items.slice(0, n)}
       {n < items.length && (
         <button onClick={() => setN((v) => v + step)}
-          className="w-full min-h-[58px] rounded-[18px] bg-panel2 text-accent text-[19px] font-bold hover:bg-pinksoft shrink-0">
+          className="w-full min-h-[48px] rounded-[16px] bg-panel2 text-accent text-[17px] font-bold hover:bg-pinksoft shrink-0">
           شوف الباقي — لسه {ar(items.length - n)}
         </button>
       )}

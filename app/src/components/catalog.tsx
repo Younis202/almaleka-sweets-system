@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, parseNum } from "@/lib/format";
-import { Panel, PinGate, bigInputSm as bigInput, useIdempotencyKey } from "./shared";
+import { Panel, PinGate, ShowMore, bigInputSm as bigInput, useIdempotencyKey } from "./shared";
 import { bpsOf, intOkOrEmpty, milliOf, moneyOk, moneyOkOrEmpty, pctOkOrEmpty, piastersOf, qtyOk, qtyOkOrEmpty } from "./money-input";
 import { managerApprovalHash, roleCap } from "@/lib/domain/core";
 import {
@@ -51,17 +51,17 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
 
   return (
     <Panel className="min-h-0">
-      <div className="px-5 sm:px-8 pt-7 pb-5 shrink-0">
-        <h2 className="text-[28px] font-bold leading-snug">الكتالوج والموردون</h2>
-        <div className="flex flex-wrap gap-3 mt-5">
+      <div className="px-5 sm:px-7 pt-6 pb-5 shrink-0">
+        <h2 className="text-[26px] font-bold leading-snug">الكتالوج والموردون</h2>
+        <div className="grid grid-cols-2 min-[640px]:grid-cols-4 xl:grid-cols-7 gap-2.5 mt-5">
           {tabs.map(([k, label]) => (
             <button key={k} onClick={() => setTab(k)} aria-pressed={tab === k}
-              className={`min-h-[52px] px-6 rounded-full text-[18px] ${tab === k ? "bg-accent text-onaccent font-bold ds-elev-accent" : "bg-panel2 font-semibold hover:text-accent"}`}>
+              className={`min-h-[52px] px-3 rounded-full text-[17px] leading-snug ${tab === k ? "bg-accent text-onaccent font-bold ds-elev-accent" : "bg-panel2 font-semibold hover:text-accent"}`}>
               {label}</button>
           ))}
         </div>
       </div>
-      <div className="px-5 sm:px-8 pb-8">
+      <div className="px-5 sm:px-7 pb-7">
         {tab === "product" && (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 items-end">
             <F label="اسم الصنف"><input aria-label="اسم الصنف" value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} className={bigInput} placeholder="مثال: أم علي" /></F>
@@ -101,14 +101,18 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
               </F>
               <F label="التشغيلة"><input aria-label="التشغيلة" value={r.label} onChange={(e) => setR({ ...r, label: e.target.value })} className={bigInput} /></F>
               <F label="ناتج التشغيلة"><input aria-label="ناتج التشغيلة" value={r.yieldQty} onChange={(e) => setR({ ...r, yieldQty: e.target.value })} inputMode="decimal" className={`${bigInput} text-[24px] font-bold`} placeholder="٠" /></F>
-              <F label="عمالة (ج)"><input aria-label="عمالة (ج)" value={r.labour} onChange={(e) => setR({ ...r, labour: e.target.value })} inputMode="decimal" className={bigInput} placeholder="٠" /></F>
-              <F label="تغليف (ج)"><input aria-label="تغليف (ج)" value={r.packaging} onChange={(e) => setR({ ...r, packaging: e.target.value })} inputMode="decimal" className={bigInput} placeholder="٠" /></F>
-              <F label="مصروفات (ج)"><input aria-label="مصروفات (ج)" value={r.overhead} onChange={(e) => setR({ ...r, overhead: e.target.value })} inputMode="decimal" className={bigInput} placeholder="٠" /></F>
-              <F label="هالك متوقع (٪)"><input aria-label="هالك متوقع (٪)" value={r.waste} onChange={(e) => setR({ ...r, waste: e.target.value })} inputMode="decimal" className={bigInput} /></F>
             </div>
+            <details className="rounded-[20px] bg-panel2 px-5 sm:px-6 py-2">
+              <summary className="min-h-[52px] flex items-center cursor-pointer list-none text-[18px] font-bold">تكاليف التشغيلة والهالك</summary>
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5 pb-5 pt-2">
+                <F label="عمالة (ج)"><input aria-label="عمالة (ج)" value={r.labour} onChange={(e) => setR({ ...r, labour: e.target.value })} inputMode="decimal" className={bigInput} placeholder="٠" /></F>
+                <F label="تغليف (ج)"><input aria-label="تغليف (ج)" value={r.packaging} onChange={(e) => setR({ ...r, packaging: e.target.value })} inputMode="decimal" className={bigInput} placeholder="٠" /></F>
+                <F label="مصروفات (ج)"><input aria-label="مصروفات (ج)" value={r.overhead} onChange={(e) => setR({ ...r, overhead: e.target.value })} inputMode="decimal" className={bigInput} placeholder="٠" /></F>
+                <F label="هالك متوقع (٪)"><input aria-label="هالك متوقع (٪)" value={r.waste} onChange={(e) => setR({ ...r, waste: e.target.value })} inputMode="decimal" className={bigInput} /></F>
+              </div>
+            </details>
             <div>
-              <div className="text-[20px] font-bold">المكونات لكل تشغيلة</div>
-              <p className="mt-2 text-[17px] text-grey">الكمية بوحدة الخامة (كجم/لتر/عدد)</p>
+              <div className="text-[20px] font-bold">المكونات لكل تشغيلة <span className="text-[16px] font-semibold text-grey">· الكمية بوحدة الخامة (كجم/لتر/عدد)</span></div>
               <div className="flex flex-col gap-3.5 mt-4">
                 {lines.map((l, i) => (
                   <div key={i} className="grid grid-cols-1 min-[520px]:grid-cols-[minmax(0,1fr)_160px_auto] gap-3.5 items-center">
@@ -195,19 +199,19 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
 
         {tab === "pay" && (
           <div className="flex flex-col gap-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-              {data.ops.supplierBalances.map((x) => (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-stretch">
+              <ShowMore initial={6}>{data.ops.supplierBalances.map((x) => (
                 <button key={x.supplierId} onClick={() => setPay({ ...pay, supplierId: x.supplierId })}
                   aria-pressed={pay.supplierId === x.supplierId}
-                  className={`text-start rounded-[22px] px-6 py-6 ${pay.supplierId === x.supplierId ? "bg-accent text-onaccent ds-press" : "bg-panel2 hover:bg-pinksoft"}`}>
+                  className={`h-full w-full text-start rounded-[22px] px-6 py-5 ${pay.supplierId === x.supplierId ? "bg-accent text-onaccent ds-press" : "bg-panel2 hover:bg-pinksoft"}`}>
                   <span data-no-i18n className="block text-[20px] font-bold leading-snug">{x.name}</span>
-                  <span className={`block mt-2.5 text-[17px] leading-relaxed ${pay.supplierId === x.supplierId ? "text-white/80" : "text-grey"}`}>
+                  <span className={`block mt-2 text-[16px] leading-relaxed ${pay.supplierId === x.supplierId ? "text-white/80" : "text-grey"}`}>
                     مشتريات {egp(x.purchasedPiasters)} ج · اتدفع {egp(x.paidPiasters)} ج</span>
-                  <span className="block mt-3 text-[30px] font-bold leading-none">{x.duePiasters < 0
+                  <span className="block mt-2.5 text-[27px] font-bold leading-none">{x.duePiasters < 0
                     ? `لينا عنده ${egp(-x.duePiasters)} ج`
                     : `مستحق ${egp(x.duePiasters)} ج`}</span>
                 </button>
-              ))}
+              ))}</ShowMore>
               {data.ops.supplierBalances.length === 0 && (
                 <p className="rounded-[20px] bg-panel2 px-7 py-6 text-[18px] text-grey">مفيش موردين لسه — اعمل مورد من تبويب «مورد جديد».</p>
               )}
@@ -359,10 +363,10 @@ function CatalogEdit({ data, pending, run, gate }: {
   );
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap gap-3">
+      <div className="grid grid-cols-2 min-[640px]:grid-cols-4 gap-2.5">
         {kinds.map(([k, label]) => (
           <button key={k} onClick={() => { setKind(k); setId(""); }} aria-pressed={kind === k}
-            className={`min-h-[52px] px-6 rounded-full text-[18px] ${kind === k ? "bg-accent text-onaccent font-bold ds-elev-accent" : "bg-panel2 font-semibold hover:text-accent"}`}>
+            className={`min-h-[52px] px-3 rounded-full text-[17px] ${kind === k ? "bg-accent text-onaccent font-bold ds-elev-accent" : "bg-panel2 font-semibold hover:text-accent"}`}>
             {label}</button>
         ))}
       </div>
@@ -393,11 +397,9 @@ function CatalogEdit({ data, pending, run, gate }: {
                 inputMode="decimal" className={bigInput} /></F>
           ))}</>}
       </div>
-      <div className="facts on-panel">
-        <div className="fact"><span>الحالة</span><b>{active ? "نشط" : "موقوف"}</b></div>
-        {kind === "recipe" && recipe && <div className="fact"><span>نسخة الوصفة</span><b>{ar(recipe.version)}</b></div>}
-        <div className="fact"><span>الإيقاف</span><b>ما بيمسحش التاريخ</b></div>
-      </div>
+      <p className="text-[17px] text-grey">الحالة <b className="text-ink">{active ? "نشط" : "موقوف"}</b>
+        {kind === "recipe" && recipe && <> · نسخة الوصفة <b className="text-ink">{ar(recipe.version)}</b></>}
+        {" "}· الإيقاف ما بيمسحش التاريخ</p>
       <div className="flex flex-wrap gap-3">
         <button disabled={pending || !currentId || formBad} onClick={save} className={primary}>احفظ التعديل</button>
         <button disabled={pending || !currentId} onClick={toggleActive}

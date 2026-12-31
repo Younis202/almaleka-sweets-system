@@ -38,7 +38,7 @@ const bigNum = (n: number) => (n === 0 ? "صفر" : ar(n));
 const money = (piasters: number) => (piasters === 0 ? "صفر" : `${egp(piasters)} ج`);
 
 const rowBtn = "min-h-[52px] px-6 rounded-[14px] bg-pinksoft text-accent text-[18px] font-bold hover:bg-accent hover:text-onaccent disabled:opacity-45 disabled:hover:bg-pinksoft disabled:hover:text-accent whitespace-nowrap shrink-0";
-const row = "rounded-[20px] bg-panel2 px-6 py-5 shrink-0";
+const row = "rounded-[20px] bg-panel2 px-5 sm:px-6 py-4 shrink-0";
 const sub = "text-[16px] text-accentlight mt-1.5 leading-relaxed";
 
 
@@ -48,13 +48,13 @@ function Decision({ label, value, unit, facts, action }: {
   facts: [string, string][]; action?: React.ReactNode;
 }) {
   return (
-    <section className="rounded-[26px] bg-panel2 px-7 py-7 shrink-0 xl:sticky xl:top-0">
+    <section className="rounded-[26px] bg-panel2 px-6 py-6 shrink-0 xl:sticky xl:top-0">
       <div className="text-[17px] font-semibold text-accentlight">{label}</div>
       <div className="mt-3 flex items-baseline gap-2.5 flex-wrap">
-        <span className="text-[56px] font-bold leading-none text-accent">{value}</span>
+        <span className="text-[50px] font-bold leading-none text-accent">{value}</span>
         {unit && <span className="text-[20px] font-semibold text-grey">{unit}</span>}
       </div>
-      <dl className="mt-6 flex flex-col gap-3">
+      <dl className="mt-5 flex flex-col gap-2.5">
         {facts.map(([k, v]) => (
           <div key={k} className="flex items-baseline justify-between gap-4">
             <dt className="text-[16px] text-grey">{k}</dt>
@@ -62,7 +62,7 @@ function Decision({ label, value, unit, facts, action }: {
           </div>
         ))}
       </dl>
-      {action && <div className="mt-7">{action}</div>}
+      {action && <div className="mt-6">{action}</div>}
     </section>
   );
 }
@@ -238,12 +238,12 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
 
   return (
     <Panel className="flex-1 min-h-0">
-      <div data-qa="tabs" className="px-4 sm:px-8 pt-6 pb-5 shrink-0 flex flex-wrap gap-2.5 sm:gap-3" role="tablist" aria-label="الناس والتوصيل">
+      <div data-qa="tabs" className={`px-4 sm:px-7 pt-6 pb-5 shrink-0 grid grid-cols-2 gap-2.5 ${tabs.length > 2 ? "lg:grid-cols-4" : "lg:grid-cols-2"}`} role="tablist" aria-label="الناس والتوصيل">
         {tabs.map(([k, label, count], idx) => (
           <button key={k} id={`growth-tab-${k}`} role="tab" aria-selected={tab === k}
             aria-controls={`growth-panel-${k}`} tabIndex={tab === k ? 0 : -1}
             onClick={() => setTab(k)} onKeyDown={(e) => onTabKey(e, idx)}
-            className={`min-h-[52px] px-5 sm:px-6 rounded-full text-[17px] sm:text-[18px] whitespace-nowrap shrink-0 ${tab === k
+            className={`min-h-[52px] px-3 rounded-full text-[17px] leading-snug ${tab === k
               ? "bg-accent text-onaccent font-bold ds-elev-accent"
               : "bg-panel2 font-semibold hover:text-accent"}`}>
             {label}
@@ -252,7 +252,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
         ))}
       </div>
 
-      <div id={`growth-panel-${tab}`} role="tabpanel" aria-labelledby={`growth-tab-${tab}`} className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 pb-8">
+      <div id={`growth-panel-${tab}`} role="tabpanel" aria-labelledby={`growth-tab-${tab}`} className="px-5 sm:px-7 pb-6">
         {tab === "people" && (
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,330px)_minmax(0,1fr)] gap-5 items-start">
             <Decision
@@ -282,27 +282,15 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
             />
             <div className="flex flex-col gap-3 min-w-0">
               {fetchedPeople ? (
-                <div className="facts on-panel shrink-0">
-                  <div className="fact"><span>المعروض</span><b>{ar(people.length)} من {ar(empTotal ?? people.length)} موظف</b></div>
-                  <div className="fact"><span>الإجماليات والحضور</span><b>من الكل</b></div>
-                  {empCursor && <div className="fact"><span>لسه في</span><b>موظفين تحت</b></div>}
-                </div>
+                <p className="text-[16px] text-grey shrink-0">المعروض <b className="text-ink">{ar(people.length)} من {ar(empTotal ?? people.length)} موظف</b> · الإجماليات والحضور من الكل{empCursor ? " · لسه في موظفين تحت" : ""}</p>
               ) : payroll.totalEmployees > people.length && (
-                <div className="facts on-panel shrink-0">
-                  <div className="fact"><span>المعروض في القائمة</span><b>أول {ar(people.length)} موظف</b></div>
-                  <div className="fact danger"><span>مش في القائمة</span><b>{ar(payroll.totalEmployees - people.length)} موظف</b></div>
-                  <div className="fact"><span>الإجماليات والحضور</span><b>من الكل</b></div>
-                </div>
+                <p className="text-[16px] text-grey shrink-0">المعروض في القائمة <b className="text-ink">أول {ar(people.length)} موظف</b> · مش في القائمة <b className="text-danger">{ar(payroll.totalEmployees - people.length)} موظف</b> · الإجماليات والحضور من الكل</p>
               )}
               {attDate !== todayCairo && (
-                <div className="facts on-panel shrink-0">
-                  <div className="fact"><span>يوم الحضور</span><b>يوم فاتت</b></div>
-                  <div className="fact"><span>المتعلّم</span><b>الحالة المسجلة فعلًا</b></div>
-                  <div className="fact"><span>الضغطة</span><b>بتعدّلها</b></div>
-                </div>
+                <p className="text-[16px] text-grey shrink-0">يوم الحضور <b className="text-ink">يوم فاتت</b> · المتعلّم الحالة المسجلة فعلًا · الضغطة بتعدّلها</p>
               )}
-              <div className="rounded-[20px] bg-panel2 px-6 py-5 shrink-0">
-                <div className="grid grid-cols-1 min-[560px]:grid-cols-2 xl:grid-cols-4 gap-4">
+              <div className="rounded-[20px] bg-panel2 px-5 sm:px-6 py-4 shrink-0">
+                <div className="grid grid-cols-1 min-[560px]:grid-cols-2 gap-4">
                   <Field label="دور على موظف">
                     <input value={empSearch} placeholder="الاسم أو الشغلانة"
                       onChange={(e) => setEmpSearch(e.target.value)} className={input} />
@@ -311,15 +299,20 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                     <input type="date" lang="ar-EG" dir="auto" value={attDate} max={todayCairo}
                       onChange={(e) => setAttDate(e.target.value || todayCairo)} className={input} />
                   </Field>
-                  <Field label="تأخير (دقيقة)">
-                    <input value={attLate} inputMode="numeric" placeholder="٠"
-                      onChange={(e) => setAttLate(e.target.value)} className={input} />
-                  </Field>
-                  <Field label="إضافي (دقيقة)">
-                    <input value={attOver} inputMode="numeric" placeholder="٠"
-                      onChange={(e) => setAttOver(e.target.value)} className={input} />
-                  </Field>
                 </div>
+                <details className="mt-1">
+                  <summary className="min-h-[44px] flex items-center cursor-pointer list-none text-[16px] font-bold text-accent">دقائق التأخير والإضافي</summary>
+                  <div className="grid grid-cols-1 min-[560px]:grid-cols-2 gap-4 pb-2 pt-1">
+                    <Field label="تأخير (دقيقة)">
+                      <input value={attLate} inputMode="numeric" placeholder="٠"
+                        onChange={(e) => setAttLate(e.target.value)} className={input} />
+                    </Field>
+                    <Field label="إضافي (دقيقة)">
+                      <input value={attOver} inputMode="numeric" placeholder="٠"
+                        onChange={(e) => setAttOver(e.target.value)} className={input} />
+                    </Field>
+                  </div>
+                </details>
               </div>
               {peopleForm === "employee" && (
                 <div id="growth-employee-form" className="rounded-[22px] bg-pinksoft px-5 sm:px-6 py-6 shrink-0">
@@ -412,12 +405,15 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                   </button>
                 </div>
               )}
-              <ShowMore initial={8}>{people.map((p) => (
+              <ShowMore initial={6}>{people.map((p) => (
                 <div key={p.id} id={`growth-pay-${p.id}`} className={highlightId === p.id ? `${row} ring-4 ring-accent` : row}>
                   <div className="flex items-center gap-5 flex-wrap">
                     <div className="flex-1 min-w-[min(190px,100%)]">
                       <div data-no-i18n className="text-[22px] font-bold leading-snug">{p.name}</div>
-                      <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(125px,46%),1fr))"}}>
+                      <div className="text-[16px] text-grey mt-1">{ROLE_LABEL[p.role as Role] ?? p.role}{p.branchName ? <> · <span data-no-i18n>{p.branchName}</span></> : ""} · حضر {daysLabel(p.presentDays)}{p.active === false ? " · الخدمة منتهية — مرتب أخير" : ""}</div>
+                      <details className="mt-1">
+                        <summary className="min-h-[44px] flex items-center cursor-pointer list-none text-[16px] font-bold text-accent">تفاصيل المرتب والحضور</summary>
+                      <div className="facts compact in-row pb-2" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(125px,46%),1fr))"}}>
                         <div className="fact"><span>الشغلانة</span><b>{ROLE_LABEL[p.role as Role] ?? p.role}</b></div>
                         {p.active === false && <div className="fact danger"><span>الخدمة</span><b>منتهية — مرتب أخير</b></div>}
                         {attDate !== todayCairo && p.attendanceStatus && (p.attendanceStatus !== "PRESENT" || (p.attendanceLateMinutes ?? 0) > 0 || (p.attendanceOvertimeMinutes ?? 0) > 0) && (
@@ -434,6 +430,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                         {(p.carriedPiasters ?? 0) > 0 && <div className="fact danger"><span>منها مترحل من فترات فاتت</span><b>{egp(p.carriedPiasters!)} ج</b></div>}
                         {(p.unsettledPiasters ?? 0) > 0 && <div className="fact danger"><span>سلفة فترة فاتت لسه ما اتسوّتش</span><b>{egp(p.unsettledPiasters!)} ج</b></div>}
                       </div>
+                      </details>
                     </div>
                     <div className="text-end shrink-0 min-w-[110px]">
                       <div className="text-[26px] font-bold leading-none text-accent">{egp(dueOf(p))} ج</div>
@@ -741,7 +738,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                 </div>
               )}
 
-              <ShowMore initial={8}>{openOrders.map((o) => {
+              <ShowMore initial={6}>{openOrders.map((o) => {
                 const st = DELIVERY[o.status] ?? { label: o.status, tone: "neutral" as Tone };
                 return (
                   <div key={o.id} id={`growth-order-${o.id}`} className={`${row} flex items-center gap-4 sm:gap-5 flex-wrap ${highlightId === o.id ? "ring-4 ring-accent" : ""}`}>
@@ -750,16 +747,20 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                         <span data-no-i18n>{o.customerName}</span>
                         <span className="text-accentlight font-semibold text-[17px]"> · {ar(o.code)}</span>
                       </div>
-                      <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(135px,46%),1fr))"}}>
-                        <div className="fact"><span>العنوان</span><b data-no-i18n>{o.address}</b></div>
-                        <div className="fact"><span>الموبايل</span><b dir="ltr" data-no-i18n>{o.phone}</b></div>
-                        <div className="fact"><span>من فرع</span><b>{o.branchName}</b></div>
-                        <div className="fact"><span>الدفع</span><b>{PAY[o.paymentMethod] ?? o.paymentMethod}</b></div>
-                        {o.items > 1 && <div className="fact"><span>أصناف</span><b>{ar(o.items)}</b></div>}
-                        {o.deliveryFeePiasters > 0 && <div className="fact"><span>رسوم التوصيل</span><b>{egp(o.deliveryFeePiasters)} ج</b></div>}
-                        {(o.prepaidPiasters ?? 0) > 0 && <div className="fact"><span>مقدم مدفوع</span><b>{egp(o.prepaidPiasters!)} ج — الباقي {egp(o.totalPiasters - o.prepaidPiasters!)} ج</b></div>}
-                      </div>
-                      <div className="mt-2.5"><StatusText tone={st.tone}>{st.label}</StatusText></div>
+                      <div className="text-[16px] text-grey mt-1"><span data-no-i18n>{o.address}</span> · <b dir="ltr" data-no-i18n className="text-ink">{o.phone}</b></div>
+                      <details className="mt-1">
+                        <summary className="min-h-[44px] flex items-center cursor-pointer list-none text-[16px] font-bold text-accent">تفاصيل الطلب</summary>
+                        <div className="facts compact in-row pb-2" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(135px,46%),1fr))"}}>
+                          <div className="fact"><span>العنوان</span><b data-no-i18n>{o.address}</b></div>
+                          <div className="fact"><span>الموبايل</span><b dir="ltr" data-no-i18n>{o.phone}</b></div>
+                          <div className="fact"><span>من فرع</span><b>{o.branchName}</b></div>
+                          <div className="fact"><span>الدفع</span><b>{PAY[o.paymentMethod] ?? o.paymentMethod}</b></div>
+                          {o.items > 1 && <div className="fact"><span>أصناف</span><b>{ar(o.items)}</b></div>}
+                          {o.deliveryFeePiasters > 0 && <div className="fact"><span>رسوم التوصيل</span><b>{egp(o.deliveryFeePiasters)} ج</b></div>}
+                          {(o.prepaidPiasters ?? 0) > 0 && <div className="fact"><span>مقدم مدفوع</span><b>{egp(o.prepaidPiasters!)} ج — الباقي {egp(o.totalPiasters - o.prepaidPiasters!)} ج</b></div>}
+                        </div>
+                      </details>
+                      <div className="mt-1.5"><StatusText tone={st.tone}>{st.label}</StatusText></div>
                     </div>
                     <div className="text-[26px] font-bold text-accent whitespace-nowrap shrink-0">
                       {egp(o.totalPiasters)} ج
@@ -819,8 +820,9 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
               )}
 
               {doneOrders.length > 0 && (
-                <>
-                  <h3 className="text-[19px] font-bold mt-4 px-1">آخر اللي خلص</h3>
+                <details className="rounded-[20px] bg-panel2 px-4 sm:px-5 py-2 mt-2">
+                  <summary className="min-h-[52px] flex items-center cursor-pointer list-none text-[19px] font-bold">آخر اللي خلص · {ar(Math.min(8, doneOrders.length))}</summary>
+                  <div className="flex flex-col gap-3 pb-4 pt-2">
                   {doneOrders.slice(0, 8).map((o) => {
                     const st = DELIVERY[o.status] ?? { label: o.status, tone: "neutral" as Tone };
                     return (
@@ -884,7 +886,8 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                       </div>
                     );
                   })}
-                </>
+                  </div>
+                </details>
               )}
             </div>
           </div>
@@ -948,16 +951,12 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                   </button>
                 </div>
               )}
-              <ShowMore initial={10}>{customers.map((c) => (
+              <ShowMore initial={8}>{customers.map((c) => (
                 <div key={c.id} id={`growth-redeem-${c.id}`} className={highlightId === c.id ? `${row} ring-4 ring-accent` : row}>
                   <div className="flex items-center gap-5 flex-wrap">
                     <div className="flex-1 min-w-[min(200px,100%)]">
                       <div data-no-i18n className="text-[22px] font-bold leading-snug">{c.name}</div>
-                      <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(135px,46%),1fr))"}}>
-                        <div className="fact"><span>الموبايل</span><b dir="ltr" data-no-i18n>{ar(c.phone)}</b></div>
-                        <div className="fact"><span>زيارة</span><b>{ar(c.visits)}</b></div>
-                        <div className="fact"><span>اشترى بـ</span><b>{egp(c.spentPiasters)} ج</b></div>
-                      </div>
+                      <div className="text-[16px] text-grey mt-1"><b dir="ltr" data-no-i18n className="text-ink">{ar(c.phone)}</b> · {ar(c.visits)} زيارة · اشترى بـ{egp(c.spentPiasters)} ج</div>
                     </div>
                     <div className="text-end shrink-0 min-w-[100px]">
                       <div className="text-[30px] font-bold leading-none text-accent">{ar(c.points)}</div>
@@ -1039,14 +1038,9 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
             />
             <div className="flex flex-col gap-3 min-w-0">
               {!etaReady && (
-                <div className="facts on-panel shrink-0">
-                  <div className="fact"><span>الإرسال للمصلحة</span><b>واقف</b></div>
-                  <div className="fact"><span>الناقص</span><b>بيانات التسجيل والشهادة</b></div>
-                  <div className="fact"><span>الطابور دلوقتي</span><b>بيجهّز الفواتير بس</b></div>
-                  <div className="fact"><span>قبل الإرسال</span><b>اختبار فعلي</b></div>
-                </div>
+                <p className="text-[16px] text-grey shrink-0">الإرسال للمصلحة <b className="text-ink">واقف</b> · الناقص بيانات التسجيل والشهادة · الطابور دلوقتي بيجهّز الفواتير بس · قبل الإرسال اختبار فعلي</p>
               )}
-              <ShowMore initial={10}>{eta.documents.map((d) => {
+              <ShowMore initial={8}>{eta.documents.map((d) => {
                 const st = ETA[d.status] ?? { label: d.status, tone: "neutral" as Tone };
                 return (
                   <div key={d.id} className={`${row} flex items-center gap-5 flex-wrap`}>

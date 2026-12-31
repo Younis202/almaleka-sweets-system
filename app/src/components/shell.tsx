@@ -606,24 +606,24 @@ function FactoryToday({ data, go }: { data: Snapshot; go: (s: Screen) => void })
         <span className="text-[20px] font-bold">{data.todayLabel}</span>
         <span className="text-[18px] font-semibold text-accent">المصنع</span>
       </div>
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-6 items-stretch">
-        <section className="bg-brand text-white rounded-[32px] px-5 sm:px-11 py-8 sm:py-10 flex flex-col">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-6 items-start">
+        <section className="bg-brand text-white rounded-[32px] px-5 sm:px-8 py-6 sm:py-7 flex flex-col">
           <div className="text-[22px] text-white/85">تشغيلات النهاردة · المصنع</div>
-          <div className="flex items-baseline gap-5 mt-4"><span className="text-[clamp(44px,11vw,104px)] whitespace-nowrap font-bold leading-none">{ar(runsToday.length)}</span><span className="text-[28px] sm:text-[36px] font-semibold">تشغيلة</span></div>
-          <div className="grid grid-cols-2 min-[900px]:grid-cols-4 gap-4 mt-9">
+          <div className="flex items-baseline gap-5 mt-4"><span className="text-[clamp(44px,6vw,68px)] whitespace-nowrap font-bold leading-none">{ar(runsToday.length)}</span><span className="text-[24px] sm:text-[28px] font-semibold">تشغيلة</span></div>
+          <div className="grid grid-cols-2 min-[900px]:grid-cols-4 gap-3.5 mt-6">
             {[[ "هالك النهاردة", pct(wasteTodayPct, 1) ],
               [ "هالك الفترة", pct(data.owner.wastePct, 1) ],
               [ "تورت للتحضير", ar(toPrep.length) ],
               [ "تكلفة إنتاج اليوم", `${egp(costToday)} ج` ]].map(([l, v]) => (
-              <span key={l} className="block min-w-0 rounded-[20px] bg-white/13 px-4 sm:px-6 py-5">
-                <span className="block text-[18px] text-white/80">{l}</span>
-                <span className="block text-[28px] sm:text-[36px] font-bold mt-4 leading-none">{v}</span>
+              <span key={l} className="block min-w-0 rounded-[20px] bg-white/13 px-4 sm:px-5 py-4">
+                <span className="block text-[16px] font-semibold text-white/80">{l}</span>
+                <span className="block text-[26px] sm:text-[30px] font-bold mt-2.5 leading-none">{v}</span>
               </span>))}
           </div>
-          <h2 className="text-[30px] font-bold mt-11 mb-6">آخر تشغيلات</h2>
-          <div className="flex flex-col gap-4">
+          <h2 className="text-[24px] font-bold mt-7 mb-4">آخر تشغيلات</h2>
+          <div className="flex flex-col gap-2.5">
             {runsToday.slice(0, 4).map((x) => (
-              <div key={x.id} className="flex items-center justify-between gap-5 rounded-[20px] bg-white/13 px-7 py-5">
+              <div key={x.id} className="flex items-center justify-between gap-5 rounded-[18px] bg-white/13 px-5 py-3.5">
                 <span className="min-w-0">
                   <span className="block text-[22px] font-bold leading-snug">{x.productName}</span>
                   <span className="block mt-2 text-[17px] text-white/80">
@@ -635,25 +635,27 @@ function FactoryToday({ data, go }: { data: Snapshot; go: (s: Screen) => void })
             ))}
             {runsToday.length === 0 && <p className="text-[19px] text-white/85">لسه مفيش تشغيلات النهاردة — سجّل أول تشغيلة من الإنتاج.</p>}
           </div>
-          <p className="mt-auto pt-10 text-[22px] leading-relaxed">
-            حد الهالك المسموح {pct(data.wasteLimitBps / 100)}، وهالك الفترة {pct(data.owner.wastePct, 1)}.
-          </p>
+          <div className="flex flex-wrap gap-2.5 mt-6">
+            <span className="rounded-full bg-white/13 px-4 py-2 text-[17px] font-bold">حد الهالك {pct(data.wasteLimitBps / 100)}</span>
+            <span className="rounded-full bg-white/13 px-4 py-2 text-[17px] font-bold">هالك الفترة {pct(data.owner.wastePct, 1)}</span>
+          </div>
         </section>
 
-        <section className="bg-panel rounded-[32px] px-5 sm:px-9 py-7 sm:py-9 flex flex-col min-h-0">
+        <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-7 py-6 sm:py-7 flex flex-col min-h-0">
           <div className="flex items-baseline justify-between gap-4 shrink-0">
-            <h2 className="text-[32px] font-bold">محتاج تصرف دلوقتي</h2>
+            <h2 className="text-[28px] font-bold">محتاج تصرف دلوقتي</h2>
             <span className="text-[17px] text-grey">{ar(alerts.length)} قبل آخر اليوم</span>
           </div>
-          <div className="mt-6 flex flex-col gap-4 overflow-y-auto scroll-thin pe-1">
+          <div className="mt-5 flex flex-col gap-3 overflow-y-auto scroll-thin pe-1">
             {alerts.map((a) => (
-              <div key={a.text} className="flex flex-col items-stretch gap-4 px-5 sm:px-7 py-5 sm:py-6 rounded-[22px] bg-panel2 shrink-0">
-                <div className="flex-1 min-w-0">
-                  <b className="text-[24px] block leading-snug">{a.text}</b>
-                  <span className="block mt-2.5 text-[17px] text-grey">{a.level} · {a.meta}</span>
+              <div key={a.text} className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4 rounded-[20px] bg-panel2 shrink-0">
+                <span className={`rounded-full px-3.5 py-1 text-[15px] font-bold shrink-0 ${a.level === "خطر" ? "bg-panel text-danger" : "bg-pinksoft text-accent"}`}>{a.level}</span>
+                <div className="flex-1 basis-[200px] min-w-0">
+                  <b className="text-[20px] block leading-snug">{a.text}</b>
+                  <span className="block mt-1 text-[16px] text-grey">{a.meta}</span>
                 </div>
                 <button onClick={() => go(a.screen)}
-                  className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[18px] shrink-0 w-full ${a.primary
+                  className={`min-h-[48px] px-6 rounded-[14px] font-bold text-[17px] shrink-0 w-full sm:w-auto ${a.primary
                     ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
                     : "bg-panel text-ink hover:text-accent"}`}>{a.action}</button>
               </div>
@@ -668,7 +670,7 @@ function FactoryToday({ data, go }: { data: Snapshot; go: (s: Screen) => void })
                 </span>
               </div>
               <button onClick={() => go("branches")}
-                className="min-h-[54px] px-7 rounded-[16px] bg-panel font-bold text-[18px] shrink-0 w-full hover:text-accent">التحويلات</button>
+                className="min-h-[48px] px-6 rounded-[14px] bg-panel font-bold text-[17px] shrink-0 w-full sm:w-auto hover:text-accent">التحويلات</button>
             </div>
           </div>
         </section>
@@ -676,18 +678,18 @@ function FactoryToday({ data, go }: { data: Snapshot; go: (s: Screen) => void })
 
       <div className="mt-5"><OpsPlan data={data} go={(s) => go(s as Screen)} compact /></div>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-5 pb-2">
-        <section className="bg-panel rounded-[32px] px-5 sm:px-8 py-7 sm:py-8">
+        <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-7 py-6 sm:py-7">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-[26px] font-bold">تورت للتحضير حسب الحالة</h2>
             <button onClick={() => go("cakes")} className="min-h-[48px] px-5 rounded-[14px] bg-panel2 text-[17px] font-bold hover:text-accent shrink-0">افتح الطلبات</button>
           </div>
-          <div className="flex flex-col gap-4 mt-7">
+          <div className="flex flex-col gap-2.5 mt-5">
             {statusRows.map((x) => (
-              <div key={x.label} className="rounded-[18px] bg-panel2 px-6 py-5">
+              <div key={x.label} className="rounded-[18px] bg-panel2 px-5 py-3.5">
                 <div className="flex items-center justify-between text-[19px]">
                   <span className="font-semibold">{x.label}</span><b className="text-[24px]">{ar(x.n)}</b>
                 </div>
-                <div className="h-[10px] rounded-full bg-panel mt-3.5 overflow-hidden">
+                <div className="h-[8px] rounded-full bg-panel mt-2.5 overflow-hidden">
                   <div className="h-full rounded-full bg-accent" style={{ width: `${Math.max(4, (x.n / maxStatus) * 100)}%` }} />
                 </div>
               </div>
@@ -695,22 +697,22 @@ function FactoryToday({ data, go }: { data: Snapshot; go: (s: Screen) => void })
           </div>
         </section>
 
-        <section className="bg-panel rounded-[32px] px-5 sm:px-8 py-7 sm:py-8">
+        <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-7 py-6 sm:py-7">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-[26px] font-bold">هالك الفروع</h2>
             <button onClick={() => go("branches")} className="min-h-[48px] px-5 rounded-[14px] bg-panel2 text-[17px] font-bold hover:text-accent shrink-0">الفروع والتحويلات</button>
           </div>
-          <div className="flex flex-col gap-4 mt-7">
+          <div className="flex flex-col gap-2.5 mt-5">
             {shops.map((b) => {
               const d = data.branchDay.find((x) => x.branchId === b.id);
               const wp = d?.wastePct ?? 0;
               return (
-                <div key={b.id} className="rounded-[18px] bg-panel2 px-6 py-5">
+                <div key={b.id} className="rounded-[18px] bg-panel2 px-5 py-3.5">
                   <div className="flex items-center justify-between text-[19px]">
                     <span className="font-semibold">{b.name}</span>
                     <b className={`text-[24px] ${wp > data.wasteLimitBps / 100 ? "text-danger" : ""}`}>{pct(wp, 1)}</b>
                   </div>
-                  <div className="h-[10px] rounded-full bg-panel mt-3.5 overflow-hidden">
+                  <div className="h-[8px] rounded-full bg-panel mt-2.5 overflow-hidden">
                     <div className={`h-full rounded-full ${wp > data.wasteLimitBps / 100 ? "bg-danger" : "bg-accent"}`}
                       style={{ width: `${Math.min(100, Math.max(4, (wp / 8) * 100))}%` }} />
                   </div>
@@ -720,19 +722,19 @@ function FactoryToday({ data, go }: { data: Snapshot; go: (s: Screen) => void })
           </div>
         </section>
 
-        <section className="bg-panel rounded-[32px] px-5 sm:px-8 py-7 sm:py-8">
+        <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-7 py-6 sm:py-7">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-[26px] font-bold">أقل خامات في المخزن</h2>
             <button onClick={() => go("inventory")} className="min-h-[48px] px-5 rounded-[14px] bg-panel2 text-[17px] font-bold hover:text-accent shrink-0">المخزون والصلاحية</button>
           </div>
-          <div className="flex flex-col gap-4 mt-7">
+          <div className="flex flex-col gap-2.5 mt-5">
             {ingredients.map((i) => (
-              <div key={i.ingredientId} className="rounded-[18px] bg-panel2 px-6 py-5">
+              <div key={i.ingredientId} className="rounded-[18px] bg-panel2 px-5 py-3.5">
                 <div className="flex items-center justify-between text-[19px]">
                   <span className="font-semibold">{i.name}</span>
                   <b className="text-[24px]">{qtyLabel(i.stockQtyMilli, "WEIGHT")}</b>
                 </div>
-                <div className="h-[10px] rounded-full bg-panel mt-3.5 overflow-hidden">
+                <div className="h-[8px] rounded-full bg-panel mt-2.5 overflow-hidden">
                   <div className="h-full rounded-full bg-pink" style={{ width: `${Math.max(4, (i.stockQtyMilli / maxIng) * 100)}%` }} />
                 </div>
               </div>
@@ -810,21 +812,21 @@ function CashierToday({ data, day, setDay, go }: {
         <ChipSelect label="اليوم" value={day} onChange={setDay}
           options={[{ value: "today", label: "اليوم" }, { value: "yesterday", label: "أمس" }]} />
       </div>
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-6 items-stretch">
-        <section className="bg-brand text-white rounded-[32px] px-6 sm:px-11 py-10 flex flex-col">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-6 items-start">
+        <section className="bg-brand text-white rounded-[32px] px-5 sm:px-8 py-6 sm:py-7 flex flex-col">
           <div className="text-[22px] text-white/85">مبيعات {day === "today" ? "اليوم" : "أمس"} · {branch?.name}</div>
-          <div className="text-[clamp(38px,9.5vw,104px)] whitespace-nowrap font-bold leading-tight mt-4">{egp(sales)} <span className="text-[36px] font-semibold">ج</span></div>
-          <div className="grid grid-cols-2 min-[900px]:grid-cols-4 gap-4 mt-9">
+          <div className="text-[clamp(44px,6vw,68px)] whitespace-nowrap font-bold leading-tight mt-3">{egp(sales)} <span className="text-[28px] font-semibold">ج</span></div>
+          <div className="grid grid-cols-2 min-[900px]:grid-cols-4 gap-3.5 mt-6">
             {[[ day === "today" ? "فواتير اليوم" : "فواتير النهارده لحد دلوقتي", ar(d?.invoices ?? 0) ],
               [ "تورت مفتوحة", ar(openCakes.length) ],
               [ "عربون معانا", `${egp(deposits)} ج` ],
               [ "باقي عند التسليم", `${egp(balance)} ج` ]].map(([l, v]) => (
-              <span key={l} className="block min-w-0 rounded-[20px] bg-white/13 px-4 sm:px-6 py-5">
-                <span className="block text-[18px] text-white/80">{l}</span>
-                <span className="block text-[28px] sm:text-[36px] font-bold mt-4 leading-none">{v}</span>
+              <span key={l} className="block min-w-0 rounded-[20px] bg-white/13 px-4 sm:px-5 py-4">
+                <span className="block text-[16px] font-semibold text-white/80">{l}</span>
+                <span className="block text-[26px] sm:text-[30px] font-bold mt-2.5 leading-none">{v}</span>
               </span>))}
           </div>
-          <h2 className="text-[30px] font-bold mt-11 mb-6">فرعك من هدف اليوم</h2>
+          <h2 className="text-[24px] font-bold mt-7 mb-4">فرعك من هدف اليوم</h2>
           <div className="flex items-baseline justify-between gap-4 text-[20px]">
             <span className="font-semibold min-w-0">{branch?.name}</span>
             <span className="text-white/85 shrink-0 whitespace-nowrap">{pct(targetPct)}</span>
@@ -832,26 +834,27 @@ function CashierToday({ data, day, setDay, go }: {
           <div className="h-[14px] rounded-full bg-white/25 mt-3 overflow-hidden" role="progressbar" aria-label={`${branch?.name} من الهدف`} aria-valuenow={Math.round(targetPct)} aria-valuemin={0} aria-valuemax={100}>
             <div className="h-full rounded-full bg-white" style={{ width: `${Math.min(100, Math.max(0, targetPct))}%` }} />
           </div>
-          <p className="mt-auto pt-10 text-[22px] leading-relaxed">
-            {myShift ? "ورديتك مفتوحة — العدّ الأعمى في شاشة الورديات آخر اليوم." : "لسه ما فتحتش وردية النهاردة."}
-            {" "}{day === "today" && sales === 0 ? `لسه مفيش بيع النهاردة — امبارح كان ${egp(other)} ج.` : `البيع ${day === "today" ? "النهاردة مقابل أمس" : "أمس مقابل النهاردة"} ${delta >= 0 ? "+" : "−"}${pct(Math.abs(delta), 1)}.`}
-          </p>
+          <div className="flex flex-wrap gap-2.5 mt-6">
+            <span className="rounded-full bg-white/13 px-4 py-2 text-[17px] font-bold">{myShift ? "ورديتك مفتوحة — العدّ الأعمى آخر اليوم" : "لسه ما فتحتش وردية النهاردة"}</span>
+            <span className="rounded-full bg-white/13 px-4 py-2 text-[17px] font-bold">{day === "today" && sales === 0 ? `امبارح كان ${egp(other)} ج` : `${day === "today" ? "مقابل أمس" : "مقابل اليوم"} ${delta >= 0 ? "+" : "−"}${pct(Math.abs(delta), 1)}`}</span>
+          </div>
         </section>
 
-        <section className="bg-panel rounded-[32px] px-6 sm:px-9 py-9 flex flex-col min-h-0">
+        <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-7 py-6 sm:py-7 flex flex-col min-h-0">
           <div className="flex items-baseline justify-between gap-4 shrink-0 flex-wrap">
-            <h2 className="text-[32px] font-bold">محتاج تصرف دلوقتي</h2>
+            <h2 className="text-[28px] font-bold">محتاج تصرف دلوقتي</h2>
             <span className="text-[17px] text-grey">{ar(alerts.length)} قبل آخر اليوم</span>
           </div>
-          <div className="mt-6 flex flex-col gap-4 overflow-y-auto scroll-thin pe-1">
+          <div className="mt-5 flex flex-col gap-3 overflow-y-auto scroll-thin pe-1">
             {alerts.map((a) => (
-              <div key={a.text} className="flex flex-col items-stretch gap-4 px-5 sm:px-7 py-5 sm:py-6 rounded-[22px] bg-panel2 shrink-0">
-                <div className="flex-1 min-w-0">
-                  <b className="text-[24px] block leading-snug">{a.text}</b>
-                  <span className="block mt-2.5 text-[17px] text-grey">{a.level} · {a.meta}</span>
+              <div key={a.text} className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4 rounded-[20px] bg-panel2 shrink-0">
+                <span className={`rounded-full px-3.5 py-1 text-[15px] font-bold shrink-0 ${a.level === "خطر" ? "bg-panel text-danger" : "bg-pinksoft text-accent"}`}>{a.level}</span>
+                <div className="flex-1 basis-[200px] min-w-0">
+                  <b className="text-[20px] block leading-snug">{a.text}</b>
+                  <span className="block mt-1 text-[16px] text-grey">{a.meta}</span>
                 </div>
                 <button onClick={() => go(a.screen)}
-                  className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[18px] shrink-0 w-full ${a.primary
+                  className={`min-h-[48px] px-6 rounded-[14px] font-bold text-[17px] shrink-0 w-full sm:w-auto ${a.primary
                     ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
                     : "bg-panel text-ink hover:text-accent"}`}>{a.action}</button>
               </div>
@@ -862,18 +865,18 @@ function CashierToday({ data, day, setDay, go }: {
 
       <div className="mt-5"><OpsPlan data={data} go={(s) => go(s as Screen)} compact /></div>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-5 pb-2">
-        <section className="bg-panel rounded-[32px] px-5 sm:px-8 py-7 sm:py-8">
+        <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-7 py-6 sm:py-7">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-[26px] font-bold">طلبات التورت حسب الحالة</h2>
             <button onClick={() => go("cakes")} className="min-h-[48px] px-5 rounded-[14px] bg-panel2 text-[17px] font-bold hover:text-accent shrink-0">افتح الطلبات</button>
           </div>
-          <div className="flex flex-col gap-4 mt-7">
+          <div className="flex flex-col gap-2.5 mt-5">
             {statusRows.map((x) => (
-              <div key={x.label} className="rounded-[18px] bg-panel2 px-6 py-5">
+              <div key={x.label} className="rounded-[18px] bg-panel2 px-5 py-3.5">
                 <div className="flex items-center justify-between text-[19px]">
                   <span className="font-semibold">{x.label}</span><b className="text-[24px]">{ar(x.n)}</b>
                 </div>
-                <div className="h-[10px] rounded-full bg-panel mt-3.5 overflow-hidden">
+                <div className="h-[8px] rounded-full bg-panel mt-2.5 overflow-hidden">
                   <div className="h-full rounded-full bg-accent" style={{ width: `${Math.max(4, (x.n / maxStatus) * 100)}%` }} />
                 </div>
               </div>
@@ -881,14 +884,14 @@ function CashierToday({ data, day, setDay, go }: {
           </div>
         </section>
 
-        <section className="bg-panel rounded-[32px] px-5 sm:px-8 py-7 sm:py-8">
+        <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-7 py-6 sm:py-7">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-[26px] font-bold">قرب يخلص في فرعك</h2>
             <button onClick={() => go("inventory")} className="min-h-[48px] px-5 rounded-[14px] bg-panel2 text-[17px] font-bold hover:text-accent shrink-0">المخزون والصلاحية</button>
           </div>
-          <div className="flex flex-col gap-4 mt-7">
+          <div className="flex flex-col gap-2.5 mt-5">
             {low.slice(0, 4).map((prod) => (
-              <div key={prod.id} className="flex items-center justify-between gap-4 rounded-[18px] bg-panel2 px-6 py-5">
+              <div key={prod.id} className="flex items-center justify-between gap-4 rounded-[18px] bg-panel2 px-5 py-3.5">
                 <span className="text-[19px] font-semibold min-w-0">{prod.name}</span>
                 <b className="text-[22px] shrink-0">{qtyLabel(prod.stockByBranch[data.user.branchId ?? ""] ?? 0, prod.sellBy)}</b>
               </div>
@@ -897,17 +900,17 @@ function CashierToday({ data, day, setDay, go }: {
           </div>
         </section>
 
-        <section className="bg-panel rounded-[32px] px-5 sm:px-8 py-7 sm:py-8">
+        <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-7 py-6 sm:py-7">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-[26px] font-bold">تحويلات ورسايل</h2>
             <button onClick={() => go("executive")} className="min-h-[48px] px-5 rounded-[14px] bg-panel2 text-[17px] font-bold hover:text-accent shrink-0">افتح المراسلات</button>
           </div>
-          <div className="flex flex-col gap-4 mt-7">
+          <div className="flex flex-col gap-2.5 mt-5">
             {[[ "في الطريق لفرعك", ar(arriving.length) ],
               [ "مستني اعتماد المدير", ar(pending.length) ],
               [ "رسايل مفتوحة", ar(openMsgs.length) ],
               [ "فواتير معلقة باسمك", ar(data.heldInvoices.length) ]].map(([l, v]) => (
-              <div key={l} className="flex items-center justify-between gap-4 rounded-[18px] bg-panel2 px-6 py-5">
+              <div key={l} className="flex items-center justify-between gap-4 rounded-[18px] bg-panel2 px-5 py-3.5">
                 <span className="text-[19px] font-semibold">{l}</span><b className="text-[24px]">{v}</b>
               </div>
             ))}
@@ -986,7 +989,7 @@ function Today({ data, branchId, setBranchId, day, setDay, go }: {
     { label: "متأخر", n: open.filter(isLate).length },
   ];
   const [allDecisions, setAllDecisions] = useState(false);
-  const shownAlerts = allDecisions ? alerts : alerts.slice(0, 5);
+  const shownAlerts = allDecisions ? alerts : alerts.slice(0, 4);
   const drawer = data.shifts.filter(x=>x.status==="OPEN"&&(branchId==="all"||x.branchId===branchId))
     .reduce((a,x)=>a+(x.expectedNowPiasters??0),0);
   return (
@@ -1006,81 +1009,96 @@ function Today({ data, branchId, setBranchId, day, setDay, go }: {
         ))}
       </div>
 
-      {/* البطل: شريط على قد محتواه — رقم المبيعات وبلاطاته والفروع، صفر فراغ ميت */}
-      <section className="bg-brand text-white rounded-[32px] px-6 sm:px-8 py-7">
-        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-[minmax(0,1.35fr)_repeat(6,minmax(0,1fr))] gap-3.5 items-stretch">
-          <div className="min-w-0 flex flex-col justify-center col-span-2 md:col-span-3 xl:col-span-1 px-2">
+      {/* البطل الواحد: المبيعات + رسم الساعة جنبها، وتحت صف KPI هادي متساوي */}
+      <section className="bg-brand text-white rounded-[32px] px-5 sm:px-8 py-6 sm:py-7">
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] gap-5 items-stretch">
+          <div className="min-w-0 flex flex-col justify-center px-1">
             <span className="text-[19px] font-semibold text-white/80">مبيعات {day === "today" ? "اليوم" : "أمس"}{branchId !== "all" && <> · {branchName}</>}</span>
-            <b className="block text-[clamp(52px,4vw,76px)] font-bold leading-none mt-3">{egp(sales)} <span className="text-[26px]">ج</span></b>
+            <b className="block text-[clamp(52px,4vw,72px)] font-bold leading-none mt-3">{egp(sales)} <span className="text-[26px]">ج</span></b>
             <div className="flex flex-wrap gap-2.5 mt-5">
               <span className="rounded-full bg-white/13 px-4 py-2 text-[17px] font-bold">{day === "today" ? "امبارح" : "النهاردة"}: {egp(other)} ج</span>
+              <span className="rounded-full bg-white/13 px-4 py-2 text-[17px] font-bold">{day === "today" ? "مقابل أمس" : "مقابل اليوم"} {sales === 0 && day === "today" ? "—" : `${delta >= 0 ? "+" : "−"}${pct(Math.abs(delta), 1)}`}</span>
               <span className="rounded-full bg-white/13 px-4 py-2 text-[17px] font-bold">هامش الفترة {pct(margin)}</span>
             </div>
           </div>
+          <div className="min-w-0 rounded-[24px] bg-panel text-ink px-5 sm:px-7 py-5 ds-elev-card">
+            <div className="flex items-center justify-between gap-4">
+              <h2 className="text-[22px] font-bold">تقدم البيع بالساعة</h2>
+              <span className="rounded-full bg-pinksoft text-accent px-4 py-1.5 text-[16px] font-bold shrink-0">حد الهالك {pct(data.wasteLimitBps / 100)}</span>
+            </div>
+            <div className="mt-3">
+              <Sparkline points={data.hourly.map((v) => Math.max(1, v / 100))} id="today-spark" height={104} />
+            </div>
+            <div className="flex justify-between mt-2.5 text-[16px] text-grey">
+              {["٨ ص", "١٠", "١٢", "٢", "٤", "٦", "٨ م"].map((d) => <span key={d}>{d}</span>)}
+            </div>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-3.5 mt-5">
           {[[ "الفواتير", ar(invoices) ],
             [ "الهالك", pct(wastePct, 1) ],
             [ "الأدراج دلوقتي", `${egp(drawer)} ج` ]].map(([l,v])=>(
-            <span key={l} className="flex min-w-0 flex-col rounded-[20px] bg-white/13 px-4 sm:px-5 py-5">
-              <span className="block text-[17px] font-semibold text-white/80">{l}</span>
-              <span className="block flex-1" aria-hidden />
-              <span className="block text-[26px] sm:text-[34px] font-bold leading-none">{v}</span>
+            <span key={l} className="flex-1 basis-[150px] min-w-0 flex flex-col rounded-[20px] bg-white/13 px-5 py-4">
+              <span className="block text-[16px] font-semibold text-white/80">{l}</span>
+              <span className="block text-[30px] font-bold leading-none mt-auto pt-2.5">{v}</span>
             </span>))}
           {branchRows.map(r=>(
-            <div key={r.branchId} className="flex min-w-0 flex-col rounded-[20px] bg-white/13 px-4 sm:px-5 py-5">
-              <span className="block text-[17px] font-semibold text-white/80 leading-snug">{r.branchName}</span>
-              <span className="block flex-1" aria-hidden />
-              <span className="block text-[26px] sm:text-[34px] font-bold leading-none">{pct(r.targetPct)}</span>
-              <div className="h-[10px] rounded-full bg-white/25 mt-3.5 overflow-hidden" role="progressbar" aria-label={`${r.branchName} من الهدف`} aria-valuenow={Math.round(r.targetPct)} aria-valuemin={0} aria-valuemax={100}>
+            <div key={r.branchId} className="flex-1 basis-[150px] min-w-0 flex flex-col rounded-[20px] bg-white/13 px-5 py-4">
+              <span className="flex items-baseline justify-between gap-3 mb-3">
+                <span className="text-[16px] font-semibold text-white/80 leading-snug truncate">{r.branchName}</span>
+                <b className="text-[26px] font-bold leading-none shrink-0">{pct(r.targetPct)}</b>
+              </span>
+              <div className="h-[9px] rounded-full bg-white/25 mt-auto overflow-hidden" role="progressbar" aria-label={`${r.branchName} من الهدف`} aria-valuenow={Math.round(r.targetPct)} aria-valuemin={0} aria-valuemax={100}>
                 <div className="h-full rounded-full bg-white" style={{width:`${Math.min(100,Math.max(0,r.targetPct))}%`}}/>
               </div>
             </div>))}
         </div>
       </section>
 
-      {/* محتاج تصرف: كروت بأزرارها في شبكة متوازنة، مش عمود ممدود */}
-      <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-9 py-7 sm:py-8 mt-6">
+      {/* محتاج تصرف: صفوف، الزرار في الصف نفسه */}
+      <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-8 py-6 sm:py-7 mt-6">
         <div className="flex items-baseline justify-between gap-4">
-          <h2 className="text-[32px] font-bold">محتاج تصرف دلوقتي</h2>
+          <h2 className="text-[28px] font-bold">محتاج تصرف دلوقتي</h2>
           <span className="text-[17px] font-semibold text-accent">{ar(alerts.length)} قبل آخر اليوم</span>
         </div>
-        <div className="mt-6 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-4">
+        <div className="mt-5 grid grid-cols-1 xl:grid-cols-2 gap-3">
           {shownAlerts.map((a) => (
-            <article key={a.text} className="rounded-[22px] bg-panel2 px-6 sm:px-7 py-6 flex flex-col">
-              <b className="text-[24px] block leading-snug">{a.text}</b>
-              <span className="block mt-2.5 text-[17px] text-grey">
-                {a.level} · {a.meta}
+            <article key={a.text} className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[20px] bg-panel2 px-5 py-4">
+              <span className={`rounded-full px-3.5 py-1 text-[15px] font-bold shrink-0 ${a.level === "خطر" ? "bg-panel text-danger" : "bg-pinksoft text-accent"}`}>{a.level}</span>
+              <span className="flex-1 basis-[220px] min-w-0">
+                <b className="text-[20px] block leading-snug">{a.text}</b>
+                <span className="block mt-1 text-[16px] text-grey">{a.meta}</span>
               </span>
-              <span className="block flex-1 min-h-5" aria-hidden />
               <button onClick={() => go(a.screen)}
-                className={`w-full min-h-[58px] px-7 rounded-[16px] font-bold text-[18px] ${a.primary || a.action === "اطلب تحويل"
+                className={`min-h-[48px] px-6 rounded-[14px] font-bold text-[17px] shrink-0 w-full sm:w-auto ${a.primary || a.action === "اطلب تحويل"
                   ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
                   : "bg-panel text-ink ds-elev-card hover:text-accent"}`}>{a.action}</button>
             </article>
           ))}
         </div>
-        {alerts.length > 5 && !allDecisions && (
+        {alerts.length > 4 && !allDecisions && (
           <button onClick={() => setAllDecisions(true)}
-            className="mt-5 min-h-[52px] text-[18px] font-bold text-accent hover:text-ink">
-            كل القرارات ←
+            className="mt-4 min-h-[48px] text-[17px] font-bold text-accent hover:text-ink">
+            شوف الباقي — {ar(alerts.length - 4)} قرارات ←
           </button>
         )}
       </section>
 
       <div className="mt-6"><OpsPlan data={data} go={(s) => go(s as Screen)} variant="today" /></div>
 
-      {/* إيقاع اليوم: تورت + ٧ أيام + بالساعة، صفوف بس */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6 pb-2">
-        <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-8 py-7 sm:py-8">
+      {/* إيقاع اليوم: تورت + ٧ أيام صفوف هادية */}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] gap-6 mt-6 pb-2 items-start">
+        <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-8 py-6 sm:py-7">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-[26px] font-bold">التورت دلوقتي</h2>
-            <button onClick={() => go("cakes")} className="min-h-[48px] px-5 rounded-[14px] bg-panel2 text-[17px] font-bold text-accent hover:text-ink shrink-0">افتح الطلبات</button>
+            <button onClick={() => go("cakes")} className="min-h-[46px] px-5 rounded-[14px] bg-pinksoft text-[17px] font-bold text-accent hover:bg-accent hover:text-onaccent shrink-0">افتح الطلبات</button>
           </div>
-          <div className="grid grid-cols-2 gap-3.5 mt-6">
+          <div className="grid grid-cols-2 gap-3.5 mt-5">
             {statusRows.map((s) => (
-              <div key={s.label} className="rounded-[20px] bg-panel2 px-5 py-5 min-w-0">
-                <span className={`block text-[17px] font-semibold ${s.label === "متأخر" && s.n > 0 ? "text-danger" : "text-accent"}`}>{s.label}</span>
-                <b className={`block text-[36px] font-bold mt-3 leading-none ${s.label === "متأخر" && s.n > 0 ? "text-danger" : ""}`}>{ar(s.n)}</b>
-                <div className="h-[10px] rounded-full bg-panel mt-4 overflow-hidden">
+              <div key={s.label} className="rounded-[20px] bg-panel2 px-5 py-4 min-w-0">
+                <span className={`block text-[16px] font-semibold ${s.label === "متأخر" && s.n > 0 ? "text-danger" : "text-accent"}`}>{s.label}</span>
+                <b className={`block text-[32px] font-bold mt-2 leading-none ${s.label === "متأخر" && s.n > 0 ? "text-danger" : ""}`}>{ar(s.n)}</b>
+                <div className="h-[8px] rounded-full bg-panel mt-3 overflow-hidden">
                   <div className={`h-full rounded-full ${s.label === "متأخر" && s.n > 0 ? "bg-danger" : "bg-accent"}`}
                     style={{width:`${Math.min(100,(s.n/Math.max(1,...statusRows.map(x=>x.n)))*100)}%`}}/>
                 </div>
@@ -1089,46 +1107,22 @@ function Today({ data, branchId, setBranchId, day, setDay, go }: {
           </div>
         </section>
 
-        <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-8 py-7 sm:py-8">
+        <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-8 py-6 sm:py-7">
           <div className="flex items-baseline justify-between gap-4">
             <h2 className="text-[26px] font-bold">مبيعات آخر ٧ أيام</h2>
             <span className="text-[18px] font-semibold text-grey">{egp(data.week.reduce((a, d) => a + d.salesPiasters, 0))} ج</span>
           </div>
-          <div className="flex flex-col gap-3 mt-6">
+          <div className="flex flex-col gap-2.5 mt-5">
             {data.week.map((d) => (
-              <div key={d.label} className={`rounded-[18px] px-5 py-4 ${d.label === "اليوم" ? "bg-brand text-white" : "bg-panel2"}`}>
-                <div className="flex items-center justify-between gap-4">
-                  <span className={`text-[18px] font-bold ${d.label === "اليوم" ? "text-white" : ""}`}>
-                    {d.label === "اليوم" ? "النهاردة" : d.label}
-                  </span>
-                  <b className="text-[20px]">{egp(d.salesPiasters)} ج</b>
-                </div>
-                <div className={`h-[10px] rounded-full mt-3 overflow-hidden ${d.label === "اليوم" ? "bg-white/25" : "bg-panel"}`}>
-                  <div className={`h-full rounded-full ${d.label === "اليوم" ? "bg-white" : "bg-accent"}`}
+              <div key={d.label} className={`flex items-center gap-4 rounded-[16px] px-5 py-3 ${d.label === "اليوم" ? "bg-brand text-white" : "bg-panel2"}`}>
+                <span className="text-[17px] font-bold w-[92px] shrink-0">{d.label === "اليوم" ? "النهاردة" : d.label}</span>
+                <span className={`flex-1 h-[9px] rounded-full overflow-hidden ${d.label === "اليوم" ? "bg-white/25" : "bg-panel"}`}>
+                  <span className={`block h-full rounded-full ${d.label === "اليوم" ? "bg-white" : "bg-accent"}`}
                     style={{width:`${Math.min(100,(d.salesPiasters/Math.max(1,...data.week.map(x=>x.salesPiasters)))*100)}%`}}/>
-                </div>
+                </span>
+                <b className="text-[19px] shrink-0 whitespace-nowrap">{egp(d.salesPiasters)} ج</b>
               </div>
             ))}
-          </div>
-        </section>
-
-        <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-8 py-7 sm:py-8 flex flex-col">
-          <h2 className="text-[26px] font-bold">تقدم البيع بالساعة</h2>
-          <div className="mt-7">
-            <Sparkline points={data.hourly.map((v) => Math.max(1, v / 100))} id="today-spark" height={170} />
-          </div>
-          <div className="flex justify-between mt-4 text-[16px] text-grey">
-            {["٨ ص", "١٠", "١٢", "٢", "٤", "٦", "٨ م"].map((d) => <span key={d}>{d}</span>)}
-          </div>
-          <div className="grid grid-cols-2 gap-3.5 mt-auto pt-6">
-            <div className="rounded-[20px] bg-panel2 px-5 py-5 min-w-0">
-              <span className="block text-[17px] font-semibold text-accent">{day === "today" ? "مقابل أمس" : "مقابل اليوم"}</span>
-              <b className="block text-[30px] font-bold mt-3 leading-none">{sales === 0 && day === "today" ? "—" : `${delta >= 0 ? "+" : "−"}${pct(Math.abs(delta), 1)}`}</b>
-            </div>
-            <div className="rounded-[20px] bg-panel2 px-5 py-5 min-w-0">
-              <span className="block text-[17px] font-semibold text-accent">حد الهالك المسموح</span>
-              <b className="block text-[30px] font-bold mt-3 leading-none">{pct(data.wasteLimitBps / 100)}</b>
-            </div>
           </div>
         </section>
       </div>
@@ -1192,20 +1186,20 @@ function Owner({ data, go }: { data: Snapshot; go: (s: Screen) => void }) {
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto scroll-thin pe-1">
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-6 items-stretch">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-6 items-start">
         {/* بطل المبيعات الغامق */}
-        <section className="bg-panel rounded-[32px] px-5 sm:px-11 py-8 sm:py-10 flex flex-col">
+        <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-8 py-6 sm:py-7 flex flex-col">
           <div className="flex flex-col min-[560px]:flex-row items-stretch min-[560px]:items-start justify-between gap-4 min-[560px]:gap-5">
             <div>
               <div className="text-[22px] text-grey">مبيعات آخر ٢٥ يوم</div>
-              <div className="text-[clamp(38px,9.5vw,96px)] lg:text-[clamp(52px,5.2vw,96px)] whitespace-nowrap font-bold leading-tight mt-4">{egp(o.monthSalesPiasters)} <span className="text-[34px] font-semibold">ج</span></div>
+              <div className="text-[clamp(44px,6vw,72px)] whitespace-nowrap font-bold leading-tight mt-3">{egp(o.monthSalesPiasters)} <span className="text-[28px] font-semibold">ج</span></div>
             </div>
             <button onClick={exportReport}
               className="inline-flex items-center justify-center gap-2.5 bg-ink text-porcelain text-[18px] font-bold rounded-[16px] px-7 min-h-[56px] shrink-0 hover:opacity-90">
               <Share size={20} /> تصدير التقرير
             </button>
           </div>
-          <div className="flex items-end gap-[7px] h-[280px] mt-10" role="img" aria-label={`رسم مبيعات آخر ٢٥ يوم — الأعلى ${egp(maxDaily)} ج`}>
+          <div className="flex items-end gap-[7px] h-[190px] mt-7" role="img" aria-label={`رسم مبيعات آخر ٢٥ يوم — الأعلى ${egp(maxDaily)} ج`}>
             {o.daily.map((v, i) => (
               <span key={i} className="flex-1 rounded-t-[10px]"
                 style={{ height: `${Math.max(6, (v / maxDaily) * 100)}%`,
@@ -1216,7 +1210,7 @@ function Owner({ data, go }: { data: Snapshot; go: (s: Screen) => void }) {
             <span>قبل {ar(24)} يوم</span><span>قبل {ar(18)}</span><span>قبل {ar(12)}</span>
             <span>قبل {ar(6)}</span><span>اليوم</span>
           </div>
-          <div className="grid grid-cols-2 min-[900px]:grid-cols-4 gap-4 mt-9">
+          <div className="grid grid-cols-2 min-[900px]:grid-cols-4 gap-3.5 mt-6">
             {[[ "الهامش", pct(margin) ],[ "الهالك", pct(o.wastePct, 1) ],
               [ "الأدراج", `${egp(o.drawerCashPiasters)} ج` ],
               [ "متوسط فاتورة اليوم", `${egp(avgInvoice)} ج` ]].map(([l,v])=>(
@@ -1228,14 +1222,14 @@ function Owner({ data, go }: { data: Snapshot; go: (s: Screen) => void }) {
         </section>
 
         {/* أداء الفروع + انتباه */}
-        <section className="bg-panel rounded-[32px] px-5 sm:px-9 py-7 sm:py-9 flex flex-col min-h-0">
+        <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-7 py-6 sm:py-7 flex flex-col min-h-0">
           <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
-            <h2 className="text-[32px] font-bold">أداء الفروع</h2>
+            <h2 className="text-[28px] font-bold">أداء الفروع</h2>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="اسم فرع…"
               aria-label="فلتر الفروع"
               className="bg-panel2 rounded-full h-[52px] px-6 outline-none text-[17px] placeholder:text-faint w-[150px] sm:w-[180px] min-w-0" />
           </div>
-          <div className="mt-7 flex flex-col gap-7 overflow-y-auto scroll-thin pe-1">
+          <div className="mt-5 flex flex-col gap-5 overflow-y-auto scroll-thin pe-1">
             {rows.map((r) => {
               const status = r.wastePct > data.wasteLimitBps / 100 ? "هالك عالٍ"
                 : r.targetPct < 80 ? "تحت الهدف" : "سليم";
@@ -1249,12 +1243,10 @@ function Owner({ data, go }: { data: Snapshot; go: (s: Screen) => void }) {
                   <div className="h-[14px] rounded-full bg-panel2 mt-3 overflow-hidden" role="progressbar" aria-label={`${r.branchName} من الهدف`} aria-valuenow={Math.round(r.targetPct)} aria-valuemin={0} aria-valuemax={100}>
                     <div className="h-full rounded-full bg-pink" style={{width:`${Math.min(100,Math.max(0,r.targetPct))}%`}}/>
                   </div>
-                  <div className="facts on-panel mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(125px,100%),1fr))"}}>
-                    <div className="fact"><span>مبيعات الفترة</span><b>{egp(r.salesPiasters)} ج</b></div>
-                    <div className="fact"><span>الهامش</span><b>{pct(r.marginPct)}</b></div>
-                    <div className="fact"><span>الهالك</span><b>{pct(r.wastePct, 1)}</b></div>
-                    <div className="fact"><span>الحالة</span><b>{status}</b></div>
-                    <div className="fact"><span>الوردية</span><b>{shift ? `${shift.userName} — مفتوحة` : "إنتاج وتوزيع"}</b></div>
+                  <div className="flex flex-wrap gap-2 mt-3.5">
+                    {[`مبيعات ${egp(r.salesPiasters)} ج`, `هامش ${pct(r.marginPct)}`, `هالك ${pct(r.wastePct, 1)}`, status,
+                      shift ? `${shift.userName} — وردية مفتوحة` : "إنتاج وتوزيع"].map((t) => (
+                      <span key={t} className="rounded-full bg-panel2 px-3.5 py-1.5 text-[16px] font-bold">{t}</span>))}
                   </div>
                 </div>
               );
@@ -1262,25 +1254,24 @@ function Owner({ data, go }: { data: Snapshot; go: (s: Screen) => void }) {
             {rows.length === 0 && <p className="text-grey text-[18px] py-4">مفيش فرع بالاسم ده.</p>}
           </div>
 
-          <h2 className="text-[32px] font-bold mt-10 mb-6 shrink-0">انتباه</h2>
-          <div className="flex flex-col gap-4">
+          <h2 className="text-[28px] font-bold mt-8 mb-4 shrink-0">انتباه</h2>
+          <div className="flex flex-col gap-3">
             {attention.map((a) => (
-              <div key={a.text} className="flex flex-col items-stretch min-[560px]:flex-row min-[560px]:items-center gap-4 min-[560px]:gap-5 px-5 sm:px-7 py-5 sm:py-6 rounded-[22px] bg-panel2">
-                <div className="flex-1 min-w-0">
-                  <b className="text-[24px] block leading-snug">{a.text}</b>
-                  <span className="block mt-2.5 text-[17px] text-grey">{a.meta}</span>
+              <div key={a.text} className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4 rounded-[20px] bg-panel2">
+                <div className="flex-1 basis-[200px] min-w-0">
+                  <b className="text-[20px] block leading-snug">{a.text}</b>
+                  <span className="block mt-1 text-[16px] text-grey">{a.meta}</span>
                 </div>
                 <button onClick={() => go(a.screen)}
-                  className={`min-h-[54px] px-7 rounded-[16px] font-bold text-[18px] shrink-0 w-full ${a.primary
+                  className={`min-h-[48px] px-6 rounded-[14px] font-bold text-[17px] shrink-0 w-full sm:w-auto ${a.primary
                     ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
                     : "bg-ink text-porcelain hover:opacity-90"}`}>{a.action}</button>
               </div>
             ))}
           </div>
-          <div className="facts on-panel mt-8" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(145px,100%),1fr))"}}>
-            <div className="fact"><span>الفترة</span><b>آخر ٢٥ يوم</b></div>
-            <div className="fact"><span>النطاق</span><b>كل الفروع</b></div>
-            <div className="fact"><span>لحد</span><b>{data.todayLabel}</b></div>
+          <div className="flex flex-wrap gap-2 mt-6">
+            {["آخر ٢٥ يوم", "كل الفروع", `لحد ${data.todayLabel}`].map((t) => (
+              <span key={t} className="rounded-full bg-panel2 px-3.5 py-1.5 text-[16px] font-bold">{t}</span>))}
           </div>
         </section>
       </div>
@@ -1288,29 +1279,29 @@ function Owner({ data, go }: { data: Snapshot; go: (s: Screen) => void }) {
       <div className="mt-6"><OpsPlan data={data} go={(s) => go(s as Screen)} /></div>
       {/* تفاصيل المالك تحت: تورت حسب الحالة + فلوس الفترة */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6 pb-2">
-        <section className="bg-panel rounded-[32px] px-5 sm:px-8 py-7 sm:py-8">
+        <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-7 py-6 sm:py-7">
           <h2 className="text-[26px] font-bold">طلبات التورت حسب الحالة</h2>
-          <div className="flex flex-col gap-4 mt-7">
+          <div className="flex flex-col gap-2.5 mt-5">
             {byStatus.map((s) => (
-              <div key={s.label} className="rounded-[18px] bg-panel2 px-6 py-5">
+              <div key={s.label} className="rounded-[18px] bg-panel2 px-5 py-3.5">
                 <div className="flex items-center justify-between text-[19px]">
                   <span className="font-semibold">{s.label}</span><b className="text-[24px]">{ar(s.n)}</b>
                 </div>
-                <div className="h-[10px] rounded-full bg-panel mt-3.5 overflow-hidden">
+                <div className="h-[8px] rounded-full bg-panel mt-2.5 overflow-hidden">
                   <div className="h-full rounded-full bg-pink" style={{width:`${Math.max(4,(s.n/maxStatus)*100)}%`}}/>
                 </div>
               </div>
             ))}
           </div>
         </section>
-        <section className="bg-panel rounded-[32px] px-5 sm:px-8 py-7 sm:py-8">
+        <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-7 py-6 sm:py-7">
           <h2 className="text-[26px] font-bold">فلوس الفترة</h2>
-          <div className="flex flex-col gap-4 mt-7">
+          <div className="flex flex-col gap-2.5 mt-5">
             {[[ "مصروفات الفترة", `${egp(o.monthExpensesPiasters)} ج` ],
               [ "تكلفة المبيعات", `${egp(o.monthCostPiasters)} ج` ],
               [ "عربونات مفتوحة (التزام)", `${egp(o.depositLiabilityPiasters)} ج` ],
               [ "باقي عند الاستلام", `${egp(o.balanceDuePiasters)} ج` ]].map(([l,v])=>(
-              <div key={l} className="flex items-center justify-between rounded-[18px] bg-panel2 px-6 py-5 text-[19px]">
+              <div key={l} className="flex items-center justify-between rounded-[18px] bg-panel2 px-5 py-3.5 text-[19px]">
                 <span className="font-semibold">{l}</span><b className="text-[24px]">{v}</b>
               </div>
             ))}

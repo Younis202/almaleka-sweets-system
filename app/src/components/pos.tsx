@@ -222,11 +222,11 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
   }, [syncQueue]);
 
   /* «الكل» = الأكثر مبيعًا فعليًا آخر ١٤ يوم (من بحوث العمليات)،
-     ٩ بلاطات في ٣ صفوف. لو مفيش بيع كفاية بيبقى ترتيب الكتالوج وبيتسمى «الأصناف». */
+     ١٢ بلاطة أرفع في ٣ صفوف. لو مفيش بيع كفاية بيبقى ترتيب الكتالوج وبيتسمى «الأصناف». */
   const bestRank = new Map(data.ops.bestSellers.map((b, i) => [b.productId, i]));
   const shown = activeProducts.filter((p) => cat === "الكل" || p.category === cat);
   const visible = cat === "الكل"
-    ? [...shown].sort((a, b) => (bestRank.get(a.id) ?? 99) - (bestRank.get(b.id) ?? 99)).slice(0, 9)
+    ? [...shown].sort((a, b) => (bestRank.get(a.id) ?? 99) - (bestRank.get(b.id) ?? 99)).slice(0, 12)
     : shown;
   const lines = useMemo(
     () => Object.entries(cart)
@@ -490,50 +490,50 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
     || (!split && pay === "CASH" && paid !== "" && paidPiasters < totalPiasters)
     || (split && paid !== "" && paidPiasters < (splitPayments.find((x) => x.method === "CASH")?.amountPiasters ?? 0));
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(360px,420px)] xl:grid-cols-[minmax(0,1fr)_460px] 2xl:grid-cols-[minmax(0,1fr)_520px] gap-6 items-start pb-44 md:pb-28 lg:pb-0">
+    <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(350px,400px)] xl:grid-cols-[minmax(0,1fr)_440px] 2xl:grid-cols-[minmax(0,1fr)_480px] gap-5 items-start pb-44 md:pb-28 lg:pb-0">
       {/* ===== الأصناف: تبويبات + حالة الوردية، و«الأكثر مبيعًا» ٣ صفوف كاملة ===== */}
       <Panel className="bg-transparent shadow-none">
-        <div className="flex flex-col justify-between gap-x-4 gap-y-3 px-1 pt-1 pb-4 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-1 pt-1 pb-3 shrink-0">
           <div data-qa="tabs" className="flex gap-2 flex-wrap max-w-full">
             {cats.map((c) => (
               <button key={c} onClick={() => setCat(c)} aria-pressed={cat === c}
-                className={`min-h-[52px] px-4 xl:px-5 rounded-full text-[17px] whitespace-nowrap shrink-0 ${cat === c ? "bg-accent text-onaccent font-bold ds-press" : "bg-panel2 font-semibold hover:text-accent"}`}>{c}</button>
+                className={`min-h-[46px] px-4 xl:px-5 rounded-full text-[17px] whitespace-nowrap shrink-0 ${cat === c ? "bg-accent text-onaccent font-bold ds-press" : "bg-panel2 font-semibold hover:text-accent"}`}>{c}</button>
             ))}
           </div>
           <span className="flex items-center gap-2.5 flex-wrap max-w-full">
-            <span className="rounded-full px-4 min-h-[52px] py-2 inline-flex items-center whitespace-nowrap bg-successsoft text-successdeep font-semibold text-[18px]">{shift ? (data.user.role === "CASHIER" ? "الوردية مفتوحة" : `الوردية مفتوحة · الدرج ${egp((day?.cashPiasters ?? 0) + (shift?.openingCashPiasters ?? 0))} ج`) : "مفيش وردية مفتوحة"}</span>
+            <span className="rounded-full px-4 min-h-[46px] py-1.5 inline-flex items-center whitespace-nowrap bg-successsoft text-successdeep font-semibold text-[18px]">{shift ? (data.user.role === "CASHIER" ? "الوردية مفتوحة" : `الوردية مفتوحة · الدرج ${egp((day?.cashPiasters ?? 0) + (shift?.openingCashPiasters ?? 0))} ج`) : "مفيش وردية مفتوحة"}</span>
             {data.user.role === "CASHIER" ? <>
-              <button onClick={() => setMode("held")} className="rounded-full px-4 min-h-[52px] py-2 inline-flex items-center whitespace-nowrap bg-panel2 font-semibold text-[18px]">معلقة {ar(heldHere.length)}</button>
-              {queue.length > 0 && <span className="rounded-full px-4 min-h-[52px] py-2 inline-flex items-center whitespace-nowrap bg-warnsoft text-warndeep font-semibold text-[18px]">{ar(queue.length)} مستنية مزامنة</span>}
+              <button onClick={() => setMode("held")} className="rounded-full px-4 min-h-[46px] py-1.5 inline-flex items-center whitespace-nowrap bg-panel2 font-semibold text-[18px]">معلقة {ar(heldHere.length)}</button>
+              {queue.length > 0 && <span className="rounded-full px-4 min-h-[46px] py-1.5 inline-flex items-center whitespace-nowrap bg-warnsoft text-warndeep font-semibold text-[18px]">{ar(queue.length)} مستنية مزامنة</span>}
             </> : <>
-              <span className="rounded-full px-4 min-h-[52px] py-2 inline-flex items-center whitespace-nowrap bg-panel2 font-semibold text-[18px]">فواتير اليوم {ar(day?.invoices ?? 0)}</span>
-              <span className="rounded-full px-4 min-h-[52px] py-2 inline-flex items-center whitespace-nowrap bg-panel2 font-semibold text-[18px]">مبيعات اليوم {egp(day?.salesPiasters ?? 0)} ج</span>
+              <span className="rounded-full px-4 min-h-[46px] py-1.5 inline-flex items-center whitespace-nowrap bg-panel2 font-semibold text-[18px]">فواتير اليوم {ar(day?.invoices ?? 0)}</span>
+              <span className="rounded-full px-4 min-h-[46px] py-1.5 inline-flex items-center whitespace-nowrap bg-panel2 font-semibold text-[18px]">مبيعات اليوم {egp(day?.salesPiasters ?? 0)} ج</span>
             </>}
           </span>
         </div>
-        <h2 className="px-1 pb-4 text-[26px] font-bold shrink-0">{cat === "الكل" ? (data.ops.bestSellers.length ? "الأكثر مبيعًا آخر ١٤ يوم" : "الأصناف") : cat}</h2>
+        <h2 className="px-1 pb-3 text-[23px] font-bold shrink-0">{cat === "الكل" ? (data.ops.bestSellers.length ? "الأكثر مبيعًا آخر ١٤ يوم" : "الأصناف") : cat}</h2>
         {visible.length === 0 ? (
           <p className="text-grey text-[18px] px-6 pt-8">مفيش أصناف في القسم ده.</p>
         ) : (
-          <div className={`flow-list grid grid-cols-2 xl:grid-cols-3 auto-rows-[minmax(172px,auto)] content-start gap-3 sm:gap-4 xl:gap-5 px-1 sm:px-2 pt-2 pb-2 ${mode !== "sale" ? "opacity-55" : ""}`}>
+          <div className={`flow-list grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 auto-rows-[146px] sm:auto-rows-[152px] content-start gap-3 sm:gap-3.5 px-1 pt-1 pb-2 ${mode !== "sale" ? "opacity-55" : ""}`}>
             {visible.map((p, i) => {
               const stock = p.stockByBranch[branchId] ?? 0;
               const low = stock < p.minStockQtyMilli;
               const out = stock <= 0;
               return (
                 <button key={p.id} id={`pos-product-${p.id}`} onClick={() => add(p.id, p.sellBy)} disabled={out || mode !== "sale"} aria-disabled={out || mode !== "sale"}
-                  className={`pos-tile relative text-start h-full min-h-0 flex flex-col rounded-[26px] bg-panel overflow-hidden ds-elev-card active:translate-y-px ${highlightId === p.id ? "ring-4 ring-accent" : cart[p.id] ? "ring-[3px] ring-accent" : ""} disabled:opacity-45`}>
-                  <span className="relative block shrink-0 h-[52px] sm:h-[64px] xl:h-[68px] overflow-hidden" style={{ background: PRODUCT_STRIP[i % PRODUCT_STRIP.length] }}>
-                    <span className="absolute top-1/2 -translate-y-1/2 start-3 sm:start-5 rounded-[14px] bg-nightpanel text-white px-2.5 sm:px-3 xl:px-4 py-1.5 sm:py-2 text-[16px] sm:text-[16px] xl:text-[18px] font-bold whitespace-nowrap">{egp(p.pricePiasters)} ج / {unitLabel(p.sellBy)}</span>
+                  className={`pos-tile relative text-start h-full min-h-0 flex flex-col rounded-[22px] bg-panel overflow-hidden ds-elev-card active:translate-y-px ${highlightId === p.id ? "ring-4 ring-accent" : cart[p.id] ? "ring-[3px] ring-accent" : ""} disabled:opacity-45`}>
+                  <span className="relative block shrink-0 h-[36px] overflow-hidden" style={{ background: PRODUCT_STRIP[i % PRODUCT_STRIP.length] }}>
+                    <span className="absolute top-1/2 -translate-y-1/2 start-3 rounded-[11px] bg-nightpanel text-white px-2.5 py-1 text-[15px] font-bold whitespace-nowrap">{egp(p.pricePiasters)} ج / {unitLabel(p.sellBy)}</span>
                   </span>
-                  <span className="flex items-center justify-between gap-2 sm:gap-3 px-3.5 sm:px-4 xl:px-6 py-3 sm:py-4 w-full flex-1 min-h-0">
+                  <span className="flex items-center justify-between gap-2.5 px-4 py-3 w-full flex-1 min-h-0">
                     <span className="min-w-0">
-                      <span className="block text-[clamp(18px,1.25vw,23px)] font-bold leading-snug [overflow-wrap:normal]">{p.name}</span>
-                      <span className={`block mt-2.5 text-[17px] leading-relaxed ${low ? "text-danger font-semibold" : "text-grey"}`}>
+                      <span className="block text-[19px] xl:text-[20px] font-bold leading-snug [overflow-wrap:normal]">{p.name}</span>
+                      <span className={`block mt-1.5 text-[16px] leading-snug ${low ? "text-danger font-semibold" : "text-grey"}`}>
                         {out ? "خلص من الفرع" : `باقي ${qtyLabel(stock, p.sellBy)}${low ? " — قرب يخلص" : ""}`}
                       </span>
                     </span>
-                    <span className="shrink-0 w-10 h-10 sm:w-12 sm:h-12 xl:w-[54px] xl:h-[54px] rounded-full bg-accent text-onaccent grid place-items-center ds-press"><Plus size={26} strokeWidth={2.4} /></span>
+                    <span className="shrink-0 w-11 h-11 rounded-full bg-accent text-onaccent grid place-items-center ds-press"><Plus size={23} strokeWidth={2.4} /></span>
                   </span>
                 </button>
               );
@@ -543,14 +543,14 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
       </Panel>
 
       {/* ===== الفاتورة: لوح غامق، سطور كبيرة، إجمالي أبيض ضخم ===== */}
-      <Panel id="pos-invoice" className="invoice-dark bg-nightpanel text-white lg:sticky lg:top-[104px] lg:max-h-[calc(100dvh-124px)] lg:overflow-y-auto keep-scroll">
-        <div className="flex gap-1.5 mx-4 sm:mx-6 2xl:mx-8 mt-5 p-1.5 rounded-[18px] bg-white/10 shrink-0">
+      <Panel id="pos-invoice" className="invoice-dark bg-nightpanel text-white lg:sticky lg:top-[96px] lg:max-h-[calc(100dvh-112px)] lg:overflow-y-auto keep-scroll">
+        <div className="flex gap-1.5 mx-4 sm:mx-5 mt-4 p-1.5 rounded-[16px] bg-white/10 shrink-0">
           {([["sale", "فاتورة"], ["held", heldHere.length ? `معلقة (${ar(heldHere.length)})` : "معلقة"], ["return", "مرتجع"]] as const).map(([m, label]) => (
-            <button key={m} onClick={() => setMode(m)} aria-pressed={mode === m} aria-controls="pos-invoice" className={`seg-btn flex-1 min-w-0 h-[52px] px-2 sm:px-5 rounded-[14px] text-[17px] sm:text-[18px] whitespace-nowrap ${mode === m ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>{label}</button>
+            <button key={m} onClick={() => setMode(m)} aria-pressed={mode === m} aria-controls="pos-invoice" className={`seg-btn flex-1 min-w-0 h-[46px] px-2 sm:px-5 rounded-[12px] text-[17px] whitespace-nowrap ${mode === m ? "bg-white text-accent font-bold" : "text-white/85 font-semibold hover:text-white"}`}>{label}</button>
           ))}
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 sm:px-6 2xl:px-8 pt-4 pb-1 shrink-0">
-          <h2 className="text-[28px] font-bold">{mode === "held" ? "فواتير معلقة" : mode === "return" ? "مرتجع" : "فاتورة جديدة"}</h2>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 sm:px-5 pt-3.5 pb-1 shrink-0">
+          <h2 className="text-[24px] font-bold">{mode === "held" ? "فواتير معلقة" : mode === "return" ? "مرتجع" : "فاتورة جديدة"}</h2>
           <span className="flex flex-wrap items-center gap-2 sm:gap-3">
             {!online && <span className="inline-flex items-center gap-2 text-danger font-semibold text-[17px]"><WifiOff size={18} /> أوفلاين</span>}
             {queue.length > 0 && (
@@ -574,10 +574,10 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
         </div>
 
         {mode === "held" ? (
-          <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-4 sm:px-6 2xl:px-8 pt-4 pb-8 space-y-4">
+          <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-4 sm:px-5 pt-3 pb-6 space-y-4">
             <p className="text-[19px] font-semibold text-white/90 pb-1">كمّلها بضغطة — المعلقة بتتحفظ حتى لو قفلت الشاشة.</p>
             {heldHere.length === 0 && (
-              <div className="bg-white/10 rounded-[24px] px-7 py-7 min-h-[240px] flex flex-col justify-center">
+              <div className="bg-white/10 rounded-[20px] px-6 py-5 flex flex-col justify-center">
                 <div className="text-[26px] font-bold">مفيش فواتير معلقة</div>
                 <div className="facts on-dark mt-4">
                   <div className="fact"><span>المعلقة هنا</span><b>صفر</b></div>
@@ -587,7 +587,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
               </div>
             )}
             {heldHere.map((h) => (
-              <div key={h.id} className="bg-white/10 rounded-[24px] px-5 sm:px-7 py-6 flex flex-wrap items-center gap-3 sm:gap-4">
+              <div key={h.id} className="bg-white/10 rounded-[20px] px-5 py-4 flex flex-wrap items-center gap-3">
                 <div className="flex-1 min-w-0">
                   <div data-no-i18n className="text-[22px] font-bold">{h.label}</div>
                   <p className="mt-2 text-grey text-[17px] leading-relaxed">
@@ -602,13 +602,13 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
             <p className="pt-2 text-grey text-[17px] leading-relaxed">إلغاء المعلقة من نفس مكانها، وبيتسجل في التدقيق.</p>
           </div>
         ) : mode === "return" ? (
-          <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-4 sm:px-6 2xl:px-8 pt-4 pb-8">
+          <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-4 sm:px-5 pt-3 pb-6">
             {!retSale ? (<>
               <p className="text-[19px] font-semibold text-white/90 pb-4">اختار الفاتورة اللي هيرجع منها:</p>
-              <div className="space-y-4">
+              <div className="space-y-2.5">
                 {data.recentSales.filter((x) => x.branchId === branchId).map((x, i) => (
                   <button key={x.id} onClick={() => { setRetSaleId(x.id); setRetQty({}); setRetMethod(x.payments[0]?.method ?? "CASH"); }}
-                    className={`w-full text-start rounded-[24px] px-5 sm:px-7 py-5 sm:py-6 flex items-center justify-between gap-3 sm:gap-4 ${i === 0 ? "bg-accent text-white" : "bg-white/10 hover:bg-white/15"}`}>
+                    className={`w-full text-start rounded-[20px] px-5 py-4 flex items-center justify-between gap-3 ${i === 0 ? "bg-accent text-white" : "bg-white/10 hover:bg-white/15"}`}>
                     <span className="min-w-0">
                       <span className="block text-[22px] font-bold">فاتورة {ar(x.code)} · {egp(x.totalPiasters)} ج</span>
                       <span className={`block mt-2 text-[17px] leading-relaxed ${i === 0 ? "text-white/75" : "text-grey"}`}>
@@ -631,20 +631,20 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                 </div>
                 <b className="text-[32px] font-bold leading-none">{egp(retSale.totalPiasters)} <span className="text-[18px] text-grey">ج</span></b>
               </div>
-              <div className="space-y-4">
+              <div className="space-y-2.5">
                 {retSale.lines.map((l) => {
                   const left = l.qtyMilli - l.returnedQtyMilli;
                   const q = retQty[l.id] ?? 0;
                   return (
-                    <div key={l.id} className="flex flex-wrap items-center gap-3 sm:gap-4 bg-white/10 rounded-[22px] px-4 sm:px-6 py-5">
+                    <div key={l.id} className="flex flex-wrap items-center gap-3 bg-white/10 rounded-[18px] px-4 py-3.5">
                       <div className="flex-1 min-w-0">
                         <div className="text-[20px] font-bold">{l.productName}</div>
                         <p className="mt-2 text-grey text-[17px] leading-relaxed">اتشرى {qtyLabel(l.qtyMilli, l.sellBy)}{l.returnedQtyMilli ? ` · رجع قبل كده ${qtyLabel(l.returnedQtyMilli, l.sellBy)}` : ""}</p>
                       </div>
                       <div className="flex items-center gap-1 shrink-0 rounded-full bg-white p-1">
-                        <button aria-label="قلل المرتجع" disabled={q <= 0} onClick={() => setRetQty((v) => ({ ...v, [l.id]: Math.max(0, q - stepOf(l.sellBy)) }))} className="qty-btn w-[46px] h-[46px] shrink-0 rounded-full bg-accent text-white grid place-items-center disabled:opacity-40"><Minus size={18} /></button>
+                        <button aria-label="قلل المرتجع" disabled={q <= 0} onClick={() => setRetQty((v) => ({ ...v, [l.id]: Math.max(0, q - stepOf(l.sellBy)) }))} className="qty-btn w-[42px] h-[42px] shrink-0 rounded-full bg-accent text-white grid place-items-center disabled:opacity-40"><Minus size={18} /></button>
                         <span className="min-w-[48px] px-1 text-center text-[17px] font-bold text-ink">{ar(q / 1000)}</span>
-                        <button aria-label="زوّد المرتجع" disabled={q >= left} onClick={() => setRetQty((v) => ({ ...v, [l.id]: Math.min(left, q + stepOf(l.sellBy)) }))} className="qty-btn w-[46px] h-[46px] shrink-0 rounded-full bg-accent text-white grid place-items-center disabled:opacity-40"><Plus size={18} /></button>
+                        <button aria-label="زوّد المرتجع" disabled={q >= left} onClick={() => setRetQty((v) => ({ ...v, [l.id]: Math.min(left, q + stepOf(l.sellBy)) }))} className="qty-btn w-[42px] h-[42px] shrink-0 rounded-full bg-accent text-white grid place-items-center disabled:opacity-40"><Plus size={18} /></button>
                       </div>
                     </div>
                   );
@@ -665,13 +665,13 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
               </div>
               <p className="pt-5 text-[18px] text-white/90">هيترد للزبون <b className="text-[22px]">{egp(retTotal)} ج</b> · الرد والمخزون والقيد لوحدهم</p>
               <button onClick={() => retTotal > roleCap(data.user.role, "returnTotalPiasters") ? setRetGate(true) : void submitReturn()} disabled={busy || retTotal <= 0}
-                className="w-full h-[68px] mt-4 bg-white text-accent text-[22px] font-bold rounded-[18px] ds-press-dark disabled:opacity-45">
+                className="w-full h-14 mt-4 bg-white text-accent text-[20px] font-bold rounded-[16px] ds-press-dark disabled:opacity-45">
                 {busy ? "بيسجّل…" : "تسجيل المرتجع"}
               </button>
             </>)}
           </div>
         ) : done !== null ? (
-          <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-4 sm:px-6 2xl:px-8 pt-4 pb-8">
+          <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-4 sm:px-5 pt-3 pb-6">
             <div className={`rounded-[24px] px-7 py-6 ${done.offline ? "bg-warnsoft text-warndeep" : "bg-successsoft text-successdeep"}`}>
               <div className="text-[24px] font-bold flex items-center gap-3">
                 {done.offline ? <WifiOff size={26} /> : <Check size={28} />}
@@ -708,42 +708,42 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                       {receipt.paid ? ` · المستلم ${egp(receipt.paid)} ج · الباقي ${egp(receipt.change)} ج` : ""}
                     </p>
                   </div>
-                  <b className="text-[56px] font-bold leading-none shrink-0">{egp(receipt.total)} <span className="text-[20px] text-grey">ج</span></b>
+                  <b className="text-[44px] font-bold leading-none shrink-0">{egp(receipt.total)} <span className="text-[20px] text-grey">ج</span></b>
                 </div>
               </div>
             )}
             <div className="flex gap-3 pt-8">
               {receipt && (
-                <button onClick={() => printReceipt(receipt)} className="flex-1 h-[64px] bg-white text-accent text-[20px] font-bold rounded-[18px] inline-flex items-center justify-center gap-2.5">
+                <button onClick={() => printReceipt(receipt)} className="flex-1 h-14 bg-white text-accent text-[19px] font-bold rounded-[16px] inline-flex items-center justify-center gap-2.5">
                   <Printer size={22} /> اطبع الإيصال
                 </button>
               )}
-              <button onClick={() => setDone(null)} className="flex-1 h-[64px] bg-white/10 text-[20px] font-bold rounded-[18px]">فاتورة جديدة</button>
+              <button onClick={() => setDone(null)} className="flex-1 h-14 bg-white/10 text-[19px] font-bold rounded-[16px]">فاتورة جديدة</button>
             </div>
           </div>
         ) : (
           <>
-            <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-4 sm:px-6 2xl:px-8 pt-4">
+            <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-4 sm:px-5 pt-3">
               {lines.length === 0 && (
-                <div className="h-full flex flex-col gap-4 pb-2">
-                  <div className="bg-white/10 rounded-[24px] px-7 py-7">
-                    <div className="text-[22px] font-bold">ابدأ البيع</div>
+                <div className="flex flex-col gap-3 pb-2">
+                  <div className="bg-white/10 rounded-[20px] px-6 py-4">
+                    <div className="text-[20px] font-bold">ابدأ البيع</div>
                   </div>
                   {data.user.role !== "CASHIER" && <div className="grid grid-cols-2 gap-4">
-                    <div className="bg-white/10 rounded-[24px] px-6 py-6">
-                      <div className="text-[34px] font-bold leading-none">{ar(day?.invoices ?? 0)}</div>
+                    <div className="bg-white/10 rounded-[20px] px-5 py-4">
+                      <div className="text-[28px] font-bold leading-none">{ar(day?.invoices ?? 0)}</div>
                       <p className="mt-2.5 text-grey text-[16px]">فاتورة النهارده</p>
                     </div>
-                    <div className="bg-white/10 rounded-[24px] px-6 py-6">
-                      <div className="text-[34px] font-bold leading-none">{egp(day?.salesPiasters ?? 0)} <span className="text-[18px] text-grey">ج</span></div>
+                    <div className="bg-white/10 rounded-[20px] px-5 py-4">
+                      <div className="text-[28px] font-bold leading-none">{egp(day?.salesPiasters ?? 0)} <span className="text-[18px] text-grey">ج</span></div>
                       <p className="mt-2.5 text-grey text-[16px]">مبيعات النهارده</p>
                     </div>
                   </div>}
-                  <div className="flex-1 bg-white/10 rounded-[24px] px-6 py-5 flex flex-col">
+                  <div className="bg-white/10 rounded-[20px] px-5 py-4 flex flex-col">
                     <div className="text-[19px] font-bold pb-2">ضيف بسرعة</div>
                     {[...activeProducts].filter((x) => (x.stockByBranch[branchId] ?? 0) > 0).sort((a, b) => (bestRank.get(a.id) ?? 99) - (bestRank.get(b.id) ?? 99)).slice(0, 4).map((x) => (
                       <button key={x.id} onClick={() => add(x.id, x.sellBy)}
-                        className="plain-btn flex-1 w-full flex items-center justify-between gap-3 py-3 text-start rounded-[14px] hover:bg-white/10 px-2 -mx-2">
+                        className="plain-btn w-full flex items-center justify-between gap-3 py-2.5 text-start rounded-[14px] hover:bg-white/10 px-2 -mx-2">
                         <span className="min-w-0">
                           <span className="block text-[18px] font-bold leading-snug">{x.name}</span>
                           <span className="block mt-1 text-grey text-[16px]">{egp(x.pricePiasters)} ج/{unitLabel(x.sellBy)}</span>
@@ -753,7 +753,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                     ))}
                   </div>
                   {heldHere.length > 0 && (
-                    <button onClick={() => setMode("held")} className="w-full bg-white/10 hover:bg-white/15 rounded-[24px] px-7 py-6 flex items-center justify-between gap-4 text-start">
+                    <button onClick={() => setMode("held")} className="w-full bg-white/10 hover:bg-white/15 rounded-[20px] px-6 py-4 flex items-center justify-between gap-4 text-start">
                       <span className="text-[20px] font-bold">فواتير معلقة مستنية</span>
                       <b className="text-[28px] leading-none">{ar(heldHere.length)}</b>
                     </button>
@@ -765,9 +765,9 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                   <div className="fact"><span>دي فاتورة معلقة مسترجعة</span><b>هتتقفل مع البيع</b></div>
                 </div>
               )}
-              <div className="space-y-3.5 pb-2">
+              <div className="space-y-2.5 pb-2">
                 {lines.map(({ p, qtyMilli }) => (
-                  <div key={p.id} className="px-4 sm:px-5 py-3 bg-white/10 rounded-[22px]">
+                  <div key={p.id} className="px-4 py-2.5 bg-white/10 rounded-[18px]">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0 text-[19px] font-bold leading-snug [overflow-wrap:normal]">{p.name}</div>
                       <b className="text-[22px] shrink-0 whitespace-nowrap leading-snug">{egp(Math.round((qtyMilli / 1000) * p.pricePiasters))} <span className="text-[16px] text-grey">ج</span></b>
@@ -777,16 +777,16 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                         {p.sellBy === "WEIGHT" ? `${ar(qtyMilli / 1000)} كجم` : qtyLabel(qtyMilli, p.sellBy)} · {egp(p.pricePiasters)} ج/{unitLabel(p.sellBy)}
                       </p>
                       <div className="flex items-center gap-1 shrink-0 rounded-full bg-white p-1">
-                        <button aria-label="قلل" onClick={() => bump(p.id, p.sellBy, -1)} className="qty-btn w-[46px] h-[46px] shrink-0 rounded-full bg-accent text-white grid place-items-center"><Minus size={18} /></button>
+                        <button aria-label="قلل" onClick={() => bump(p.id, p.sellBy, -1)} className="qty-btn w-[42px] h-[42px] shrink-0 rounded-full bg-accent text-white grid place-items-center"><Minus size={18} /></button>
                         <span className="min-w-[40px] px-0.5 text-center text-[17px] font-bold text-ink">{ar(qtyMilli / 1000)}</span>
-                        <button aria-label="زوّد" onClick={() => bump(p.id, p.sellBy, 1)} className="qty-btn w-[46px] h-[46px] shrink-0 rounded-full bg-accent text-white grid place-items-center"><Plus size={18} /></button>
+                        <button aria-label="زوّد" onClick={() => bump(p.id, p.sellBy, 1)} className="qty-btn w-[42px] h-[42px] shrink-0 rounded-full bg-accent text-white grid place-items-center"><Plus size={18} /></button>
                       </div>
                     </div>
                   </div>
                 ))}
               </div>
               {lines.length > 0 && lines.length < 4 && (
-                <div className="mt-4 bg-white/10 rounded-[24px] px-6 py-5">
+                <div className="mt-3 bg-white/10 rounded-[20px] px-5 py-4">
                   <div className="text-[19px] font-bold pb-2">ضيف بسرعة</div>
                   {[...activeProducts].filter((x) => (x.stockByBranch[branchId] ?? 0) > 0 && !lines.some((l) => l.p.id === x.id)).sort((a, b) => (bestRank.get(a.id) ?? 99) - (bestRank.get(b.id) ?? 99)).slice(0, 2).map((x) => (
                     <button key={x.id} onClick={() => add(x.id, x.sellBy)}
@@ -803,7 +803,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
             </div>
 
             {lines.length > 0 && (
-            <div className="shrink-0 px-4 sm:px-6 2xl:px-8 pb-6 pt-2 space-y-2.5">
+            <div className="shrink-0 px-4 sm:px-5 pb-5 pt-2 space-y-2.5">
               {/* العميل: نقاطه ورصيده باينين قبل الدفع، والاستبدال من هنا */}
               <div className="flex flex-wrap items-center gap-3 bg-white/10 rounded-[18px] px-4 py-3">
                 <select value={customerId} onChange={(e) => setCustomerId(e.target.value)}
@@ -955,7 +955,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
               </div>
               <button onClick={() => void complete()}
                 disabled={payDisabled}
-                className="w-full h-16 bg-white text-accent text-[24px] font-bold rounded-[18px] ds-press-dark disabled:opacity-45">
+                className="w-full h-14 bg-white text-accent text-[21px] font-bold rounded-[16px] ds-press-dark disabled:opacity-45">
                 {busy ? "بيسجّل…" : "إتمام البيع"}
               </button>
             </div>

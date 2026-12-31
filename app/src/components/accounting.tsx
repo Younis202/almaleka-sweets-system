@@ -43,6 +43,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
     binding?: { entityId?: string; amountPiasters?: number; payloadHash?: string };
     exec: (token: string) => void }>(null);
   const [settle, setSettle] = useState({ amount: "", method: "CASH", branchId: "" });
+  const [tab, setTab] = useState<"trial" | "eta" | "settle" | "devices">("trial");
   const eta = etaStatus({ taxId: taxId || null, branchCode: branchCode || null, activityCode: activityCode || null, certificateReady: cert, itemCodesRegistered: itemCodes });
 
   const testPrinter = async () => {
@@ -61,68 +62,82 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
   };
 
   return (<>
-    <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 min-[1700px]:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] gap-6 items-start">
+    <div className="flex flex-col gap-5">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5" role="tablist" aria-label="المحاسبة والأجهزة">
+        {([["trial", "ميزان المراجعة"], ["eta", "الفاتورة الإلكترونية"], ["settle", "تكاليف مستحقة"], ["devices", "الأجهزة"]] as const).map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+            className={`min-h-[52px] px-3 rounded-full text-[17px] leading-snug ${tab === k ? "bg-accent text-onaccent font-bold ds-elev-accent" : "bg-panel font-semibold hover:text-accent"}`}>
+            {label}</button>
+        ))}
+      </div>
+      {tab === "trial" && (
       <Panel className="min-h-0">
         <PanelTitle title="ميزان المراجعة" />
-        <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 flex flex-col gap-4">
-          <div className={`flex items-center gap-5 rounded-[22px] px-7 py-6 shrink-0 ${balanced ? "bg-pinksoft ring-2 ring-accent/35" : "bg-panel2"}`}>
-            <div className="flex-1 min-w-0">
-              <div className={`text-[24px] font-bold leading-snug ${balanced ? "" : "text-danger"}`}>
-                {balanced ? "متوازن ✓" : "في فرق"}
-              </div>
-              <div className="facts compact in-row mt-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(130px,46%),1fr))"}}>
-                <div className="fact"><span>مدين</span><b>{egp(debit)} ج</b></div>
-                <div className="fact"><span>دائن</span><b>{egp(credit)} ج</b></div>
-                <div className="fact"><span>قيود مسجلة</span><b>{ar(data.accounting.journalCount)}</b></div>
-                <div className="fact"><span>معروض تحت</span><b>آخر {ar(data.accounting.journals.length)}</b></div>
-              </div>
+        <div className="px-5 sm:px-7 pb-6 flex flex-col gap-3">
+          <div className={`rounded-[22px] px-6 py-5 shrink-0 ${balanced ? "bg-pinksoft ring-2 ring-accent/35" : "bg-panel2"}`}>
+            <div className={`text-[26px] font-bold leading-snug ${balanced ? "" : "text-danger"}`}>
+              {balanced ? "متوازن ✓" : "في فرق"}
+            </div>
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mt-4 items-stretch">
+              {[["مدين", `${egp(debit)} ج`], ["دائن", `${egp(credit)} ج`],
+                ["قيود مسجلة", ar(data.accounting.journalCount)],
+                ["معروض تحت", `آخر ${ar(data.accounting.journals.length)}`]].map(([l, v]) => (
+                <div key={l} className="rounded-[18px] bg-panel px-5 py-4 h-full min-w-0">
+                  <div className="text-[16px] text-grey">{l}</div>
+                  <div className="text-[24px] font-bold mt-1.5 leading-none">{v}</div>
+                </div>
+              ))}
             </div>
           </div>
-          <ShowMore initial={14}>{trial.map((r) => {
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 items-stretch">
+          <ShowMore initial={8}>{trial.map((r) => {
             const side = r.debitPiasters >= r.creditPiasters ? "مدين" : "دائن";
             return (
-              <div key={r.account} className="flex flex-col items-stretch gap-4 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-5 rounded-[22px] bg-panel2 px-5 min-[560px]:px-7 py-6 shrink-0">
+              <div key={r.account} className="flex items-center gap-4 rounded-[20px] bg-panel2 px-5 sm:px-6 py-4 h-full">
                 <div className="flex-1 min-w-0">
-                  <div className="text-[24px] font-bold leading-snug">{r.account}</div>
-                  <div className="text-[17px] text-grey mt-2 leading-relaxed">
-                    رصيد {side}
-                  </div>
+                  <div className="text-[21px] font-bold leading-snug">{r.account}</div>
+                  <div className="text-[16px] text-grey mt-1">رصيد {side}</div>
                 </div>
-                <div className="text-[28px] font-bold text-accent whitespace-nowrap shrink-0">
+                <div className="text-[25px] font-bold text-accent whitespace-nowrap shrink-0">
                   {egp(Math.abs(r.debitPiasters - r.creditPiasters))} ج
                 </div>
               </div>
             );
           })}</ShowMore>
-        </div>
-        <div className="shrink-0 px-5 sm:px-8 pt-5 pb-6">
-          <h3 className="text-[22px] font-bold leading-snug">آخر القيود</h3>
-          <div className="mt-4 max-h-[228px] overflow-y-auto scroll-thin flex flex-col gap-3">
-            <ShowMore initial={10}>{data.accounting.journals.map((j) => (
-              <div key={j.id} className="flex flex-col items-stretch gap-4 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-5 rounded-[18px] bg-panel2 px-5 min-[560px]:px-6 py-5 shrink-0">
-                <div className="flex-1 min-w-0">
-                  <div data-no-i18n className="text-[19px] font-semibold leading-snug">{j.summary}</div>
-                  <div className="text-[17px] text-grey mt-2">{new Date(j.createdAt).toLocaleDateString(formatLocale() === "en" ? "en-GB" : "ar-EG")}</div>
-                </div>
-                <div className="text-[22px] font-bold whitespace-nowrap shrink-0">{egp(j.totalPiasters)} ج</div>
-              </div>
-            ))}</ShowMore>
-            {data.accounting.journals.length === 0 && (
-              <div className="rounded-[18px] bg-panel2 px-6 py-5 text-[18px] text-grey">لسه مفيش قيود — أول بيع هيعمل أول قيد.</div>
-            )}
           </div>
+          <details className="rounded-[20px] bg-panel2 px-5 sm:px-6 py-2">
+            <summary className="min-h-[52px] flex items-center cursor-pointer list-none text-[19px] font-bold">
+              آخر القيود · {ar(data.accounting.journals.length)}</summary>
+            <div className="flex flex-col gap-3 pb-5 pt-2">
+              <ShowMore initial={6}>{data.accounting.journals.map((j) => (
+                <div key={j.id} className="flex items-center gap-4 rounded-[18px] bg-panel px-5 py-4">
+                  <div className="flex-1 min-w-0">
+                    <div data-no-i18n className="text-[18px] font-semibold leading-snug">{j.summary}</div>
+                    <div className="text-[16px] text-grey mt-1">{new Date(j.createdAt).toLocaleDateString(formatLocale() === "en" ? "en-GB" : "ar-EG")}</div>
+                  </div>
+                  <div className="text-[21px] font-bold whitespace-nowrap shrink-0">{egp(j.totalPiasters)} ج</div>
+                </div>
+              ))}</ShowMore>
+              {data.accounting.journals.length === 0 && (
+                <div className="rounded-[18px] bg-panel px-6 py-5 text-[18px] text-grey">لسه مفيش قيود — أول بيع هيعمل أول قيد.</div>
+              )}
+            </div>
+          </details>
         </div>
       </Panel>
+      )}
 
+      {tab === "eta" && (
       <Panel className="min-h-0">
         <PanelTitle title="الفاتورة الإلكترونية — ETA" />
-        <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 pb-7 flex flex-col gap-5">
-          <div className="rounded-[22px] bg-panel2 px-7 py-6 shrink-0">
+        <div className="px-5 sm:px-7 pb-6 flex flex-col gap-5">
+          <div className="rounded-[22px] bg-panel2 px-6 py-5 shrink-0">
             <div className={`text-[26px] font-bold leading-snug ${eta.status === "غير مهيأة" ? "text-warn" : "text-accent"}`}>{eta.status}</div>
             <div className="text-[17px] text-grey mt-2 leading-relaxed">
               {eta.status === "غير مهيأة" ? "لسه ما اتسجلتش — مش بنوعد بامتثال" : "البيانات كاملة — لسه محتاجة اختبار فعلي قبل أي إرسال"}
             </div>
           </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
           <BigField label="رقم التسجيل الضريبي">
             <input value={taxId} onChange={(e) => setTaxId(e.target.value)} className={bigInput} placeholder="لسه ما اتسجلش" />
           </BigField>
@@ -132,7 +147,8 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
           <BigField label="كود النشاط">
             <input value={activityCode} onChange={(e) => setActivityCode(e.target.value)} className={bigInput} placeholder="—" />
           </BigField>
-          <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-4 shrink-0">
+          </div>
+          <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-5 shrink-0">
             <BigField label="محافظة المُصدر">
               <input value={governate} onChange={(e) => setGovernate(e.target.value)} className={bigInput} placeholder="من تسجيل المصلحة" />
             </BigField>
@@ -140,8 +156,9 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
               <input value={regionCity} onChange={(e) => setRegionCity(e.target.value)} className={bigInput} placeholder="من تسجيل المصلحة" />
             </BigField>
           </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
           <button role="switch" aria-checked={cert} onClick={() => setCert((v) => !v)}
-            className="flex flex-col items-stretch gap-4 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-5 rounded-[22px] bg-panel2 px-5 min-[560px]:px-7 py-6 text-start shrink-0 hover:bg-pinksoft">
+            className="flex items-center gap-4 rounded-[22px] bg-panel2 px-6 py-5 text-start h-full hover:bg-pinksoft">
             <span className="flex-1 min-w-0">
               <span className="block text-[22px] font-bold leading-snug">الشهادة الرقمية</span>
               <span className="block text-[17px] text-grey mt-2">{cert ? "جاهزة ومتوصلة" : "لسه ما اتوصلتش"}</span>
@@ -149,13 +166,14 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
             <span className={`text-[19px] font-bold whitespace-nowrap shrink-0 ${cert ? "text-accent" : "text-grey"}`}>{cert ? "جاهزة ✓" : "لسه"}</span>
           </button>
           <button role="switch" aria-checked={itemCodes} onClick={() => setItemCodes((v) => !v)}
-            className="flex flex-col items-stretch gap-4 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-5 rounded-[22px] bg-panel2 px-5 min-[560px]:px-7 py-6 text-start shrink-0 hover:bg-pinksoft">
+            className="flex items-center gap-4 rounded-[22px] bg-panel2 px-6 py-5 text-start h-full hover:bg-pinksoft">
             <span className="flex-1 min-w-0">
               <span className="block text-[22px] font-bold leading-snug">أكواد الأصناف EGS/GS1</span>
               <span className="block text-[17px] text-grey mt-2">{itemCodes ? "معتمدة على بوابة المصلحة" : "لسه ما اعتمدتش — الكود الداخلي مش GS1"}</span>
             </span>
             <span className={`text-[19px] font-bold whitespace-nowrap shrink-0 ${itemCodes ? "text-accent" : "text-grey"}`}>{itemCodes ? "معتمدة ✓" : "لسه"}</span>
           </button>
+          </div>
           <button disabled={pending}
             onClick={() => {
               if (!taxId && !branchCode && !activityCode && !cert && !itemCodes) { notify("اكتب رقم التسجيل الضريبي الأول — مفيش حاجة تتحفظ", true); return; }
@@ -172,20 +190,24 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
             className="h-[68px] rounded-[18px] bg-accent text-onaccent text-[22px] font-bold ds-press hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-45 shrink-0">
             احفظ
           </button>
-          <div className="facts on-panel shrink-0">
-            <div className="fact"><span>الإرسال للمصلحة</span><b>بعد اكتمال البيانات</b></div>
-            <div className="fact"><span>قبل الإرسال</span><b>اختبار فعلي على جهاز المحل</b></div>
+          <p className="text-[17px] text-grey">الإرسال للمصلحة <b className="text-ink">بعد اكتمال البيانات</b> · قبل الإرسال <b className="text-ink">اختبار فعلي على جهاز المحل</b></p>
+        </div>
+      </Panel>
+      )}
+
+      {tab === "settle" && (
+      <Panel className="min-h-0">
+        <PanelTitle title="تكاليف إنتاج مستحقة" />
+        <div className="px-5 sm:px-7 pb-6 flex flex-col gap-5">
+          <div className="rounded-[22px] bg-pinksoft ring-2 ring-accent/35 px-6 py-5">
+            <div className="text-[17px] text-grey">المستحق دلوقتي · عمالة وتغليف ومصروفات من تشغيلات الإنتاج</div>
+            <div className="text-[40px] font-bold leading-none mt-3">{egp(data.conversionAccrualPiasters)} ج</div>
           </div>
-          <h3 className="text-[22px] font-bold leading-snug pt-2 shrink-0">تكاليف إنتاج مستحقة</h3>
-          <div className="facts on-panel shrink-0">
-            <div className="fact"><span>المستحق دلوقتي</span><b>{egp(data.conversionAccrualPiasters)} ج</b></div>
-            <div className="fact"><span>عمالة وتغليف ومصروفات</span><b>من تشغيلات الإنتاج</b></div>
-          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-end">
           <BigField label="مبلغ السداد (ج)">
             <input value={settle.amount} onChange={(e) => setSettle({ ...settle, amount: e.target.value })}
               inputMode="decimal" className={bigInput} placeholder="٠" />
           </BigField>
-          <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-4 shrink-0">
             <BigField label="طريقة السداد">
               <select value={settle.method} onChange={(e) => setSettle({ ...settle, method: e.target.value })}
                 className={`${bigInput} cursor-pointer`}>
@@ -215,19 +237,20 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
           </button>
         </div>
       </Panel>
+      )}
 
+      {tab === "devices" && (
       <Panel className="min-h-0">
         <PanelTitle title="الأجهزة — جاهزة على التوصيل" />
-        <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-5 sm:px-8 pb-7 flex flex-col gap-4">
+        <div className="px-5 sm:px-7 pb-6 flex flex-col gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
           {DEFAULT_DEVICES.map((d, idx) => (
-            <div key={d.kind} className="rounded-[22px] bg-panel2 px-7 py-6 shrink-0">
+            <div key={d.kind} className="rounded-[22px] bg-panel2 px-6 py-5 h-full flex flex-col">
               <div className="flex-1 min-w-0">
-                <div className="text-[24px] font-bold leading-snug">{d.label}</div>
-                <div className="facts compact in-row mt-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(140px,46%),1fr))"}}>
-                  <div className="fact"><span>بيشتغل إزاي</span><b>{DEVICE_SUB[d.kind] ?? "يدوي"}</b></div>
-                  {d.paperMm ? <div className="fact"><span>الورق</span><b>{ar(d.paperMm)} مم</b></div> : null}
-                  <div className="fact"><span>الحالة</span><b>{d.enabled ? "شغال" : "على التوصيل"}</b></div>
-                </div>
+                <div className="text-[22px] font-bold leading-snug">{d.label}</div>
+                <p className="text-[16px] text-grey mt-2 leading-relaxed">{DEVICE_SUB[d.kind] ?? "يدوي"}
+                  {d.paperMm ? <> · الورق <b className="text-ink">{ar(d.paperMm)} مم</b></> : null}
+                  {" "}· الحالة <b className="text-ink">{d.enabled ? "شغال" : "على التوصيل"}</b></p>
               </div>
               {d.kind === "barcode" ? (
                 <span className="mt-4 h-[56px] w-full rounded-[16px] bg-panel text-accent text-[18px] font-bold grid place-items-center whitespace-nowrap">شغّال ✓</span>
@@ -239,23 +262,16 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
               )}
             </div>
           ))}
+          </div>
           {scaleQty != null && (
-            <div className="rounded-[22px] bg-pinksoft px-7 py-6 text-[20px] font-bold text-accent shrink-0">
+            <div className="rounded-[22px] bg-pinksoft px-6 py-5 text-[20px] font-bold text-accent shrink-0">
               الميزان بيقرأ دلوقتي: {ar(scaleQty / 1000)} كجم
             </div>
           )}
-          <div className="rounded-[22px] bg-panel2 px-7 py-6 shrink-0">
-            <div className="text-[24px] font-bold leading-snug">من غير جهاز؟</div>
-            <div className="text-[17px] text-grey mt-2 leading-relaxed">
-              كل حاجة ليها بديل يدوي، والشغل ما بيقفش.
-            </div>
-          </div>
-          <div className="facts on-panel shrink-0">
-            <div className="fact"><span>الأجهزة</span><b>جاهزة</b></div>
-            <div className="fact"><span>التوصيل الفعلي</span><b>على جهاز المحل</b></div>
-          </div>
+          <p className="text-[17px] text-grey">من غير جهاز؟ كل حاجة ليها بديل يدوي، والشغل ما بيقفش · الأجهزة <b className="text-ink">جاهزة</b> · التوصيل الفعلي <b className="text-ink">على جهاز المحل</b></p>
         </div>
       </Panel>
+      )}
     </div>
     {gate && <PinGate title={gate.title} action={gate.action} binding={gate.binding}
       onClose={() => setGate(null)}
