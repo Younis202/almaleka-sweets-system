@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Minus, Trash2, Check, WifiOff, RefreshCw, Printer, PauseCircle, Search, X } from "lucide-react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, qtyLabel, unitLabel, formatLocale } from "@/lib/format";
-import { PinGate, useIdempotencyKey } from "./shared";
+import { PinGate, useIdempotencyKey, PRODUCT_STRIP } from "./shared";
 import { Empty, StatusBadge, Tabs } from "./ui";
 import { bpsOf, moneyOkOrEmpty, pctOk, piastersOf, pinDigits } from "./money-input";
 import { canonicalSaleText, dequeueSales, enqueueSale, managerApprovalHash, roleCap, sha256Hex, type QueuedSale } from "@/lib/domain/core";
@@ -411,10 +411,10 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
     const w = window.open("", "_blank", "width=360,height=640");
     if (!w) { notify("المتصفح منع نافذة الطباعة", true); return; }
     w.document.write(`<html dir="rtl" lang="ar"><head><title>إيصال ${esc(r.code)}</title><style>
-      @page{size:80mm auto;margin:4mm} body{font-family:"IBM Plex Sans Arabic",sans-serif;width:72mm;margin:0 auto;color:#2b141d}
-      h1{font-size:22px;text-align:center;margin:4px 0;color:#7c2d43} .c{text-align:center;color:#7a5c68;font-size:13px}
-      table{width:100%;border-collapse:collapse;font-size:15px} td{padding:5px 0;border-bottom:2px solid #ead9de} td:last-child{text-align:left;font-weight:700}
-      .tot{font-size:20px;font-weight:800} small{color:#7a5c68}</style></head><body>
+      @page{size:80mm auto;margin:4mm} body{font-family:"IBM Plex Sans Arabic",sans-serif;width:72mm;margin:0 auto;color:#122B28}
+      h1{font-size:22px;text-align:center;margin:4px 0;color:#173E3A} .c{text-align:center;color:#576B66;font-size:13px}
+      table{width:100%;border-collapse:collapse;font-size:15px} td{padding:5px 0;border-bottom:2px solid #DFE6E2} td:last-child{text-align:left;font-weight:700}
+      .tot{font-size:20px;font-weight:800} small{color:#576B66}</style></head><body>
       <h1>حلواني الملكة</h1><p class="c">${esc(branch.name)} · ${ar(r.code)}<br>${new Date().toLocaleString("ar-EG")}</p>
       <table>${rows}
       <tr><td>المجموع</td><td>${egp(r.subtotal)} ج</td></tr>
@@ -540,7 +540,9 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
                   <button key={p.id} id={`pos-product-${p.id}`}
                     onClick={() => add(p.id, p.sellBy)} disabled={out || mode !== "sale"}
                     aria-label={`ضيف ${p.name}`}
-                    className={`card p-4 text-start flex flex-col gap-1.5 min-h-[112px] active:translate-y-px disabled:opacity-45 ${highlightId === p.id || cart[p.id] ? "ring-2 ring-accent" : ""}`}>
+                    className={`card relative overflow-hidden p-4 pt-5 text-start flex flex-col gap-1.5 min-h-[118px] active:translate-y-px disabled:opacity-45 ${highlightId === p.id || cart[p.id] ? "ring-2 ring-accent" : ""}`}>
+                    <i aria-hidden className="absolute inset-x-0 top-0 h-[5px]"
+                      style={{ background: PRODUCT_STRIP[Math.abs([...p.category].reduce((a, c) => a + c.charCodeAt(0), 0)) % PRODUCT_STRIP.length] }} />
                     <span className="text-lg font-bold leading-snug">{p.name}</span>
                     <span className="text-sm text-grey">{egp(p.pricePiasters)} ج / {unitLabel(p.sellBy)}</span>
                     <span className="mt-auto flex flex-wrap gap-1.5">
@@ -567,7 +569,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
           onClick={() => setSheetOpen(false)} />
       )}
       <section id="pos-invoice"
-        className={`card flex flex-col min-h-0 lg:sticky lg:top-[96px] lg:max-h-[calc(100dvh-112px)] lg:overflow-y-auto scroll-thin max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-40 max-lg:max-h-[88dvh] max-lg:overflow-y-auto max-lg:rounded-b-none sheet-in ${sheetOpen ? "" : "max-lg:hidden"}`}>
+        className={`card zone-dark flex flex-col min-h-0 lg:sticky lg:top-[96px] lg:max-h-[calc(100dvh-112px)] lg:overflow-y-auto scroll-thin max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-40 max-lg:max-h-[88dvh] max-lg:overflow-y-auto max-lg:rounded-b-none sheet-in ${sheetOpen ? "" : "max-lg:hidden"}`}>
         <div className="flex items-center justify-between gap-2 px-4 sm:px-5 pt-4 shrink-0">
           <Tabs<"sale" | "held" | "return"> value={mode} onChange={setMode} options={[
             { value: "sale", label: "فاتورة" },
@@ -629,7 +631,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
               <div className="space-y-2.5">
                 {data.recentSales.filter((x) => x.branchId === branchId).map((x) => (
                   <button key={x.id} onClick={() => { setRetSaleId(x.id); setRetQty({}); setRetMethod(x.payments[0]?.method ?? "CASH"); }}
-                    className="w-full text-start rounded-xl px-5 py-4 flex items-center justify-between gap-3 bg-panel2 hover:bg-pinksoft">
+                    className="w-full text-start rounded-xl px-5 py-4 flex items-center justify-between gap-3 bg-panel2 hover:bg-peachsoft">
                     <span className="min-w-0">
                       <span className="block text-2xl font-bold">فاتورة {ar(x.code)} · {egp(x.totalPiasters)} ج</span>
                       <span className="block mt-2 text-base leading-relaxed text-grey">

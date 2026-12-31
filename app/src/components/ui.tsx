@@ -1,5 +1,6 @@
 "use client";
-/* Primitives موحدة — كل شاشة تتبني من دول بس. */
+/* Primitives الملكة ٨٢ — بانل Geopulse/TraceRocket واحد لكل الشاشات:
+   عنوان سيريف + ⋯، KPI ليبل فوق رقم كبير، جدول كثيف، تبويب مقسّم. */
 import type { ReactNode } from "react";
 import { Ellipsis } from "lucide-react";
 import { ar } from "@/lib/format";
@@ -22,11 +23,11 @@ export function Section({ title, sub, actions, children, className = "" }: {
   title?: string; sub?: string; actions?: ReactNode; children: ReactNode; className?: string;
 }) {
   return (
-    <section className={`card p-5 ${className}`}>
+    <section className={`card p-5 sm:p-6 ${className}`}>
       {title ? (
-        <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+        <div className="flex flex-wrap items-start justify-between gap-3 mb-5">
           <div>
-            <h2>{title}</h2>
+            <h2 className="flex items-center gap-2.5"><i className="w-2 h-2 rounded-full bg-peach shrink-0" aria-hidden />{title}</h2>
             {sub ? <p className="text-sm text-grey mt-0.5">{sub}</p> : null}
           </div>
           {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
@@ -63,7 +64,7 @@ export function DataTable({ head, children, empty }: {
   head: string[]; children: ReactNode; empty?: string;
 }) {
   return (
-    <div className="table-scroll -mx-5 px-5">
+    <div className="table-scroll -mx-5 sm:-mx-6 px-5 sm:px-6">
       <table>
         <thead><tr>{head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
         <tbody>{children}</tbody>
@@ -83,7 +84,7 @@ export function RowMenu({ children, label = "أكشنز تانية" }: {
         className="btn btn-quiet btn-sm !px-2 list-none [&::-webkit-details-marker]:hidden">
         <Ellipsis size={18} />
       </summary>
-      <div className="absolute end-0 top-full mt-1 z-30 card ds-elev-pop p-1.5 flex flex-col min-w-44 sheet-in">
+      <div className="absolute end-0 top-full mt-1 z-30 card ds-elev-pop p-1.5 !rounded-lg flex flex-col min-w-44 sheet-in">
         {children}
       </div>
     </details>
@@ -106,12 +107,12 @@ export function Tabs<T extends string>({ value, options, onChange }: {
   onChange: (v: T) => void;
 }) {
   return (
-    <div className="flex gap-1 overflow-x-auto pb-1 -mb-1" role="tablist">
+    <div className="inline-flex max-w-full gap-1 overflow-x-auto rounded-lg bg-panel2 p-1" role="tablist">
       {options.map((o) => (
         <button key={o.value} role="tab" aria-selected={value === o.value}
           onClick={() => onChange(o.value)}
-          className={`btn btn-sm whitespace-nowrap ${value === o.value
-            ? "btn-primary" : "btn-quiet"}`}>
+          className={`btn btn-sm whitespace-nowrap !rounded-md ${value === o.value
+            ? "bg-panel text-ink ds-elev-card font-bold" : "btn-quiet"}`}>
           {o.label}{o.count != null ? ` · ${ar(o.count)}` : ""}
         </button>
       ))}

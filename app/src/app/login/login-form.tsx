@@ -1,5 +1,5 @@
 "use client";
-/** ١٧ الدخول: نصف مارون بجملة كبيرة، ونصف أبيض كود + رقم + كيباد ضخم. */
+/** الدخول ٨٢: لوح بترولي بعنوان سيريف خوخي، وفورم بورسلين كود + رقم + كيباد. */
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Crown, Sun, Moon } from "lucide-react";
@@ -44,28 +44,28 @@ export default function LoginForm({ demoRoles = [], needsBootstrap }:
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
-  const keyCls = "h-[clamp(50px,6.8vh,66px)] bg-panel rounded-xl text-3xl font-bold ds-elev-card hover:bg-pinksoft disabled:opacity-40";
+  const keyCls = "h-[clamp(50px,6.8vh,66px)] bg-panel rounded-lg text-3xl font-bold ds-elev-card hover:bg-peachsoft disabled:opacity-40";
   return (
     <div data-theme={theme} className="relative min-h-[100dvh] bg-porcelain text-ink grid place-items-center px-0 sm:px-6 py-0 sm:py-8">
-      {/* لوح واحد متوازن في نص الشاشة: مارون على قد محتواه،
+      {/* لوح واحد متوازن في نص الشاشة: بترولي على قد محتواه،
           والفورم هو البطل — مفيش نصف فاضي عملاق */}
-      <div className="w-full max-w-[1180px] grid grid-cols-1 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] bg-panel sm:rounded-2xl ds-elev-panel overflow-hidden">
-      <section className="bg-brand text-white px-6 sm:px-10 py-6 lg:py-10 flex flex-col gap-6 lg:justify-between">
+      <div className="w-full max-w-[1180px] grid grid-cols-1 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] bg-panel sm:rounded-[12px] ds-elev-panel overflow-hidden">
+      <section className="bg-brand text-nighttext px-6 sm:px-10 py-6 lg:py-10 flex flex-col gap-6 lg:justify-between">
         <div className="flex items-center justify-between gap-4">
-          <span className="inline-flex items-center gap-3 text-2xl font-semibold"><Crown size={28}/> الملكة</span>
-          <span data-no-i18n className="text-base font-semibold text-white/70">نسخة {APP_VERSION}</span>
+          <span className="inline-flex items-center gap-3"><span className="grid place-items-center w-10 h-10 rounded-lg bg-peach text-teal"><Crown size={22}/></span><span className="display text-2xl text-peach">الملكة</span></span>
+          <span data-no-i18n className="text-base font-semibold text-nightgrey">نسخة {APP_VERSION}</span>
         </div>
         <div className="flex lg:flex-col items-center lg:items-start gap-4 lg:gap-6">
-          <Crown size={56} strokeWidth={1.4} className="shrink-0" />
-          <p className="text-[clamp(30px,6vw,54px)] font-bold leading-[1.2]">حلواني الملكة</p>
+          <Crown size={56} strokeWidth={1.4} className="shrink-0 text-peach" />
+          <p className="display text-[clamp(38px,6vw,64px)] leading-[1.25] text-peach">حلواني الملكة</p>
         </div>
-        {demo && <p className="text-lg font-semibold text-white/85">بيانات تجريبية للعرض</p>}
+        {demo && <p className="text-lg font-semibold text-nightgrey">بيانات تجريبية للعرض</p>}
       </section>
 
       {/* الفورم: كود + رقم + كيباد */}
       <section className="px-5 sm:px-10 py-6 lg:py-10 flex flex-col">
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <h1 className="text-[clamp(30px,2.4vw,40px)] font-bold leading-tight">تسجيل الدخول</h1>
+          <h1 className="text-[clamp(34px,2.6vw,44px)] leading-tight">تسجيل الدخول</h1>
           <span className="flex items-center gap-2.5 shrink-0">
             <FullscreenButton />
             <LanguageToggle />
@@ -79,7 +79,7 @@ export default function LoginForm({ demoRoles = [], needsBootstrap }:
           {demoRoles.map((r) => (
             <button key={r.code} onClick={() => { setCode(r.code); setPin(r.pin); setError(""); }}
               aria-pressed={code === r.code}
-              className={`min-h-[52px] px-2 rounded-full text-base sm:text-lg leading-tight font-bold ds-elev-card ${code === r.code ? "bg-accent text-onaccent" : "bg-panel text-ink hover:bg-pinksoft"}`}>{r.label}</button>
+              className={`min-h-[52px] px-2 rounded-lg text-base sm:text-lg leading-tight font-bold ds-elev-card ${code === r.code ? "bg-accent text-onaccent" : "bg-panel text-ink hover:bg-peachsoft"}`}>{r.label}</button>
           ))}
         </div>}
         <label className="block mt-7 [@media(max-height:820px)]:mt-4">
@@ -87,7 +87,7 @@ export default function LoginForm({ demoRoles = [], needsBootstrap }:
           <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="username"
             placeholder="مثال: matafi1" dir="ltr" aria-label="كود الموظف"
             onKeyDown={(e) => e.key === "Enter" && submit()}
-            className="w-full h-[62px] [@media(max-height:820px)]:h-[54px] px-7 rounded-xl bg-panel ds-elev-card outline-none text-2xl font-semibold placeholder:text-faint focus:ring-[3px] focus:ring-accentlight/50" />
+            className="w-full h-[62px] [@media(max-height:820px)]:h-[54px] px-7 rounded-lg bg-panel ds-elev-card outline-none text-2xl font-semibold placeholder:text-faint focus:ring-[3px] focus:ring-accentlight/50" />
         </label>
         <div className="mt-6 [@media(max-height:820px)]:mt-3">
           <span className="block text-lg font-semibold text-grey">الرقم السري</span>
@@ -104,10 +104,10 @@ export default function LoginForm({ demoRoles = [], needsBootstrap }:
             <button key={d} onClick={() => press(d)} disabled={pending} className={keyCls}>{arFor(locale, d)}</button>
           ))}
           <button onClick={() => setPin((p) => p.slice(0, -1))} disabled={pending}
-            className="h-[clamp(50px,6.8vh,66px)] bg-panel rounded-xl text-[clamp(20px,5vw,26px)] font-bold ds-elev-card hover:bg-pinksoft disabled:opacity-40">مسح</button>
+            className="h-[clamp(50px,6.8vh,66px)] bg-panel rounded-lg text-[clamp(20px,5vw,26px)] font-bold ds-elev-card hover:bg-peachsoft disabled:opacity-40">مسح</button>
           <button onClick={() => press("0")} disabled={pending} className={keyCls}>{arFor(locale, 0)}</button>
           <button onClick={submit} disabled={pending || !code.trim() || pin.length < 4}
-            className="h-[clamp(50px,6.8vh,66px)] bg-accent text-onaccent rounded-xl ds-press text-[clamp(21px,5.5vw,28px)] font-bold hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-40">دخول</button>
+            className="h-[clamp(50px,6.8vh,66px)] bg-accent text-onaccent rounded-lg ds-press text-[clamp(21px,5.5vw,28px)] font-bold hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-40">دخول</button>
         </div>
         {needsBootstrap && <p role="status" className="mt-6 rounded-xl bg-panel2 px-6 py-5 text-lg leading-relaxed">
           لسه مفيش مستخدمين — أول مالك بيتعمل مرة واحدة من الخادم بأمر الإعداد، وبعدها الدخول من هنا.</p>}

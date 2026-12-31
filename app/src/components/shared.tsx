@@ -1,6 +1,6 @@
 "use client";
-/** مرجع مكونات الملكة المشترك: لوح أبيض بلا حدود على بورسلين،
- *  حالة = نقطة + نص ملون، وحقول كبيرة واحدة في كل الشاشات. */
+/** مرجع مكونات الملكة ٨٢: بانل أبيض بلا حدود على بورسلين (Geopulse)،
+ *  هيرلاين في الغامق (TraceRocket)، حالة = نقطة + بادج، رسم خوخي. */
 import { useEffect, useRef, useState } from "react";
 import { verifyManagerPinAction, verifyPinAction } from "@/app/actions";
 import { ar, formatLocale } from "@/lib/format";
@@ -32,7 +32,7 @@ export const bigInputPanel = bigInput;
 export const bigInputSm = bigInput;
 export const bigInputOnSoft = bigInput;
 
-/** مرجع أزرار الملكة الواحد: أساسي مارون، إجراء صف وردي، هادي panel2،
+/** مرجع أزرار الملكة الواحد: أساسي بترولي، إجراء صف خوخي، هادي panel2،
  *  كبسولة تبويب. التخصيص بالعرض/المكان بس، مش هوية جديدة. */
 export const ds = {
   btnPrimary: "btn btn-primary",
@@ -72,8 +72,8 @@ export function ProgressBar({ pct, label }: { pct: number; label: string }) {
   const v = Math.max(0, Math.min(100, pct));
   return (
     <div role="progressbar" aria-label={label} aria-valuenow={Math.round(v)} aria-valuemin={0} aria-valuemax={100}
-      className="h-[10px] rounded-full bg-white/20 overflow-hidden">
-      <div className="h-full rounded-full bg-white" style={{ width: `${v}%` }} />
+      className="status-bar !h-[12px]">
+      <i style={{ width: `${v}%` }} />
     </div>
   );
 }
@@ -99,19 +99,25 @@ export function StatusText({ tone, children }: { tone: Tone; children: React.Rea
 
 /** خط مبيعات رفيع بلون الملكة وملء بيتلاشى. */
 export function Sparkline({ points, id, height = 92 }: { points: number[]; id: string; height?: number }) {
-  const w = 420, h = 110, max = Math.max(...points) * 1.12, min = Math.min(...points) * 0.72;
+  const w = 420, h = 110, rawMax = Math.max(...points), rawMin = Math.min(...points);
+  const flat = rawMax - rawMin < rawMax * 0.05;
+  const max = flat ? rawMax * 1.6 + 1 : rawMax * 1.12, min = flat ? 0 : rawMin * 0.72;
   const xy = points.map((p, i) => [(i / (points.length - 1)) * w, h - ((p - min) / (max - min)) * (h - 14) - 4] as const);
   const line = xy.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
   return (
     <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" style={{ width: "100%", height }} aria-hidden>
       <defs>
         <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="var(--c-chart)" stopOpacity=".20" />
+          <stop offset="0%" stopColor="var(--c-chart)" stopOpacity=".38" />
           <stop offset="100%" stopColor="var(--c-chart)" stopOpacity="0" />
         </linearGradient>
       </defs>
+      {[0.25, 0.5, 0.75].map((f) => (
+        <line key={f} x1="0" x2={w} y1={h * f} y2={h * f} stroke="var(--c-line)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+      ))}
       <path d={`${line} L${w},${h} L0,${h} Z`} fill={`url(#${id})`} />
-      <path d={line} fill="none" stroke="var(--c-chart)" strokeWidth="3" vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round" />
+      <path d={line} fill="none" stroke="var(--c-chart)" strokeWidth="2.5" vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx={xy[xy.length - 1][0]} cy={xy[xy.length - 1][1]} r="4" fill="var(--c-chart)" stroke="var(--c-surface)" strokeWidth="2" />
     </svg>
   );
 }
@@ -121,7 +127,7 @@ export function Sparkline({ points, id, height = 92 }: { points: number[]; id: s
 export function Panel({ children, className = "", id }: { children: React.ReactNode; className?: string; id?: string }) {
   const bg = /(^|\s)bg-/.test(className) ? "" : "bg-panel";
   const shadow = /(^|\s)shadow-/.test(className) ? "" : "ds-elev-panel";
-  return <section id={id} className={`${bg} rounded-2xl ${shadow} min-h-0 flex flex-col overflow-hidden ${className}`}>{children}</section>;
+  return <section id={id} className={`${bg} rounded-[10px] ${shadow} min-h-0 flex flex-col overflow-hidden ${className}`}>{children}</section>;
 }
 
 /** بوابة رقم سري لعملية حساسة — نفس تأكيد الصوت، للمس كمان.
@@ -197,7 +203,7 @@ export function ShowMore({ children, initial = 10, step = 20 }: {
       {items.slice(0, n)}
       {n < items.length && (
         <button onClick={() => setN((v) => v + step)}
-          className="w-full min-h-[48px] rounded-xl bg-panel2 text-accent text-base font-bold hover:bg-pinksoft shrink-0">
+          className="w-full min-h-[48px] rounded-xl bg-panel2 text-accent text-base font-bold hover:bg-peachsoft shrink-0">
           شوف الباقي — لسه {ar(items.length - n)}
         </button>
       )}

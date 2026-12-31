@@ -1260,7 +1260,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
   return <div className="relative">
     <button ref={triggerRef} onClick={toggle} aria-label={L("اتكلم", "Speak")} title={L("اتكلم", "Speak")}
       aria-expanded={open} aria-haspopup="dialog" aria-controls="voice-dialog"
-      className="flex items-center gap-3 h-[54px] ps-2 pe-2 min-[431px]:pe-6 rounded-full text-lg font-bold bg-white text-brand ds-elev-pop ring-1 ring-black/5 hover:bg-pinksoft focus-visible:outline-4 focus-visible:outline-offset-2">
+      className="flex items-center gap-3 h-[54px] ps-2 pe-2 min-[431px]:pe-6 rounded-full text-lg font-bold bg-peach text-teal ds-elev-pop hover:bg-peachsoft focus-visible:outline-4 focus-visible:outline-offset-2">
       <span className="w-[42px] h-[42px] rounded-full bg-accent text-onaccent grid place-items-center shrink-0"><Mic size={21} /></span>
       <span className="max-[430px]:hidden">{L("اتكلم", "Speak")}</span>
     </button>
@@ -1288,7 +1288,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
           <button onClick={listening ? () => recRef.current?.stop() : listen} disabled={!supported || busy}
             aria-label={listening ? L("وقف السمع", "Stop listening") : L("اضغط واتكلم", "Tap and speak")}
             aria-pressed={listening}
-            className={`mt-5 w-[92px] h-[92px] rounded-full ds-press-lg grid place-items-center text-onaccent disabled:opacity-40 bg-accent focus-visible:outline-4 focus-visible:outline-offset-4 ${listening ? "ring-8 ring-pinksoft animate-pulse" : ""}`}>
+            className={`mt-5 w-[92px] h-[92px] rounded-full ds-press-lg grid place-items-center text-onaccent disabled:opacity-40 bg-accent focus-visible:outline-4 focus-visible:outline-offset-4 ${listening ? "ring-8 ring-peachsoft animate-pulse" : ""}`}>
             {/* وهو بيسمع الأيقونة ميكروفون مفتوح نابض — علامة الكتم بتقول للعامل «مقفول» وهو شغال */}
             <Mic size={56} /></button>
           {micError && <p role="alert" className="mt-6 text-lg font-semibold text-danger">{micError}</p>}

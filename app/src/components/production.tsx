@@ -246,7 +246,12 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
                 <tr key={w.item}>
                   <td><b>{w.item}</b></td>
                   <td>
-                    <b className={over ? "text-danger" : ""}>{pct(w.pct, 1)}</b>
+                    <span className="flex items-center gap-2.5">
+                      <span className="status-bar !h-[14px] w-20 shrink-0" aria-hidden>
+                        <i style={{ width: `${Math.min(100, w.pct * 4)}%` }} />
+                      </span>
+                      <b className={over ? "text-danger" : ""}>{pct(w.pct, 1)}</b>
+                    </span>
                   </td>
                   <td>{egp(w.cost)} ج</td>
                   <td><StatusBadge tone={over ? "danger" : "success"}>

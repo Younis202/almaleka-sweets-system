@@ -7,6 +7,8 @@ import "@fontsource/ibm-plex-sans/400.css";
 import "@fontsource/ibm-plex-sans/500.css";
 import "@fontsource/ibm-plex-sans/600.css";
 import "@fontsource/ibm-plex-sans/700.css";
+import "@fontsource/amiri/400.css";
+import "@fontsource/amiri/700.css";
 import "./globals.css";
 import { cookies } from "next/headers";
 import { I18nProvider } from "@/lib/i18n";
@@ -58,7 +60,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "rgb(100 31 49)",
+  themeColor: "#173E3A",
   viewportFit: "cover",
 };
 

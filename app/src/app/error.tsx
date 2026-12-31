@@ -1,5 +1,5 @@
 "use client";
-/** صفحة خطأ بهوية الملكة: مارون، كلمة واضحة، وزرار يرجّع الشغل. */
+/** صفحة خطأ بهوية الملكة: بترولي/خوخي، كلمة واضحة، وزرار يرجّع الشغل. */
 import { useEffect, useState } from "react";
 import { Crown, RefreshCw } from "lucide-react";
 
@@ -12,7 +12,7 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
   }, [error]);
   return (
     <div data-theme={theme} className="min-h-[100dvh] grid grid-cols-1 lg:grid-cols-2 bg-porcelain text-ink">
-      <section className="bg-brand text-white px-6 sm:px-10 py-8 flex flex-col">
+      <section className="bg-brand text-nighttext px-6 sm:px-10 py-8 flex flex-col">
         <span className="inline-flex items-center gap-3 text-2xl font-semibold"><Crown size={28} /> الملكة</span>
         <div className="my-auto py-8">
           <span className="hidden lg:block"><Crown size={72} strokeWidth={1.4} /></span>

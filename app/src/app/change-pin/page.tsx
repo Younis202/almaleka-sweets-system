@@ -1,5 +1,5 @@
 "use client";
-/** ١٧ تغيير الرقم: نصف مارون، ونصف أبيض الحالي/الجديد/تأكيد + كيباد ضخم. */
+/** ١٧ تغيير الرقم: نصف بترولي، ونصف أبيض الحالي/الجديد/تأكيد + كيباد ضخم. */
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Crown, Sun, Moon } from "lucide-react";
@@ -35,14 +35,14 @@ export default function ChangePinPage() {
     ["next", "الرقم الجديد (٤–٨ أرقام)"],
     ["confirm", "تأكيد الرقم الجديد"],
   ];
-  const keyCls = "h-[clamp(58px,8vh,84px)] bg-panel rounded-2xl text-3xl font-bold ds-elev-card hover:bg-pinksoft disabled:opacity-40";
+  const keyCls = "h-[clamp(58px,8vh,84px)] bg-panel rounded-2xl text-3xl font-bold ds-elev-card hover:bg-peachsoft disabled:opacity-40";
   return (
     <div data-theme={theme} className="relative min-h-[100dvh] lg:h-screen grid grid-cols-1 lg:grid-cols-2 bg-porcelain lg:overflow-hidden text-ink">
-      <section className="bg-brand text-white px-6 sm:px-10 2xl:px-16 py-5 lg:py-8 2xl:py-12 flex flex-col">
+      <section className="bg-brand text-nighttext px-6 sm:px-10 2xl:px-16 py-5 lg:py-8 2xl:py-12 flex flex-col">
         <span className="inline-flex items-center gap-3 text-2xl font-semibold"><Crown size={28}/> حلواني الملكة</span>
         <div className="my-auto">
           <p className="text-[clamp(32px,8.5vw,76px)] lg:text-[clamp(44px,4vw,76px)] font-bold leading-[1.3]">الرقم الحالي<br/>مؤقت — بدّله<br/>قبل أي شغل</p>
-          <p className="mt-5 lg:mt-9 text-[clamp(19px,5vw,24px)] text-white/85 leading-relaxed">
+          <p className="mt-5 lg:mt-9 text-[clamp(19px,5vw,24px)] text-nightgrey leading-relaxed">
             رقمك السري ليك لوحدك، وبيتأكد بيه على أي فلوس أو اعتماد.</p>
         </div>
       </section>
@@ -76,7 +76,7 @@ export default function ChangePinPage() {
             <button key={d} onClick={() => press(d)} disabled={pending} className={keyCls}>{ar(d)}</button>
           ))}
           <button onClick={() => set(active, values[active].slice(0, -1))} disabled={pending}
-            className="h-[clamp(58px,8vh,84px)] bg-panel rounded-2xl text-[clamp(20px,5vw,26px)] font-bold ds-elev-card hover:bg-pinksoft disabled:opacity-40">مسح</button>
+            className="h-[clamp(58px,8vh,84px)] bg-panel rounded-2xl text-[clamp(20px,5vw,26px)] font-bold ds-elev-card hover:bg-peachsoft disabled:opacity-40">مسح</button>
           <button onClick={() => press("0")} disabled={pending} className={keyCls}>{ar(0)}</button>
           <button onClick={submit} disabled={pending || !current || !next || !confirm}
             className="h-[clamp(58px,8vh,84px)] bg-accent text-onaccent rounded-2xl ds-press text-[clamp(20px,5vw,26px)] font-bold hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-40">

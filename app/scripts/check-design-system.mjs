@@ -9,7 +9,7 @@ const files=[]; (function walk(d){for(const e of readdirSync(d)){const p=join(d,
 const radii=new Set([14,16,18,20,22,24,26,28,32]);
 const type=new Set([16,17,18,19,20,22,24,26,28,30,32,34,36,40,56,76,104]);
 const ringWidths=new Set(["1","2","4","8","[3px]"]);
-const ringColors=new Set(["accent","accentlight","danger","pinksoft","black"]);
+const ringColors=new Set(["accent","accentlight","danger","peachsoft","black"]);
 const borderOk=new Set(["b","0","panel2"]);
 let bad=[];
 for(const f of files){const s=readFileSync(f,"utf8");
@@ -41,7 +41,7 @@ for(const f of files){const s=readFileSync(f,"utf8");
    bad.push(`${f}: bg-white من غير سطح غامق — الكارت bg-panel: «${cls.slice(0,60)}»`);
  }
  const hex=[...s.matchAll(/#[0-9a-fA-F]{6}\b/g)].map(m=>m[0]);
- const allowed=f.endsWith("pos.tsx")?hex.filter(h=>!["#2b141d","#7c2d43","#7a5c68","#ead9de"].includes(h.toLowerCase())):hex;
+ const allowed=f.endsWith("pos.tsx")?hex.filter(h=>!["#122b28","#173e3a","#576b66","#dfe6e2"].includes(h.toLowerCase())):hex;
  if(allowed.length) bad.push(`${f}: hex مرمي ${allowed.join(" ")} — استخدم توكن لون`);
 }
 for(const f of files){const s=readFileSync(f,"utf8");
