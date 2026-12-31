@@ -9,6 +9,8 @@ test("المالك بيعدّي على تبويبات الناس والتوصي�
 }) => {
   await loginAs(app, screen, DEMO.owner.code, DEMO.owner.pin);
   await screen.getByRole("button", "ادخل بكل حاجة").click();
+  // ناف ٧٣: الناس والتوصيل في «المزيد» على مقاس الريل ده
+  await screen.getByRole("button", /المزيد/).click();
   await screen.getByRole("button", "الناس والتوصيل").click();
   await expect(screen.getByRole("heading", "الناس والتوصيل")).toBeVisible();
 

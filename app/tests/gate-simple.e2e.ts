@@ -15,5 +15,7 @@ test("المالك: بوابة ثم بسيط ثم كل حاجة", async ({ app, 
   await screen.getByRole("button", "شوف كل حاجة").click();
   await expect(screen.getByRole("heading", "حالة اليوم")).toBeVisible();
   await expect(screen.getByRole("button", "الكاشير")).toBeVisible();
+  // ناف ٧٣: اللي ما يسعش في الريل جوه «المزيد» — الناس والتوصيل من الزيادة
+  await screen.getByRole("button", /المزيد/).click();
   await expect(screen.getByRole("button", "الناس والتوصيل")).toBeVisible();
 });
