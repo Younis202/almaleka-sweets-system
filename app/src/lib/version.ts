@@ -2,4 +2,4 @@
  *  يترفع مع كل جولة بتتوزع. APP_BUILD رقم ASCII لفحص الكاش القديم:
  *  أي متصفح شايل كود عميل من نسخة أقدم بيتصلّح لوحده (layout). */
 export const APP_VERSION = "٨١";
-export const APP_BUILD = "80";
+export const APP_BUILD = "81";

@@ -2,6 +2,7 @@
 /* Primitives موحدة — كل شاشة تتبني من دول بس. */
 import type { ReactNode } from "react";
 import { Ellipsis } from "lucide-react";
+import { ar } from "@/lib/format";
 
 export function PageHeader({ sub, actions }: {
   title: string; sub?: string; actions?: ReactNode;
@@ -111,7 +112,7 @@ export function Tabs<T extends string>({ value, options, onChange }: {
           onClick={() => onChange(o.value)}
           className={`btn btn-sm whitespace-nowrap ${value === o.value
             ? "btn-primary" : "btn-quiet"}`}>
-          {o.label}{o.count != null ? ` · ${o.count}` : ""}
+          {o.label}{o.count != null ? ` · ${ar(o.count)}` : ""}
         </button>
       ))}
     </div>
