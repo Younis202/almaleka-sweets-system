@@ -2,6 +2,7 @@
 /** خطة بكرة — بحوث عمليات حقيقية. القرار برقم كبير، والحقائق بلاطات
  *  (عنوان + رقم) وصفوف، مش فقرات نمل. التفاصيل ورا «ليه؟» صفوف برضه. */
 import { useState } from "react";
+import { X } from "lucide-react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, ingredientQtyLabel, num, pct, qtyLabel } from "@/lib/format";
 
@@ -37,8 +38,8 @@ export function OpsPlan({ data, go, compact = false, variant }: {
   /* حالة اليوم مالك ٧٤: جدول أولويات + مخاطر صفوف — اسم ورقم وفعل بس */
   if (variant === "today") {
     const planRows = allPlan ? sorted : sorted.slice(0, 4);
-    const expiryRows = allExpiry ? ops.expiryRisk : ops.expiryRisk.slice(0, 5);
-    const reorderRows = allReorder ? ops.reorder : ops.reorder.slice(0, 4);
+    const expiryRows = allExpiry ? ops.expiryRisk : ops.expiryRisk.slice(0, 3);
+    const reorderRows = allReorder ? ops.reorder : ops.reorder.slice(0, 3);
     const whyTiles = (f: typeof sorted[number]) => {
       const tiles: [string, string, boolean][] = [];
       if (Math.abs(f.trendPct) >= 3)
@@ -121,29 +122,18 @@ export function OpsPlan({ data, go, compact = false, variant }: {
                           <span className={`block text-[21px] sm:text-[24px] font-bold mt-2 leading-snug ${danger ? "text-danger" : ""}`}>{v}</span>
                         </span>))}
                     </div>
-                    <button onClick={() => setWhyId(whyId === f.productId ? null : f.productId)}
-                      aria-expanded={whyId === f.productId}
+                    <button onClick={() => setWhyId(f.productId)}
+                      aria-haspopup="dialog"
                       className="mt-4 min-h-[52px] px-6 rounded-[14px] bg-panel text-[17px] font-bold text-accent ds-elev-card hover:text-ink">
                       ليه؟ شوف التفاصيل
                     </button>
-                    {whyId === f.productId && (
-                      <div className="mt-4 rounded-[18px] bg-panel px-5 sm:px-6 py-5">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          {whyTiles(f).map(([l, v, danger]) => (
-                            <span key={l} className="block min-w-0 rounded-[16px] bg-panel2 px-5 py-4">
-                              <span className="block text-[16px] font-semibold text-accent">{l}</span>
-                              <span className={`block text-[20px] font-bold mt-1.5 leading-snug ${danger ? "text-danger" : ""}`}>{v}</span>
-                            </span>))}
-                        </div>
-                      </div>
-                    )}
                   </div>
                 ))}
               </div>
               {sorted.length > 4 && !allPlan && (
                 <button onClick={() => setAllPlan(true)}
-                  className="mt-5 min-h-[52px] text-[18px] font-bold text-accent hover:text-ink">
-                  باقي الخطة — {ar(sorted.length - 4)} أصناف ←
+                  className="mt-5 w-full min-h-[56px] rounded-[16px] bg-panel text-[18px] font-bold text-accent ds-elev-card hover:text-ink">
+                  باقي الخطة — {ar(sorted.length - 4)} أصناف
                 </button>
               )}
               {data.meta.truncated.forecast && (
@@ -159,10 +149,9 @@ export function OpsPlan({ data, go, compact = false, variant }: {
           )}
         </section>
 
-        {(ops.transferSuggestions.length > 0 || ops.expiryRisk.length > 0 || ops.reorder.length > 0) && (
-          <div className="grid grid-cols-1 lg:grid-cols-[repeat(auto-fit,minmax(min(380px,100%),1fr))] gap-6 mt-6 items-start">
+        {(ops.transferSuggestions.length > 0 || ops.expiryRisk.length > 0 || ops.reorder.length > 0) && (<>
             {ops.transferSuggestions.length > 0 && (
-              <section className="bg-pinksoft rounded-[32px] px-5 sm:px-8 py-7 flex flex-col">
+              <section className="bg-pinksoft rounded-[32px] px-5 sm:px-8 py-7 flex flex-col mt-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h2 className="text-[26px] font-bold">حوّل بدل ما تنتج</h2>
                   {go && <button onClick={() => go("branches")} className="min-h-[48px] px-5 rounded-[14px] bg-panel2 text-[17px] font-bold text-accent hover:text-ink shrink-0">التحويلات</button>}
@@ -180,8 +169,11 @@ export function OpsPlan({ data, go, compact = false, variant }: {
                 </div>
                 {data.meta.truncated.transferSuggestions &&
                   <p className="mt-3 text-[16px] font-semibold text-grey">ولسه تحويلات مقترحة غيرها.</p>}
+                {go && <button onClick={() => go("branches")} className="mt-4 w-full min-h-[56px] rounded-[16px] bg-panel text-[18px] font-bold text-accent ds-elev-card hover:text-ink">افتح التحويلات</button>}
               </section>
             )}
+          {(ops.expiryRisk.length > 0 || ops.reorder.length > 0) && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6 items-start">
             {ops.expiryRisk.length > 0 && (
               <section className="bg-pinksoft rounded-[32px] px-5 sm:px-8 py-7 flex flex-col">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -206,7 +198,7 @@ export function OpsPlan({ data, go, compact = false, variant }: {
                     </div>
                   ))}
                 </div>
-                {ops.expiryRisk.length > 5 && !allExpiry && (
+                {ops.expiryRisk.length > 3 && !allExpiry && (
                   <button onClick={() => setAllExpiry(true)}
                     className="mt-4 w-full min-h-[56px] rounded-[16px] bg-panel text-[18px] font-bold text-accent ds-elev-card hover:text-ink">
                     باقي الأصناف ←
@@ -243,7 +235,7 @@ export function OpsPlan({ data, go, compact = false, variant }: {
                     </div>
                   ))}
                 </div>
-                {ops.reorder.length > 4 && !allReorder && (
+                {ops.reorder.length > 3 && !allReorder && (
                   <button onClick={() => setAllReorder(true)}
                     className="mt-4 w-full min-h-[56px] rounded-[16px] bg-panel text-[18px] font-bold text-accent ds-elev-card hover:text-ink">
                     باقي الخامات ←
@@ -254,7 +246,36 @@ export function OpsPlan({ data, go, compact = false, variant }: {
               </section>
             )}
           </div>
-        )}
+          )}
+        </>)}
+        {whyId && (() => {
+          const f = sorted.find((x) => x.productId === whyId);
+          if (!f) return null;
+          const rank = sorted.indexOf(f) + 1;
+          return (
+            <div className="fixed inset-0 z-[90] bg-black/45 grid place-items-center px-4 py-6 overflow-y-auto" role="dialog" aria-modal="true"
+              aria-label={`ليه ${f.productName}`} onClick={() => setWhyId(null)}
+              onKeyDown={(e) => { if (e.key === "Escape") setWhyId(null); }}>
+              <div className="w-full max-w-[860px] rounded-[28px] bg-panel px-6 sm:px-9 py-8 ds-elev-modal" onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center gap-4">
+                  <span className="w-[56px] h-[56px] rounded-[16px] bg-brand text-white grid place-items-center text-[24px] font-bold shrink-0">{ar(rank)}</span>
+                  <b data-no-i18n className="flex-1 text-[26px] sm:text-[30px] leading-snug min-w-0">{f.productName}</b>
+                  <button autoFocus onClick={() => setWhyId(null)} aria-label="إغلاق"
+                    className="w-[52px] h-[52px] rounded-[16px] grid place-items-center bg-panel2 text-grey hover:text-ink shrink-0"><X size={26} /></button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 mt-7">
+                  {whyTiles(f).map(([l, v, danger]) => (
+                    <span key={l} className="block min-w-0 rounded-[18px] bg-panel2 px-5 py-5">
+                      <span data-no-i18n className="block text-[16px] font-semibold text-accent">{l}</span>
+                      <span className={`block text-[22px] font-bold mt-2 leading-snug ${danger ? "text-danger" : ""}`}>{v}</span>
+                    </span>))}
+                </div>
+                <button onClick={() => setWhyId(null)}
+                  className="mt-7 w-full min-h-[60px] rounded-[16px] bg-accent text-onaccent text-[19px] font-bold ds-press hover:bg-accentlight">تمام</button>
+              </div>
+            </div>
+          );
+        })()}
       </>
     );
   }
