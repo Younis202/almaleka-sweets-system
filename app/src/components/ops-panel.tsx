@@ -100,34 +100,32 @@ export function OpsPlan({ data, go, compact = false, variant }: {
 
           {ops.ready && shown.length > 0 && (
             <div className="mt-7">
-              <div className="hidden lg:grid grid-cols-[72px_minmax(0,1fr)_180px_180px_150px_110px] gap-4 px-4 pb-3 text-[16px] font-semibold text-grey">
-                <span>الأولوية</span><span>الصنف</span><span>متوقع بكرة</span>
-                <span>المخزون</span><span>يكفي</span><span />
-              </div>
               <div className="flex flex-col gap-3">
                 {planRows.map((f, i) => (
-                  <div key={f.productId} className="rounded-[22px] bg-panel2 px-4 sm:px-6 py-4">
-                    <div className="grid grid-cols-[52px_minmax(0,1fr)_auto] lg:grid-cols-[72px_minmax(0,1fr)_180px_180px_150px_110px] items-center gap-x-4 gap-y-2">
-                      <span className="w-[52px] h-[52px] rounded-[16px] bg-pinksoft text-accent grid place-items-center text-[22px] font-bold">{ar(i + 1)}</span>
-                      <b data-no-i18n className="text-[22px] sm:text-[24px] leading-snug min-w-0">{f.productName}</b>
-                      <span className="hidden lg:block text-[19px] font-semibold">
-                        {f.forecastQtyMilli > 0 ? qtyLabel(f.forecastQtyMilli, f.sellBy) : "—"}
-                      </span>
-                      <span className="hidden lg:block text-[19px] font-semibold">{qtyLabel(f.stockQtyMilli, f.sellBy)}</span>
-                      <span className={`hidden lg:block text-[19px] font-bold ${f.coverDays !== null && f.coverDays < 1 ? "text-danger" : ""}`}>
-                        {f.coverDays !== null ? `${num(f.coverDays, 1)} يوم` : "—"}
-                      </span>
-                      <button onClick={() => setWhyId(whyId === f.productId ? null : f.productId)}
-                        aria-expanded={whyId === f.productId}
-                        className="min-h-[52px] px-6 rounded-[14px] bg-panel text-[17px] font-bold text-accent hover:text-ink shrink-0">
-                        ليه؟
-                      </button>
-                      <span className="lg:hidden col-span-3 text-[17px] font-semibold text-grey">
-                        متوقع بكرة {f.forecastQtyMilli > 0 ? qtyLabel(f.forecastQtyMilli, f.sellBy) : "—"}
-                        {" · "}المخزون {qtyLabel(f.stockQtyMilli, f.sellBy)}
-                        {f.coverDays !== null && <> · يكفي <b className={f.coverDays < 1 ? "text-danger" : ""}>{num(f.coverDays, 1)} يوم</b></>}
-                      </span>
+                  <div key={f.productId} className="rounded-[22px] bg-panel2 px-5 sm:px-7 py-6">
+                    <div className="flex items-center gap-4">
+                      <span className="w-[56px] h-[56px] rounded-[16px] bg-brand text-white grid place-items-center text-[24px] font-bold shrink-0">{ar(i + 1)}</span>
+                      <b data-no-i18n className="flex-1 text-[24px] sm:text-[26px] leading-snug min-w-0">{f.productName}</b>
+                      {f.suggestedBatches !== null && f.suggestedBatches > 0 && (
+                        <span className="shrink-0 text-end">
+                          <span className="block text-[36px] font-bold leading-none text-accent">{ar(f.suggestedBatches)}</span>
+                          <span className="block mt-1.5 text-[16px] font-semibold text-grey">تشغيلة مقترحة</span>
+                        </span>)}
                     </div>
+                    <div className="grid grid-cols-3 gap-3.5 mt-5">
+                      {[[ "متوقع بكرة", f.forecastQtyMilli > 0 ? qtyLabel(f.forecastQtyMilli, f.sellBy) : "—", false ],
+                        [ "المخزون", qtyLabel(f.stockQtyMilli, f.sellBy), false ],
+                        [ "يكفي", f.coverDays !== null ? `${num(f.coverDays, 1)} يوم` : "—", f.coverDays !== null && f.coverDays < 1 ]].map(([l, v, danger]) => (
+                        <span key={l as string} className="block min-w-0 rounded-[18px] bg-panel px-4 sm:px-5 py-4">
+                          <span className="block text-[16px] font-semibold text-accent">{l}</span>
+                          <span className={`block text-[21px] sm:text-[24px] font-bold mt-2 leading-snug ${danger ? "text-danger" : ""}`}>{v}</span>
+                        </span>))}
+                    </div>
+                    <button onClick={() => setWhyId(whyId === f.productId ? null : f.productId)}
+                      aria-expanded={whyId === f.productId}
+                      className="mt-4 min-h-[52px] px-6 rounded-[14px] bg-panel text-[17px] font-bold text-accent ds-elev-card hover:text-ink">
+                      ليه؟ شوف التفاصيل
+                    </button>
                     {whyId === f.productId && (
                       <div className="mt-4 rounded-[18px] bg-panel px-5 sm:px-7 py-6">
                         <div className="flex flex-wrap items-baseline justify-between gap-3">
@@ -175,14 +173,14 @@ export function OpsPlan({ data, go, compact = false, variant }: {
         {(ops.transferSuggestions.length > 0 || ops.expiryRisk.length > 0 || ops.reorder.length > 0) && (
           <div className="grid grid-cols-1 lg:grid-cols-[repeat(auto-fit,minmax(min(380px,100%),1fr))] gap-6 mt-6 items-stretch">
             {ops.transferSuggestions.length > 0 && (
-              <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-8 py-7">
+              <section className="bg-pinksoft rounded-[32px] px-5 sm:px-8 py-7 flex flex-col">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h2 className="text-[26px] font-bold">حوّل بدل ما تنتج</h2>
                   {go && <button onClick={() => go("branches")} className="min-h-[48px] px-5 rounded-[14px] bg-panel2 text-[17px] font-bold text-accent hover:text-ink shrink-0">التحويلات</button>}
                 </div>
-                <div className="flex flex-col mt-3">
+                <div className="flex flex-col gap-3 mt-5">
                   {ops.transferSuggestions.map((t, i) => (
-                    <div key={i} className="flex items-center justify-between gap-4 py-4 border-b border-panel2 last:border-0">
+                    <div key={i} className="flex items-center justify-between gap-4 rounded-[18px] bg-panel px-5 py-4">
                       <span className="min-w-0">
                         <b data-no-i18n className="block text-[20px] leading-snug">{t.productName}</b>
                         <span data-no-i18n className="block mt-1 text-[16px] font-semibold text-grey">{t.fromBranchName} ← {t.toBranchName}</span>
@@ -196,14 +194,14 @@ export function OpsPlan({ data, go, compact = false, variant }: {
               </section>
             )}
             {ops.expiryRisk.length > 0 && (
-              <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-8 py-7">
+              <section className="bg-pinksoft rounded-[32px] px-5 sm:px-8 py-7 flex flex-col">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h2 className="text-[26px] font-bold">هينتهي قبل ما يتباع</h2>
                   {go && <button onClick={() => go("inventory")} className="min-h-[48px] px-5 rounded-[14px] bg-panel2 text-[17px] font-bold text-accent hover:text-ink shrink-0">المخزون</button>}
                 </div>
-                <div className="flex flex-col mt-3">
+                <div className="flex flex-col gap-3 mt-5">
                   {expiryRows.map((r, i) => (
-                    <div key={i} className="flex items-center justify-between gap-4 py-4 border-b border-panel2 last:border-0">
+                    <div key={i} className="flex items-center justify-between gap-4 rounded-[18px] bg-panel px-5 py-4">
                       <span className="min-w-0">
                         <b data-no-i18n className="block text-[20px] leading-snug">{r.productName}</b>
                         <span className="block mt-1 text-[16px] font-semibold text-grey">
@@ -217,7 +215,7 @@ export function OpsPlan({ data, go, compact = false, variant }: {
                 </div>
                 {ops.expiryRisk.length > 5 && !allExpiry && (
                   <button onClick={() => setAllExpiry(true)}
-                    className="mt-4 min-h-[52px] text-[18px] font-bold text-accent hover:text-ink">
+                    className="mt-4 w-full min-h-[56px] rounded-[16px] bg-panel text-[18px] font-bold text-accent ds-elev-card hover:text-ink">
                     باقي الأصناف ←
                   </button>
                 )}
@@ -226,14 +224,14 @@ export function OpsPlan({ data, go, compact = false, variant }: {
               </section>
             )}
             {ops.reorder.length > 0 && (
-              <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-8 py-7">
+              <section className="bg-pinksoft rounded-[32px] px-5 sm:px-8 py-7 flex flex-col">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h2 className="text-[26px] font-bold">خامات قربت تخلص</h2>
                   {go && <button onClick={() => go("inventory")} className="min-h-[48px] px-5 rounded-[14px] bg-panel2 text-[17px] font-bold text-accent hover:text-ink shrink-0">اشتري خامات</button>}
                 </div>
-                <div className="flex flex-col mt-3">
+                <div className="flex flex-col gap-3 mt-5">
                   {reorderRows.map((r) => (
-                    <div key={r.ingredientId} className="flex items-center justify-between gap-4 py-4 border-b border-panel2 last:border-0">
+                    <div key={r.ingredientId} className="flex items-center justify-between gap-4 rounded-[18px] bg-panel px-5 py-4">
                       <span className="min-w-0">
                         <b data-no-i18n className="block text-[20px] leading-snug">{r.name}</b>
                         <span className="block mt-1 text-[16px] font-semibold text-grey">
@@ -251,7 +249,7 @@ export function OpsPlan({ data, go, compact = false, variant }: {
                 </div>
                 {ops.reorder.length > 4 && !allReorder && (
                   <button onClick={() => setAllReorder(true)}
-                    className="mt-4 min-h-[52px] text-[18px] font-bold text-accent hover:text-ink">
+                    className="mt-4 w-full min-h-[56px] rounded-[16px] bg-panel text-[18px] font-bold text-accent ds-elev-card hover:text-ink">
                     باقي الخامات ←
                   </button>
                 )}

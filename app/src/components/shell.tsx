@@ -965,7 +965,7 @@ function Today({ data, branchId, setBranchId, day, setDay, go }: {
     const pending = data.transfers.filter((t) => t.status === "PENDING");
     if (pending.length) out.push({ level: "انتباه",
       text: `${ar(pending.length)} تحويلات مستنية اعتماد`,
-      meta: `${pending[0].fromName} ← ${pending[0].toName}`, action: "اعتمد", screen: "branches", primary: true });
+      meta: `${pending[0].fromName} ← ${pending[0].toName}`, action: "اعتمد التحويل", screen: "branches", primary: true });
     const diff = data.transfers.filter((t) => t.status === "RECEIVED_DIFF");
     if (diff.length) out.push({ level: "خطر", text: "تحويل اتستلم بفرق وبلاغه مفتوح",
       meta: `${diff[0].fromName} ← ${diff[0].toName}`, action: "راجع التحويلات", screen: "branches", primary: false });
@@ -1015,7 +1015,7 @@ function Today({ data, branchId, setBranchId, day, setDay, go }: {
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-6 items-stretch">
         {/* الحكم والأرقام والفروع */}
         <section className="bg-brand text-white rounded-[32px] px-6 sm:px-11 py-9 sm:py-10 flex flex-col">
-          <h2 className="text-[clamp(26px,2.2vw,40px)] font-bold leading-snug max-w-[560px]">{verdict}</h2>
+          <h2 className="text-[clamp(30px,2.6vw,48px)] font-bold leading-snug max-w-[640px]">{verdict}</h2>
           <p className="mt-6 text-[20px] text-white/85">
             {day === "today" ? "امبارح" : "النهاردة"}: {egp(other)} ج
             {branchId !== "all" && <> · {branchName}</>}
@@ -1031,41 +1031,38 @@ function Today({ data, branchId, setBranchId, day, setDay, go }: {
               </span>))}
           </div>
           <h3 className="text-[26px] sm:text-[30px] font-bold mt-10 mb-6">الفروع من الهدف · هامش الفترة {pct(margin)}</h3>
-          <div className="flex flex-col gap-6 mt-auto">
+          <div className="grid grid-cols-1 min-[900px]:grid-cols-3 gap-4 mt-auto">
             {branchRows.map(r=>(
-              <div key={r.branchId}>
-                <div className="flex items-baseline justify-between gap-4 text-[20px]">
-                  <span className="font-semibold min-w-0">{r.branchName}</span>
-                  <span className="text-white/85 shrink-0 whitespace-nowrap">{pct(r.targetPct)}</span>
+              <div key={r.branchId} className="rounded-[20px] bg-white/13 px-5 py-5 min-w-0">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="text-[19px] font-semibold min-w-0">{r.branchName}</span>
+                  <span className="text-[26px] font-bold shrink-0 whitespace-nowrap">{pct(r.targetPct)}</span>
                 </div>
-                <div className="h-[14px] rounded-full bg-white/25 mt-3 overflow-hidden" role="progressbar" aria-label={`${r.branchName} من الهدف`} aria-valuenow={Math.round(r.targetPct)} aria-valuemin={0} aria-valuemax={100}>
+                <div className="h-[12px] rounded-full bg-white/25 mt-4 overflow-hidden" role="progressbar" aria-label={`${r.branchName} من الهدف`} aria-valuenow={Math.round(r.targetPct)} aria-valuemin={0} aria-valuemax={100}>
                   <div className="h-full rounded-full bg-white" style={{width:`${Math.min(100,Math.max(0,r.targetPct))}%`}}/>
                 </div>
               </div>))}
           </div>
         </section>
 
-        {/* محتاج قرارك: صفوف، زرار تقيل للي محتاجه بس */}
+        {/* محتاج قرارك: كروت بأزرار بعرضها زي ما اعتمدها يونس */}
         <section className="bg-panel ds-elev-panel rounded-[32px] px-5 sm:px-9 py-7 sm:py-9 flex flex-col">
           <div className="flex items-baseline justify-between gap-4">
-            <h2 className="text-[32px] font-bold">محتاج قرارك</h2>
+            <h2 className="text-[32px] font-bold">محتاج تصرف دلوقتي</h2>
             <span className="text-[17px] font-semibold text-accent">{ar(alerts.length)} قبل آخر اليوم</span>
           </div>
-          <div className="mt-4 flex flex-col">
+          <div className="mt-6 flex flex-col gap-4">
             {shownAlerts.map((a) => (
-              <div key={a.text} className="flex items-center gap-4 py-5 border-b border-panel2 last:border-0">
-                <span aria-hidden className={`w-3 h-3 rounded-full shrink-0 ${a.level === "خطر" ? "bg-danger" : a.level === "انتباه" ? "bg-warn" : "bg-pink"}`} />
-                <div className="flex-1 min-w-0">
-                  <b className="text-[22px] sm:text-[24px] block leading-snug">{a.text}</b>
-                  <span className="block mt-1.5 text-[17px] text-grey">
-                    {a.meta}{a.level !== "معلومة" && !a.meta.includes("←") ? ` · ${a.level}` : ""}
-                  </span>
-                </div>
+              <article key={a.text} className="rounded-[22px] bg-panel2 px-6 sm:px-7 py-6 shrink-0">
+                <b className="text-[24px] block leading-snug">{a.text}</b>
+                <span className="block mt-2.5 text-[17px] text-grey">
+                  {a.level} · {a.meta}
+                </span>
                 <button onClick={() => go(a.screen)}
-                  className={`min-h-[54px] px-6 rounded-[16px] font-bold text-[18px] shrink-0 ${a.primary
+                  className={`mt-5 w-full min-h-[58px] px-7 rounded-[16px] font-bold text-[18px] ${a.primary || a.action === "اطلب تحويل"
                     ? "bg-accent text-onaccent ds-press hover:bg-accentlight"
-                    : "bg-panel2 text-ink hover:text-accent"}`}>{a.action}</button>
-              </div>
+                    : "bg-panel text-ink ds-elev-card hover:text-accent"}`}>{a.action}</button>
+              </article>
             ))}
           </div>
           {alerts.length > 5 && !allDecisions && (
@@ -1086,11 +1083,15 @@ function Today({ data, branchId, setBranchId, day, setDay, go }: {
             <h2 className="text-[26px] font-bold">التورت دلوقتي</h2>
             <button onClick={() => go("cakes")} className="min-h-[48px] px-5 rounded-[14px] bg-panel2 text-[17px] font-bold text-accent hover:text-ink shrink-0">افتح الطلبات</button>
           </div>
-          <div className="flex flex-col mt-4">
+          <div className="grid grid-cols-2 gap-3.5 mt-6">
             {statusRows.map((s) => (
-              <div key={s.label} className="flex items-center justify-between gap-4 py-4 border-b border-panel2 last:border-0">
-                <span className={`text-[19px] font-semibold ${s.label === "متأخر" && s.n > 0 ? "text-danger" : ""}`}>{s.label}</span>
-                <b className={`text-[24px] ${s.label === "متأخر" && s.n > 0 ? "text-danger" : ""}`}>{ar(s.n)}</b>
+              <div key={s.label} className="rounded-[20px] bg-panel2 px-5 py-5 min-w-0">
+                <span className={`block text-[17px] font-semibold ${s.label === "متأخر" && s.n > 0 ? "text-danger" : "text-accent"}`}>{s.label}</span>
+                <b className={`block text-[36px] font-bold mt-3 leading-none ${s.label === "متأخر" && s.n > 0 ? "text-danger" : ""}`}>{ar(s.n)}</b>
+                <div className="h-[10px] rounded-full bg-panel mt-4 overflow-hidden">
+                  <div className={`h-full rounded-full ${s.label === "متأخر" && s.n > 0 ? "bg-danger" : "bg-accent"}`}
+                    style={{width:`${Math.min(100,(s.n/Math.max(1,...statusRows.map(x=>x.n)))*100)}%`}}/>
+                </div>
               </div>
             ))}
           </div>
@@ -1101,13 +1102,19 @@ function Today({ data, branchId, setBranchId, day, setDay, go }: {
             <h2 className="text-[26px] font-bold">مبيعات آخر ٧ أيام</h2>
             <span className="text-[18px] font-semibold text-grey">{egp(data.week.reduce((a, d) => a + d.salesPiasters, 0))} ج</span>
           </div>
-          <div className="flex flex-col mt-4">
+          <div className="flex flex-col gap-3 mt-6">
             {data.week.map((d) => (
-              <div key={d.label} className="flex items-center justify-between gap-4 py-3.5 border-b border-panel2 last:border-0">
-                <span className={`text-[18px] font-semibold ${d.label === "اليوم" ? "text-accent" : ""}`}>
-                  {d.label === "اليوم" ? "النهاردة" : d.label}
-                </span>
-                <b className="text-[19px]">{egp(d.salesPiasters)} ج</b>
+              <div key={d.label} className={`rounded-[18px] px-5 py-4 ${d.label === "اليوم" ? "bg-brand text-white" : "bg-panel2"}`}>
+                <div className="flex items-center justify-between gap-4">
+                  <span className={`text-[18px] font-bold ${d.label === "اليوم" ? "text-white" : ""}`}>
+                    {d.label === "اليوم" ? "النهاردة" : d.label}
+                  </span>
+                  <b className="text-[20px]">{egp(d.salesPiasters)} ج</b>
+                </div>
+                <div className={`h-[10px] rounded-full mt-3 overflow-hidden ${d.label === "اليوم" ? "bg-white/25" : "bg-panel"}`}>
+                  <div className={`h-full rounded-full ${d.label === "اليوم" ? "bg-white" : "bg-accent"}`}
+                    style={{width:`${Math.min(100,(d.salesPiasters/Math.max(1,...data.week.map(x=>x.salesPiasters)))*100)}%`}}/>
+                </div>
               </div>
             ))}
           </div>
@@ -1121,14 +1128,14 @@ function Today({ data, branchId, setBranchId, day, setDay, go }: {
           <div className="flex justify-between mt-4 text-[16px] text-grey">
             {["٨ ص", "١٠", "١٢", "٢", "٤", "٦", "٨ م"].map((d) => <span key={d}>{d}</span>)}
           </div>
-          <div className="flex flex-col mt-auto pt-6">
-            <div className="flex items-center justify-between gap-4 py-4 border-b border-panel2">
-              <span className="text-[18px] font-semibold">{day === "today" ? "مقابل أمس" : "مقابل اليوم"}</span>
-              <b className="text-[22px]">{sales === 0 && day === "today" ? "—" : `${delta >= 0 ? "+" : "−"}${pct(Math.abs(delta), 1)}`}</b>
+          <div className="grid grid-cols-2 gap-3.5 mt-auto pt-6">
+            <div className="rounded-[20px] bg-panel2 px-5 py-5 min-w-0">
+              <span className="block text-[17px] font-semibold text-accent">{day === "today" ? "مقابل أمس" : "مقابل اليوم"}</span>
+              <b className="block text-[30px] font-bold mt-3 leading-none">{sales === 0 && day === "today" ? "—" : `${delta >= 0 ? "+" : "−"}${pct(Math.abs(delta), 1)}`}</b>
             </div>
-            <div className="flex items-center justify-between gap-4 py-4">
-              <span className="text-[18px] font-semibold">حد الهالك المسموح</span>
-              <b className="text-[22px]">{pct(data.wasteLimitBps / 100)}</b>
+            <div className="rounded-[20px] bg-panel2 px-5 py-5 min-w-0">
+              <span className="block text-[17px] font-semibold text-accent">حد الهالك المسموح</span>
+              <b className="block text-[30px] font-bold mt-3 leading-none">{pct(data.wasteLimitBps / 100)}</b>
             </div>
           </div>
         </section>
