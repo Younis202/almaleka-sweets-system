@@ -34,8 +34,9 @@ import { formatLocale } from "@/lib/format";
 import type { Role } from "@/lib/domain/core";
 
 type Screen = "today" | "pos" | "production" | "branches" | "cakes" | "catalog" | "inventory" | "shifts" | "owner" | "executive" | "accounting" | "growth" | "settings";
-/* ثورة ٦٩: ناف أساسي ظاهر (٦ كحد أقصى) + «المزيد» بمجموعات مكتوبة.
-   مفيش ريل ١٤ أيقونة مقصوص من تحت تاني. */
+/* ناف ٧٣ (تصحيح يونس): الريل بحضوره الكامل — اللي يسع من الارتفاع
+   الحقيقي يظهر موزعًا بمسافات، و«المزيد» يشيل الزيادة بس. الأدوات
+   (ملء الشاشة/اللغة/المظهر/الخروج) ثابتة تحت بره القايمة دايمًا. */
 const NAV: { id: Screen; label: string; icon: typeof Store; roles?: Role[]; group: string; primary?: Role[] }[] = [
   { id: "today", label: "حالة اليوم", icon: LayoutGrid, group: "الشغل اليومي", primary: ["OWNER", "ADMIN", "FACTORY", "CASHIER"] },
   { id: "pos", label: "الكاشير", icon: Receipt, roles: ["OWNER", "ADMIN", "CASHIER"], group: "الشغل اليومي", primary: ["OWNER", "ADMIN", "CASHIER"] },
@@ -52,6 +53,14 @@ const NAV: { id: Screen; label: string; icon: typeof Store; roles?: Role[]; grou
   { id: "settings", label: "الإعدادات والمستخدمون", icon: Settings, roles: ["OWNER", "ADMIN"], group: "الإدارة" },
 ];
 const NAV_GROUPS = ["الشغل اليومي", "التشغيل", "الإدارة"];
+/* أولوية الظهور لما الارتفاع ما يسعش الكل: الأهم للدور يفضل باين،
+   والزيادة بس تدخل «المزيد». العرض نفسه بترتيب NAV دايمًا. */
+const NAV_PRIORITY: Record<Role, Screen[]> = {
+  OWNER: ["today","pos","executive","owner","catalog","branches","production","cakes","inventory","accounting","growth","shifts","settings"],
+  ADMIN: ["today","pos","production","branches","executive","owner","cakes","inventory","catalog","accounting","growth","shifts","settings"],
+  FACTORY: ["production","today","branches","cakes","inventory","executive"],
+  CASHIER: ["pos","today","cakes","shifts","branches","inventory","executive","growth"],
+};
 
 function ChipSelect({ value, options, onChange, label }: {
   value: string; options: { value: string; label: string }[]; onChange: (v: string) => void; label: string;
@@ -129,6 +138,14 @@ export default function Shell({ data }: { data: Snapshot }) {
   }, []);
   const [searchQ, setSearchQ] = useState("");
   const [moreOpen, setMoreOpen] = useState(false);
+  /* مقاس الشاشة لسعة الناف — فوق أي return عشان ترتيب الـhooks ثابت */
+  const [vp, setVp] = useState({ w: 1440, h: 900 });
+  useEffect(() => {
+    const read = () => setVp({ w: window.innerWidth, h: window.innerHeight });
+    read();
+    window.addEventListener("resize", read);
+    return () => window.removeEventListener("resize", read);
+  }, []);
   const [voiceAdd, setVoiceAdd] = useState<{productId:string;qtyMilli:number;nonce:number}|null>(null);
   const [voiceAction, setVoiceAction] = useState<{action:PosVoiceAction;nonce:number}|null>(null);
   const posAction = (action: PosVoiceAction) => setVoiceAction({ action, nonce: Date.now() });
@@ -337,47 +354,106 @@ export default function Shell({ data }: { data: Snapshot }) {
       <Toast toast={toast} plain />{logoutModal}
     </div>);
 
-  const primaryNav = nav.filter((n) => n.primary?.includes(role)).slice(0, 6);
-  const inMore = !primaryNav.some((n) => n.id === screen);
+  /* سعة الريل من مقاس الشاشة الحقيقي: اللي يسع يظهر، والزيادة بس
+     تدخل «المزيد». أول رسم بمقاس افتراضي حتمي (هيدريشن سليم)،
+     وبعد التركيب المقاس الحقيقي بيظبط العدد. */
+  const isMobileNav = vp.w < 768;
+  const railBtnSize = vp.h >= 1000 ? 58 : vp.h >= 840 ? 52 : vp.h >= 700 ? 48 : 44;
+  const navSlots = isMobileNav
+    ? Math.max(3, Math.floor((vp.w - 16 + 6) / 52))
+    : Math.floor((vp.h - 24 - (4 * railBtnSize + 24) - 12 + 10) / (railBtnSize + 10));
+  const ranked = [...nav].sort((a, b) =>
+    NAV_PRIORITY[role].indexOf(a.id) - NAV_PRIORITY[role].indexOf(b.id));
+  /* على التليفون «المزيد» دايمًا موجود عشان الأدوات في أوله بوضوح؛
+     على الريل الجانبي لو كله سايع مفيش المزيد أصلًا. */
+  const shownCount = isMobileNav
+    ? Math.min(nav.length, Math.max(2, navSlots - 1))
+    : nav.length <= navSlots ? nav.length : Math.max(3, navSlots - 1);
+  let shownRanked = ranked.slice(0, shownCount);
+  /* الشاشة الحالية عمرها ما تتدفن: لو في الزيادة تبدّل مكان آخر ظاهر */
+  if (!shownRanked.some((n) => n.id === screen) && shownRanked.length) {
+    const cur = nav.find((n) => n.id === screen);
+    if (cur) shownRanked = [...shownRanked.slice(0, -1), cur];
+  }
+  const shownIds = new Set(shownRanked.map((n) => n.id));
+  const shownNav = nav.filter((n) => shownIds.has(n.id));
+  const overflowNav = nav.filter((n) => !shownIds.has(n.id));
+  const hasMore = isMobileNav || overflowNav.length > 0;
+  const inMore = overflowNav.some((n) => n.id === screen);
+  const railTotal = shownNav.length + (hasMore && !isMobileNav ? 1 : 0);
+  const railAvail = vp.h - 24 - (4 * railBtnSize + 24) - 12;
+  const railGap = Math.max(10, Math.min(24,
+    (railAvail - railTotal * railBtnSize) / Math.max(1, railTotal + 1)));
   const goScreen = (id: Screen) => { setMoreOpen(false); setScreen(id);
     requestAnimationFrame(() => window.scrollTo({ top: 0 })); };
   const railBtn = (active: boolean) =>
-    `w-[52px] h-[52px] sm:w-[58px] sm:h-[58px] rounded-[20px] grid place-items-center shrink-0 focus-visible:outline-4 focus-visible:outline-offset-2 ${active ? "bg-accent text-onaccent ds-press" : "bg-panel2 text-grey hover:text-ink"}`;
+    `rounded-[20px] grid place-items-center shrink-0 focus-visible:outline-4 focus-visible:outline-offset-2 ${active ? "bg-accent text-onaccent ds-press" : "bg-panel2 text-grey hover:text-ink"}`;
+  const utilBtn = "rounded-[20px] grid place-items-center shrink-0 bg-panel2 text-grey hover:text-ink focus-visible:outline-4 focus-visible:outline-offset-2";
 
   return (
     <div data-theme={dark?"dark":"light"} data-density={touch?"touch":"ops"} className="min-h-[100dvh] flex flex-col-reverse md:flex-row bg-porcelain text-ink">
-      {/* ناف ثورة ٦٩: أساسي ظاهر + المزيد بمجموعات مكتوبة، مفيش قص */}
-      <nav aria-label="الشاشات" className="rail shrink-0 min-h-0 w-[72px] sm:w-[82px] xl:w-[90px] bg-rail flex flex-col items-center py-[16px] px-[14px] gap-[10px]">
-        <div className="flex flex-col items-center gap-[10px]">
-        {primaryNav.map((n) => (
-          <button key={n.id} title={n.label} aria-label={n.label} aria-current={screen === n.id}
-            onClick={() => goScreen(n.id)} className={railBtn(screen === n.id)}>
-            <n.icon size={27} strokeWidth={2} />
+      {/* ناف ٧٣: حضور كامل موزع، أدوات ثابتة تحت، المزيد للزيادة بس */}
+      <nav aria-label="الشاشات" style={{ "--rail-btn": `${railBtnSize}px` } as React.CSSProperties}
+        className="rail shrink-0 min-h-0 w-[72px] sm:w-[82px] xl:w-[90px] bg-rail flex flex-col items-center py-[12px] px-[14px]">
+        <div className="rail-main flex flex-col items-center justify-start flex-1 min-h-0 w-full"
+          style={{ gap: isMobileNav ? 6 : railGap }}>
+          {shownNav.map((n) => (
+            <button key={n.id} title={n.label} aria-label={n.label} aria-current={screen === n.id}
+              onClick={() => goScreen(n.id)} className={railBtn(screen === n.id)}>
+              <n.icon size={27} strokeWidth={2} />
+            </button>
+          ))}
+          {hasMore && (
+            <button title="المزيد" aria-label="المزيد — الشاشات الزيادة" aria-expanded={moreOpen}
+              aria-current={inMore} onClick={() => setMoreOpen((v) => !v)} className={railBtn(inMore || moreOpen)}>
+              <Ellipsis size={29} strokeWidth={2.2} />
+            </button>
+          )}
+        </div>
+        {/* الأدوات تحت خالص زي ما كانت — بره القايمة، باينة دايمًا */}
+        <div className="rail-utils hidden md:flex flex-col items-center gap-[8px] pt-[12px] w-full">
+          <FullscreenButton rail />
+          <LanguageToggle rail />
+          <button title={theme==="dark"?"الوضع الفاتح":"الوضع الغامق"} aria-label="تبديل الثيم" onClick={toggleTheme} className={utilBtn}>
+            {theme==="dark"?<Sun size={26}/>:<Moon size={26}/>}
           </button>
-        ))}
-        <button title="المزيد" aria-label="المزيد — كل الشاشات" aria-expanded={moreOpen}
-          aria-current={inMore} onClick={() => setMoreOpen((v) => !v)} className={railBtn(inMore || moreOpen)}>
-          <Ellipsis size={29} strokeWidth={2.2} />
-        </button>
+          <button title="خروج" aria-label="خروج" onClick={() => void logout()} className={`${utilBtn} hover:text-danger`}>
+            <LogOut size={26}/>
+          </button>
         </div>
       </nav>
       {moreOpen && (
-        <div className="fixed inset-0 z-[70] bg-black/45" role="dialog" aria-modal="true" aria-label="كل الشاشات"
+        <div className="fixed inset-0 z-[70] bg-black/45" role="dialog" aria-modal="true" aria-label="المزيد"
           onClick={() => setMoreOpen(false)}>
-          <div className="more-sheet absolute inset-x-3 bottom-[calc(84px+env(safe-area-inset-bottom))] md:inset-x-auto md:bottom-6 md:start-[104px] md:w-[560px] max-h-[calc(100dvh-120px)] overflow-y-auto keep-scroll rounded-[28px] bg-panel ds-elev-modal p-5 sm:p-7"
+          <div className="more-sheet absolute inset-x-3 bottom-[calc(84px+env(safe-area-inset-bottom))] md:inset-x-auto md:bottom-6 md:start-[104px] md:w-[430px] max-h-[calc(100dvh-120px)] overflow-y-auto keep-scroll rounded-[28px] bg-panel ds-elev-modal p-5 sm:p-7"
             onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between gap-4">
-              <h2 className="text-[26px] font-bold">كل الشاشات</h2>
+              <h2 className="text-[26px] font-bold">{overflowNav.length ? "شاشات زيادة" : "المزيد"}</h2>
               <button aria-label="اقفل" onClick={() => setMoreOpen(false)}
                 className="w-[52px] h-[52px] rounded-[16px] grid place-items-center bg-panel2 text-grey hover:text-ink"><X size={26}/></button>
             </div>
+            {/* على التليفون الأدوات في أول اللوحة بالاسم — مش مدفونة.
+                على الريل الجانبي هي باينة تحت أصلًا، فاللوحة للزيادة بس. */}
+            <div className="mt-5 md:hidden grid grid-cols-4 gap-2">
+              <span className="flex flex-col items-center gap-1.5"><FullscreenButton /><span className="text-[16px] font-bold">ملء الشاشة</span></span>
+              <span className="flex flex-col items-center gap-1.5"><LanguageToggle /><span className="text-[16px] font-bold">اللغة</span></span>
+              <span className="flex flex-col items-center gap-1.5">
+                <button aria-label="تبديل الثيم" onClick={toggleTheme}
+                  className="h-[54px] w-[54px] rounded-full grid place-items-center bg-panel2 text-grey">
+                  {theme==="dark"?<Sun size={24}/>:<Moon size={24}/>}</button>
+                <span className="text-[16px] font-bold">المظهر</span></span>
+              <span className="flex flex-col items-center gap-1.5">
+                <button aria-label="خروج" onClick={() => void logout()}
+                  className="h-[54px] w-[54px] rounded-full grid place-items-center bg-panel2 text-danger"><LogOut size={24}/></button>
+                <span className="text-[16px] font-bold text-danger">خروج</span></span>
+            </div>
             {NAV_GROUPS.map((g) => {
-              const items = nav.filter((n) => n.group === g);
+              const items = overflowNav.filter((n) => n.group === g);
               if (!items.length) return null;
               return (
                 <div key={g} className="mt-6">
                   <h3 className="text-[19px] font-bold text-accent">{g}</h3>
-                  <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  <div className="mt-3 grid grid-cols-2 gap-3">
                     {items.map((n) => (
                       <button key={n.id} aria-current={screen === n.id} onClick={() => goScreen(n.id)}
                         className={`min-h-[88px] rounded-[22px] px-4 py-4 flex flex-col items-start justify-between gap-3 text-start ${screen === n.id ? "bg-accent text-onaccent ds-press" : "bg-panel2 hover:bg-pinksoft"}`}>
@@ -389,14 +465,7 @@ export default function Shell({ data }: { data: Snapshot }) {
                 </div>
               );
             })}
-            <div className="mt-7 flex flex-wrap items-center gap-3">
-              <FullscreenButton />
-              <LanguageToggle />
-              <button aria-label="تبديل الثيم" onClick={toggleTheme}
-                className="h-[54px] w-[54px] rounded-full grid place-items-center bg-panel2 text-grey">
-                {theme==="dark"?<Sun size={24}/>:<Moon size={24}/>}</button>
-              <button aria-label="خروج" onClick={() => void logout()}
-                className="h-[54px] px-6 rounded-full bg-panel2 text-danger text-[18px] font-bold">خروج</button>
+            <div className="mt-6 flex items-center">
               <span data-no-i18n className="ms-auto text-[16px] font-semibold text-grey">نسخة {APP_VERSION}</span>
             </div>
           </div>

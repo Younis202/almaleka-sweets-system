@@ -65,7 +65,7 @@ async function audit(p, label) {
   });
   if (r.sw > r.vw + 2) fail(`${label} h-overflow sw=${r.sw} vw=${r.vw} ${r.bad.join(" | ")}`);
   if (r.navClipped) fail(`${label} nav clipped (btns=${r.navCount})`);
-  if (r.navCount > 7) fail(`${label} nav too many visible btns=${r.navCount}`);
+  /* ناف ٧٣: العدد حسب سعة الارتفاع، مش سقف ثابت — القص هو الفشل */
   return r;
 }
 async function scrollTest(p, label) {
