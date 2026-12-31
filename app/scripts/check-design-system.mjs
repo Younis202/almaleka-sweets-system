@@ -6,11 +6,11 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 const files=[]; (function walk(d){for(const e of readdirSync(d)){const p=join(d,e);statSync(p).isDirectory()?walk(p):p.endsWith(".tsx")&&files.push(p)}})("src");
-const radii=new Set([9,10,12,14,16,18,20,22,24,26,28,32]);
-const type=new Set([12,13,14,15,16,17,18,19,20,22,24,26,28,30,32,34,36,40,56,76,104]);
+const radii=new Set([14,16,18,20,22,24,26,28,32]);
+const type=new Set([16,17,18,19,20,22,24,26,28,30,32,34,36,40,56,76,104]);
 const ringWidths=new Set(["1","2","4","8","[3px]"]);
 const ringColors=new Set(["accent","accentlight","danger","pinksoft","black"]);
-const borderOk=new Set(["b","0","panel2","t","s","e","hairline","t-0","s-0"]);
+const borderOk=new Set(["b","0","panel2"]);
 let bad=[];
 for(const f of files){const s=readFileSync(f,"utf8");
  if(/shadow-\[/.test(s)) bad.push(`${f}: arbitrary shadow — استخدم ds-press/ds-elev-*`);
@@ -20,7 +20,7 @@ for(const f of files){const s=readFileSync(f,"utf8");
  for(const m of s.matchAll(/text-\[(\d+)px\]/g)) if(!type.has(+m[1])) bad.push(`${f}: type ${m[1]} بره السلم`);
  // clamp للعناوين الكبيرة: حد أدنى مقروء وسقف البطل، مش خط نمل ولا مهرجان
  for(const m of s.matchAll(/text-\[clamp\((\d+)px,[^,]+,(\d+)px\)\]/g))
-   if(+m[1]<14||+m[2]>104||+m[1]>+m[2]) bad.push(`${f}: clamp ${m[1]}–${m[2]} بره حدود العناوين`);
+   if(+m[1]<16||+m[2]>104||+m[1]>+m[2]) bad.push(`${f}: clamp ${m[1]}–${m[2]} بره حدود العناوين`);
  for(const m of s.matchAll(/(?<![\w-])(?:[a-z-]+:)*ring-([^\s"`]+)/g)){
    const t=m[1];
    if(ringWidths.has(t)) continue;

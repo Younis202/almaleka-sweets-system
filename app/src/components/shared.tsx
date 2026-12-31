@@ -27,27 +27,27 @@ export const PRODUCT_STRIP = Array.from({ length: 9 }, (_, i) => `var(--c-strip-
 
 /** الحقل الكبير الواحد: على لوح أبيض يبقى panel2، وعلى وردي يبقى panel.
  *  التخصيص فوقه بالحجم/الوزن بس، مش نسخة جديدة في كل ملف. */
-export const bigInput = "w-full h-[44px] bg-panel2 rounded-[10px] px-4 text-[15px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint";
-export const bigInputPanel = "w-full h-[44px] bg-panel rounded-[10px] px-4 text-[15px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint";
-export const bigInputSm = "w-full h-[42px] bg-panel2 rounded-[10px] px-4 text-[15px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint";
-export const bigInputOnSoft = "w-full h-[42px] bg-panel rounded-[10px] px-4 text-[15px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint";
+export const bigInput = "w-full h-[56px] bg-panel2 rounded-[16px] px-5 text-[18px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint";
+export const bigInputPanel = "w-full h-[56px] bg-panel rounded-[16px] px-5 text-[18px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint";
+export const bigInputSm = "w-full h-[52px] bg-panel2 rounded-[16px] px-5 text-[18px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint";
+export const bigInputOnSoft = "w-full h-[52px] bg-panel rounded-[16px] px-5 text-[18px] font-medium outline-none focus:ring-[3px] focus:ring-accentlight/40 placeholder:text-faint";
 
 /** مرجع أزرار الملكة الواحد: أساسي مارون، إجراء صف وردي، هادي panel2،
  *  كبسولة تبويب. التخصيص بالعرض/المكان بس، مش هوية جديدة. */
 export const ds = {
-  btnPrimary: "min-h-[42px] px-5 rounded-[10px] bg-accent text-onaccent text-[15px] font-bold ds-press hover:bg-accentlight disabled:opacity-45",
-  btnAction: "min-h-[38px] px-4 rounded-[10px] bg-pinksoft text-accent text-[14px] font-bold hover:bg-accent hover:text-onaccent disabled:opacity-45 whitespace-nowrap shrink-0",
-  btnGhost: "min-h-[38px] px-4 rounded-[10px] bg-panel2 text-[14px] font-bold hover:text-accent disabled:opacity-45",
-  btnPill: "min-h-[38px] px-4 rounded-full text-[14px] font-bold whitespace-nowrap shrink-0",
-  subtext: "mt-1 text-[13px] font-semibold text-accent leading-relaxed",
+  btnPrimary: "min-h-[52px] px-6 rounded-[16px] bg-accent text-onaccent text-[18px] font-bold ds-press hover:bg-accentlight disabled:opacity-45",
+  btnAction: "min-h-[46px] px-5 rounded-[14px] bg-pinksoft text-accent text-[17px] font-bold hover:bg-accent hover:text-onaccent disabled:opacity-45 whitespace-nowrap shrink-0",
+  btnGhost: "min-h-[46px] px-5 rounded-[14px] bg-panel2 text-[17px] font-bold hover:text-accent disabled:opacity-45",
+  btnPill: "min-h-[46px] px-5 rounded-full text-[17px] font-bold whitespace-nowrap shrink-0",
+  subtext: "mt-1.5 text-[16px] font-semibold text-accent leading-relaxed",
 };
 export function Subtext({ children }: { children: React.ReactNode }) {
   return <div className={ds.subtext}>{children}</div>;
 }
 export function PanelTitle({ title, sub }: { title: string; sub?: string }) {
   return (
-    <div className="px-5 sm:px-6 pt-5 pb-3 shrink-0">
-      <h2 className="text-[17px] font-bold leading-snug">{title}</h2>
+    <div className="px-5 sm:px-7 pt-6 pb-4 shrink-0">
+      <h2 className="text-[20px] font-bold leading-snug">{title}</h2>
       {sub && <Subtext>{sub}</Subtext>}
     </div>
   );
@@ -55,16 +55,16 @@ export function PanelTitle({ title, sub }: { title: string; sub?: string }) {
 export function BigField({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block min-w-0">
-      <span className="block text-[13px] font-semibold text-grey mb-1.5">{label}</span>
+      <span className="block text-[16px] font-semibold text-grey mb-2">{label}</span>
       {children}
     </label>
   );
 }
 export function EmptyState({ title, sub }: { title: string; sub?: string }) {
   return (
-    <div className="bg-panel2 rounded-[14px] px-5 py-5">
-      <div className="text-[16px] font-bold">{title}</div>
-      {sub && <p className="mt-1 text-[13px] text-grey leading-relaxed">{sub}</p>}
+    <div className="bg-panel2 rounded-[20px] px-6 py-6">
+      <div className="text-[20px] font-bold">{title}</div>
+      {sub && <p className="mt-2 text-[16px] text-grey leading-relaxed">{sub}</p>}
     </div>
   );
 }
@@ -72,7 +72,7 @@ export function ProgressBar({ pct, label }: { pct: number; label: string }) {
   const v = Math.max(0, Math.min(100, pct));
   return (
     <div role="progressbar" aria-label={label} aria-valuenow={Math.round(v)} aria-valuemin={0} aria-valuemax={100}
-      className="h-[6px] rounded-full bg-white/20 overflow-hidden">
+      className="h-[10px] rounded-full bg-white/20 overflow-hidden">
       <div className="h-full rounded-full bg-white" style={{ width: `${v}%` }} />
     </div>
   );
