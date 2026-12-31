@@ -13,6 +13,17 @@ import { dict3 } from "./i18n-dict-3";
 export type { Locale };
 
 const CORE: Record<string, string> = {
+  "محتاج قرارك": "Needs your decision", "كل القرارات": "All decisions",
+  "انحراف التوقّع": "Forecast bias", "أصناف في الخطة": "Items in plan",
+  "باقي الخطة": "Rest of the plan", "أصناف": "items",
+  "التورت دلوقتي": "Cakes now", "هينتهي قبل ما يتباع": "Expires before it sells",
+  "البيع لسه ما بدأش، وعندك": "Sales haven't started yet, and you have",
+  "قرارات النهاردة": "decisions today", "قرارات": "decisions",
+  "بيعنا أمس": "Yesterday we sold", "الفواتير": "Invoices",
+  "مبيعات أمس": "Yesterday's sales", "ليه؟": "Why?",
+  "باقي الأصناف": "Rest of the items", "باقي الخامات": "Rest of the ingredients",
+  "والمخزون": "stock",
+  "القائمة مسقوفة عند أعلى احتياج.": "List capped at highest need.",
   "طلّعه للتوصيل": "Send it out", "موظف جديد": "New employee", "سلفة جديدة": "New advance",
   "اعمل الموظف": "Create employee", "سجّل السلفة": "Record advance", "عميل جديد": "New customer",
   "اعمل العميل": "Create customer", "خامة جديدة": "New ingredient", "اعمل الخامة": "Create ingredient",
