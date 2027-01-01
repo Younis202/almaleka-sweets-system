@@ -248,7 +248,7 @@ function DecisionSection({ data, go, notify }: {
         </table>
         {rows.length > 8 && (
           <button onClick={() => setAll((v) => !v)} className="btn btn-quiet btn-sm mt-3">
-            {all ? "اقفل الباقي" : `شوف باقي القرار — ${ar(rows.length - 8)} صنف`}
+            {all ? "اقفل الباقي" : `شوف الباقي — ${ar(rows.length - 8)} صنف`}
           </button>
         )}
       </div>
@@ -451,7 +451,7 @@ export function OpsPlan({ data, go, compact = false, variant, notify }: {
                     : <span className="text-grey">مفيش</span>}</td>
                   <td className="text-end">
                     <RowMenu label={`تفاصيل ${f.productName}`}>
-                      <MenuItem onClick={() => setWhyId(f.productId)}>ليه؟ شوف التفاصيل</MenuItem>
+                      <MenuItem onClick={() => setWhyId(f.productId)}>ليه؟</MenuItem>
                     </RowMenu>
                   </td>
                 </tr>

@@ -99,13 +99,13 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
         { label: "ورديات مفتوحة في فرعك", value: ar(open.length), sub: "شغالة دلوقتي" },
         { label: "مقفولة بفرق", value: ar(variances.length), sub: variances.length ? "محتاجة مراجعة" : "مفيش فروق", tone: variances.length ? "danger" : undefined },
       ] : [
-        { label: "في الأدراج دلوقتي", value: `${egp(drawer)} ج`, sub: "في الورديات المفتوحة" },
+        { label: "في الأدراج", value: `${egp(drawer)} ج`, sub: "في الورديات المفتوحة" },
         { label: "ورديات مفتوحة", value: ar(open.length), sub: "شغالة دلوقتي" },
         { label: "مبيعات نقدية في المفتوحة", value: `${egp(cashSales)} ج`, sub: "من أول الوردية" },
         { label: "مقفولة بفرق", value: ar(variances.length), sub: variances.length ? "محتاجة مراجعة" : "مفيش فروق", tone: variances.length ? "danger" : undefined },
       ]} />
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-3 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] gap-3 items-start">
         <div className="flex flex-col gap-3 min-w-0">
           <Section title="الورديات">
             <DataTable

@@ -223,7 +223,7 @@ function answerOne(data: Snapshot, q: string): string {
     const m=data.owner.monthSalesPiasters?((data.owner.monthSalesPiasters-data.owner.monthCostPiasters)/data.owner.monthSalesPiasters)*100:0;
     return sales?`بيعنا النهاردة ${egp(sales)} ج${yest?` (⁦${sales>=yest?"+":"−"}${pct(Math.abs((sales-yest)/yest*100),1)}⁩ عن أمس)`:""}، وهامش آخر ٢٥ يوم ${pct(m)}.`:`لسه مفيش بيع النهاردة، وامبارح بيعنا ${egp(yest)} ج، وهامش آخر ٢٥ يوم ${pct(m)}.`; }
   if (has(/مخزون|باقي|stock|left/)) { const low=data.products.filter(p=>p.active&&Object.values(p.stockByBranch).some(v=>v<p.minStockQtyMilli));
-    return low.length?`تحت الحد الأدنى: ${low.slice(0,5).map(p=>p.name).join("، ")}${low.length>5?` ولسه ${ar(low.length-5)} صنف`:""}.`:"المخزون فوق الحد الأدنى في كل الفروع."; }
+    return low.length?`تحت الحد: ${low.slice(0,5).map(p=>p.name).join("، ")}${low.length>5?` ولسه ${ar(low.length-5)} صنف`:""}.`:"المخزون فوق الحد الأدنى في كل الفروع."; }
   return "اسألني عن: كلمني عن النهاردة، إيه اللي مستني قراري، صافي الربح، مين ما قفلش ورديته، التحويلات المستنية، التورت المتأخرة، بيعنا كام، خطة بكرة، الهالك في كل فرع، المصروفات، الموردين، سعر أو باقي صنف، أو الدرج.";
 }
 
@@ -238,7 +238,8 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
   const { locale } = useI18n(); const en = locale==="en";
   const privileged = data.user.role==="OWNER" || data.user.role==="ADMIN";
   const canDone = (m:WorkMessageDTO)=> privileged || m.assigneeId===data.user.id || m.createdById===data.user.id;
-  const [q,setQ]=useState(""); const [ans,setAns]=useState(""); const [listening,setListening]=useState(false);
+  const [q,setQ]=useState(""); const [ans,setAns]=useState("");
+  const [thread,setThread]=useState<{q:string;a:string}[]>([]); const [listening,setListening]=useState(false);
   const [citations,setCitations]=useState<RagCitation[]>([]);
   const [ragOptions,setRagOptions]=useState<string[]>([]);
   const [kind,setKind]=useState("TASK"); const [priority,setPriority]=useState("NORMAL");
@@ -269,11 +270,12 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
      الخادم ويرجع بمصادره. */
   const askGen=useRef(0);
   const shown0=(a:string)=>en?translateText(a):a;
+  const record=(text:string,a:string)=>{ setAns(a); if(text.trim()&&a) setThread(t=>[...t.slice(-11),{q:text.trim(),a}]); };
   const ask=async(text=q):Promise<string>=>{
     // سؤال أحدث يبطل اللي قبله: إجابة بطيئة ما تدهسش إجابة سؤال
     // اتسأل بعدها ولا تتقال بصوت على إنها جوابه
     const gen=++askGen.current;
-    if(customerPresent){ const a=shown0("زبون واقف — الأرقام الداخلية مقفولة من الشاشة والصوت لحد ما يتقفل بالرقم السري"); setAns(a); setCitations([]); return a; }
+    if(customerPresent){ const a=shown0("زبون واقف — الأرقام الداخلية مقفولة من الشاشة والصوت لحد ما يتقفل بالرقم السري"); record(text,a); setCitations([]); return a; }
     const local=answerQuestion(data,text);
     const localMiss=local.startsWith("اسألني عن:");
     // عميل/طلب توصيل شغل RAG (بيانات كيان بعينه) — المحلي ما بيجاوبهمش،
@@ -282,15 +284,15 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
       || (/عميل|زبون|اوردر|أوردر|طلب توصيل|customer|delivery order/i.test(text)
         && !/تورت|cake/i.test(text));
     const shown=(a:string)=>en?translateText(a):a;
-    if(!ragQ && !localMiss){ const a=shown(local); setAns(a); setCitations([]); return a; }
+    if(!ragQ && !localMiss){ const a=shown(local); record(text,a); setCitations([]); return a; }
     const rag=await askRag(text,en?"en":"ar",customerPresent);
     if(gen!==askGen.current) return "";
     if(rag && rag.status!=="unknown"){ const a=shown(rag.answer);
-      setAns(a); setCitations(rag.citations);
+      record(text,a); setCitations(rag.citations);
       setRagOptions(rag.status==="ambiguous" ? rag.options ?? [] : []);
       return a; }
-    if(rag && localMiss){ const a=shown(rag.answer); setAns(a); setCitations([]); return a; }
-    const a=shown(local); setAns(a); setCitations([]); return a;
+    if(rag && localMiss){ const a=shown(rag.answer); record(text,a); setCitations([]); return a; }
+    const a=shown(local); record(text,a); setCitations([]); return a;
   };
   const speakAnswer=(text:string,again:()=>void)=>{ try{
       const u=new SpeechSynthesisUtterance(text); u.lang=en?"en-US":"ar-EG"; u.rate=1.02;
@@ -416,112 +418,146 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
     </li>);};
 
   if (mode==="simple") return (
-    <div className="flex flex-col gap-3">
-      <PageHeader
-        title={new Date().getHours()<12?"صباح الخير":"مساء الخير"}
-        sub={`${data.user.name} · الملكة · ${data.todayLabel}${data.demoData?" · بيانات تجريبية للعرض":""}`}
-        actions={<>
+    <div className="flex flex-col gap-4 max-w-6xl mx-auto w-full">
+      {/* البسيط ١٠٣ — البطل هو السؤال: اسأل صوت/نص، خيط محادثة،
+          أرقام رفيعة، وبعدين القرارات والرسايل. صفر فقد. */}
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="display text-2xl font-bold leading-tight">
+            {new Date().getHours()<12?"صباح الخير":"مساء الخير"}، {data.user.name}
+          </h1>
+          <p className="text-sm text-grey mt-0.5 font-medium">
+            {data.todayLabel}{data.demoData?" · بيانات تجريبية للعرض":""}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
           {headerExtra}
-          <button onClick={()=>onSwitch("full")} className="btn btn-ghost btn-sm">
-            <LayoutGrid size={16}/> كل الرسائل
+          <button onClick={()=>go("today")} className="btn btn-ghost btn-sm">
+            <LayoutGrid size={16}/> كل حاجة
           </button>
-        </>} />
+          <button onClick={()=>onSwitch("full")} className="btn btn-ghost btn-sm">
+            كل الرسائل
+          </button>
+        </div>
+      </header>
 
-      <StatStrip items={[
-        { label: "مبيعات الفترة", value: `${egp(data.owner.monthSalesPiasters)} ج`,
-          sub: `متوسط ${egp(Math.round(data.owner.monthSalesPiasters / Math.max(data.owner.daily.length, 1) / 100) * 100)} ج/يوم` },
-        { label: "مبيعات اليوم", value: `${egp(data.branchDay.reduce((a,b)=>a+b.salesPiasters,0))} ج`,
-          sub: `${ar(data.branchDay.filter((b) => b.salesPiasters > 0).length)} فرع باع` },
-        { label: "فواتير اليوم", value: ar(data.branchDay.reduce((a,b)=>a+b.invoices,0)),
-          sub: data.branchDay.reduce((a,b)=>a+b.invoices,0) ? `متوسط الفاتورة ${egp(Math.round(data.branchDay.reduce((a,b)=>a+b.salesPiasters,0) / Math.max(data.branchDay.reduce((a,b)=>a+b.invoices,0), 1)))} ج` : "لسه مفيش فواتير" },
-        { label: "هامش الفترة", value: pct(data.owner.monthSalesPiasters?((data.owner.monthSalesPiasters-data.owner.monthCostPiasters)/data.owner.monthSalesPiasters)*100:0),
-          sub: `تكلفة ${egp(Math.round(data.owner.monthCostPiasters / 100) * 100)} ج` },
-        { label: "الأدراج", value: `${egp(data.owner.drawerCashPiasters)} ج`,
-          sub: `${ar(data.shifts.filter((s) => s.status === "OPEN").length)} وردية مفتوحة` },
-      ]} />
-
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-3 items-start">
-        <div className="flex flex-col gap-3 min-w-0">
-          <Section title={`مستني قرارك${decisions.length ? ` · ${ar(decisions.length)}` : ""}`}
-            sub={`${erxQueueLabel(data)} · ورديات مفتوحة ${ar(data.shifts.filter(s=>s.status==="OPEN").length)}`}>
-            {decisions.length ? (
-              <ul className="divide-y divide-hairline">
-                {(showAllDecisions ? decisions : decisions.slice(0,3)).map((d,i)=>(
-                  <li key={i} className="py-3">
-                    <div className="flex items-center gap-3">
-                      <div className="flex-1 min-w-0">
-                        <p className="font-semibold leading-snug">{d.text}</p>
-                        <p className="text-sm text-grey">{d.meta}{d.why && d.why !== d.meta ? ` · ${d.why}` : ""}</p>
-                      </div>
-                      <span className="hidden sm:block">
-                        <StatusBadge tone={d.lane === "now" ? "danger" : d.lane === "today" ? "warn" : "info"}>
-                          {d.lane === "now" ? "دلوقتي" : d.lane === "today" ? "النهاردة" : "خطة"}
-                        </StatusBadge>
-                      </span>
-                      {d.impactBasis === "measured" && d.impactPiasters > 0
-                        ? <span className="font-black whitespace-nowrap">{egp(d.impactPiasters)} ج</span>
-                        : <StatusBadge tone="muted">أثر غير مقاس</StatusBadge>}
-                      <button className={`btn btn-sm shrink-0 ${i===0 ? "btn-primary" : "btn-ghost"}`}
-                        aria-expanded={d.transferId ? approveId===d.transferId : undefined}
-                        aria-controls={d.transferId ? `exec-approve-${d.transferId}` : undefined}
-                        onClick={()=>{ if(d.transferId){ setApproveId(approveId===d.transferId?null:d.transferId); setApprovePin(""); }
-                          else { go(d.screen, d.sub); } }}>
-                        {d.action}
-                      </button>
-                    </div>
-                    {d.transferId && approveId===d.transferId && (
-                      <div id={`exec-approve-${d.transferId}`}
-                        className="flex flex-wrap items-center gap-2 mt-3">
-                        <input value={approvePin} autoFocus inputMode="numeric" type="password" maxLength={8}
-                          onChange={e=>setApprovePin(pinDigits(e.target.value))}
-                          onKeyDown={e=>e.key==="Enter"&&approvePin.length>=4&&approveTransfer(d.transferId!)}
-                          placeholder="الرقم السري" aria-label="الرقم السري لاعتماد التحويل"
-                          className="w-44 text-center font-bold tracking-[.3em]"/>
-                        <button disabled={busy||approvePin.length<4} title={(busy||approvePin.length<4) ? "كمّل البيانات المطلوبة الأول" : undefined} className="btn btn-primary btn-sm"
-                          onClick={()=>approveTransfer(d.transferId!)}>أكّد الاعتماد</button>
-                      </div>)}
-                  </li>))}
-              </ul>
-            ) : <Empty>مفيش حاجة مستنية قرارك.</Empty>}
-            {decisions.length>3 && (
-              <button onClick={()=>setShowAllDecisions(v=>!v)} aria-expanded={showAllDecisions}
-                className="btn btn-quiet btn-sm mt-2">
-                {showAllDecisions ? "اقفل الباقي" : `شوف الباقي — لسه ${ar(decisions.length-3)}`}
-              </button>
-            )}
-          </Section>
-
-          <Section title="اسأل السيستم">
-            <p role="status" className="text-lg font-semibold leading-relaxed">
-              {ans || (best
-                ? `${best.branchName} الأول: ${egp(best.salesPiasters)} ج، ${pct(best.targetPct)} من الهدف.`
-                : "")}
-            </p>
+      <section className="card p-4 sm:p-5" aria-label="اسأل السيستم">
+        {thread.length ? (
+          <div className="flex flex-col gap-3 mb-4 max-h-[46dvh] overflow-y-auto pe-1" aria-live="polite">
+            {thread.map((t,i)=>(
+              <div key={i} className="flex flex-col gap-2">
+                <p className="self-start max-w-[88%] bg-[var(--c-active-bg)] text-[var(--c-active-fg)] rounded-2xl rounded-ss-md px-4 py-2.5 font-semibold leading-relaxed">{t.q}</p>
+                <p className="self-end max-w-[92%] bg-porcelain border border-hairline rounded-2xl rounded-se-md px-4 py-2.5 text-base font-medium leading-relaxed">{t.a}</p>
+              </div>
+            ))}
             <RagCitations citations={citations} locale={en?"en":"ar"}/>
-            {ragOptions.length>0 && <div className="flex flex-wrap gap-2 mt-3">
+            {ragOptions.length>0 && <div className="flex flex-wrap gap-2">
               {ragOptions.map((o)=>(<button key={o} className="btn btn-ghost min-h-11"
                 onClick={()=>{ setRagOptions([]); void ask(o); }}>{o}</button>))}
             </div>}
-            <div className="flex flex-wrap items-center gap-1.5 mt-3">
-              <span className="text-sm text-grey">اسأل عن:</span>
-              {["كلمني عن النهاردة","إيه اللي مستني قراري؟","مين ما قفلش ورديته؟","التحويلات المستنية إيه؟","خطة بكرة؟","الهالك كام في كل فرع؟","وصفة البسبوسة فيها إيه؟"].map((s)=>(
-                <button key={s} onClick={()=>{setQ(s);ask(s);}}
-                  className="btn btn-quiet btn-sm">{s}</button>
-              ))}
-            </div>
-            <div className="flex flex-wrap gap-2 mt-3">
-              <input value={q} onChange={e=>setQ(e.target.value)}
-                onKeyDown={e=>e.key==="Enter"&&ask()}
-                placeholder="اسأل عن أي حاجة…" aria-label="سؤالك للسيستم"
-                className="flex-1 min-w-[min(200px,100%)]"/>
-              <button onClick={()=>speak()} aria-label="اسأل بصوتك" aria-pressed={listening}
-                className={`btn btn-ghost !px-3 ${listening?"!text-danger animate-pulse":""}`}>
-                <Mic size={20}/>
-              </button>
-              <button onClick={()=>ask()} className="btn btn-primary">جاوبني</button>
-            </div>
-          </Section>
+          </div>
+        ) : (
+          <p role="status" className="text-lg font-semibold leading-relaxed mb-4">
+            {ans || (best
+              ? `${best.branchName} الأول: ${egp(best.salesPiasters)} ج، ${pct(best.targetPct)} من الهدف. اسألني عن أي حاجة.`
+              : "اسألني عن أي حاجة.")}
+          </p>
+        )}
+
+        <div className="flex items-center gap-2">
+          <input value={q} onChange={e=>setQ(e.target.value)}
+            onKeyDown={e=>e.key==="Enter"&&ask()}
+            placeholder="اسأل عن أي حاجة…" aria-label="سؤالك للسيستم"
+            className="flex-1 min-w-0 !min-h-[52px] !text-base !rounded-xl"/>
+          <button onClick={()=>speak()} aria-label="اسأل بصوتك" aria-pressed={listening}
+            className={`btn btn-ghost !px-3 !min-h-[52px] !rounded-xl ${listening?"!text-danger animate-pulse":""}`}>
+            <Mic size={22}/>
+          </button>
+          <button onClick={()=>ask()} aria-label="ابعت السؤال"
+            className="btn btn-primary !px-4 !min-h-[52px] !rounded-xl">
+            <Send size={19} className="rtl:-scale-x-100"/>
+            <span className="hidden sm:inline">جاوبني</span>
+          </button>
         </div>
+
+        <div className="flex flex-wrap gap-1.5 mt-3">
+          {["كلمني عن النهاردة","إيه اللي مستني قراري؟","مين ما قفلش ورديته؟","التحويلات المستنية إيه؟","خطة بكرة؟","الهالك كام في كل فرع؟","وصفة البسبوسة فيها إيه؟"].map((s)=>(
+            <button key={s} onClick={()=>{setQ(s);ask(s);}}
+              className="btn btn-quiet btn-sm !bg-porcelain">{s}</button>
+          ))}
+        </div>
+
+        <dl className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-x-5 gap-y-3 mt-4 pt-4 border-t border-hairline">
+          {[
+            ["مبيعات اليوم", `${egp(data.branchDay.reduce((a,b)=>a+b.salesPiasters,0))} ج`,
+              `${ar(data.branchDay.filter((b) => b.salesPiasters > 0).length)} فرع باع`],
+            ["فواتير اليوم", ar(data.branchDay.reduce((a,b)=>a+b.invoices,0)),
+              data.branchDay.reduce((a,b)=>a+b.invoices,0) ? `متوسط ${egp(Math.round(data.branchDay.reduce((a,b)=>a+b.salesPiasters,0) / Math.max(data.branchDay.reduce((a,b)=>a+b.invoices,0), 1)))} ج` : "لسه مفيش فواتير"],
+            ["مبيعات الفترة", `${egp(data.owner.monthSalesPiasters)} ج`,
+              `متوسط ${egp(Math.round(data.owner.monthSalesPiasters / Math.max(data.owner.daily.length, 1) / 100) * 100)} ج/يوم`],
+            ["هامش الفترة", pct(data.owner.monthSalesPiasters?((data.owner.monthSalesPiasters-data.owner.monthCostPiasters)/data.owner.monthSalesPiasters)*100:0),
+              `تكلفة ${egp(Math.round(data.owner.monthCostPiasters / 100) * 100)} ج`],
+            ["الأدراج", `${egp(data.owner.drawerCashPiasters)} ج`,
+              `${ar(data.shifts.filter((s) => s.status === "OPEN").length)} وردية مفتوحة`],
+          ].map(([l,v,sub])=>(
+            <div key={l} className="min-w-0">
+              <dt>{l}</dt>
+              <dd className="text-xl leading-tight whitespace-nowrap">{v}</dd>
+              <p className="text-xs text-grey font-medium">{sub}</p>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-4 items-start">
+        <Section title={`مستني قرارك${decisions.length ? ` · ${ar(decisions.length)}` : ""}`}
+          sub={`${erxQueueLabel(data)} · ورديات مفتوحة ${ar(data.shifts.filter(s=>s.status==="OPEN").length)}`}>
+          {decisions.length ? (
+            <ul className="divide-y divide-hairline">
+              {(showAllDecisions ? decisions : decisions.slice(0,3)).map((d,i)=>(
+                <li key={i} className="py-3">
+                  <div className="flex items-center gap-3">
+                    <div className="flex-1 min-w-0">
+                      <p className="font-semibold leading-snug">{d.text}</p>
+                      <p className="text-sm text-grey">{d.meta}{d.why && d.why !== d.meta ? ` · ${d.why}` : ""}</p>
+                    </div>
+                    <span className="hidden sm:block">
+                      <StatusBadge tone={d.lane === "now" ? "danger" : d.lane === "today" ? "warn" : "info"}>
+                        {d.lane === "now" ? "دلوقتي" : d.lane === "today" ? "النهاردة" : "خطة"}
+                      </StatusBadge>
+                    </span>
+                    {d.impactBasis === "measured" && d.impactPiasters > 0
+                      ? <span className="font-black whitespace-nowrap">{egp(d.impactPiasters)} ج</span>
+                      : <StatusBadge tone="muted">أثر غير مقاس</StatusBadge>}
+                    <button className={`btn btn-sm shrink-0 ${i===0 ? "btn-primary" : "btn-ghost"}`}
+                      aria-expanded={d.transferId ? approveId===d.transferId : undefined}
+                      aria-controls={d.transferId ? `exec-approve-${d.transferId}` : undefined}
+                      onClick={()=>{ if(d.transferId){ setApproveId(approveId===d.transferId?null:d.transferId); setApprovePin(""); }
+                        else { go(d.screen, d.sub); } }}>
+                      {d.action}
+                    </button>
+                  </div>
+                  {d.transferId && approveId===d.transferId && (
+                    <div id={`exec-approve-${d.transferId}`}
+                      className="flex flex-wrap items-center gap-2 mt-3">
+                      <input value={approvePin} autoFocus inputMode="numeric" type="password" maxLength={8}
+                        onChange={e=>setApprovePin(pinDigits(e.target.value))}
+                        onKeyDown={e=>e.key==="Enter"&&approvePin.length>=4&&approveTransfer(d.transferId!)}
+                        placeholder="الرقم السري" aria-label="الرقم السري لاعتماد التحويل"
+                        className="w-44 text-center font-bold tracking-[.3em]"/>
+                      <button disabled={busy||approvePin.length<4} title={(busy||approvePin.length<4) ? "كمّل البيانات المطلوبة الأول" : undefined} className="btn btn-primary btn-sm"
+                        onClick={()=>approveTransfer(d.transferId!)}>أكّد الاعتماد</button>
+                    </div>)}
+                </li>))}
+            </ul>
+          ) : <Empty>مفيش حاجة مستنية قرارك.</Empty>}
+          {decisions.length>3 && (
+            <button onClick={()=>setShowAllDecisions(v=>!v)} aria-expanded={showAllDecisions}
+              className="btn btn-quiet btn-sm mt-2">
+              {showAllDecisions ? "اقفل الباقي" : `شوف الباقي — لسه ${ar(decisions.length-3)}`}
+            </button>
+          )}
+        </Section>
 
         <Section title={`رسايل مستنية${open.length ? ` · ${ar(open.length)}` : ""}`}
           sub={`منها عاجلة ${ar(open.filter(m=>m.priority==="URGENT").length)} · اتقفلت ${ar(data.messages.filter(m=>m.status==="DONE").length)}`}>
@@ -544,6 +580,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
         </Section>
       </div>
     </div>);
+
 
   /* ===== المراسلات: قنوات + قائمة هادية + قواعد ونموذج ===== */
   const channels: [string,string,string][] = privileged ? [

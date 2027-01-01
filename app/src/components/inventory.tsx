@@ -16,7 +16,7 @@ import { useAction, type Notify } from "./use-action";
 const expiryLabel = (iso: string | null) => {
   if (!iso) return { text: "من غير تاريخ انتهاء", level: "ok" as const };
   const hours = (new Date(iso).getTime() - Date.now()) / 3600_000;
-  if (hours <= 0) return { text: "انتهت خلاص", level: "danger" as const };
+  if (hours <= 0) return { text: "منتهية", level: "danger" as const };
   if (hours <= 12) return { text: "تنتهي الليلة", level: "danger" as const };
   if (hours <= 36) return { text: "تنتهي بكرة", level: "warning" as const };
   return { text: `تنتهي بعد ${daysLabel(Math.ceil(hours / 24))}`, level: "ok" as const };
@@ -197,7 +197,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
       <PageHeader title="المخزون والصلاحية" sub={isCashier ? myBranch?.name : undefined} />
       <StatStrip items={isCashier ? [
         { label: "تشغيلات حية في فرعك", value: ar(data.inventory.length), sub: "على الرف دلوقتي" },
-        { label: "أصناف تحت الحد الأدنى", value: ar(belowMin), sub: belowMin ? "محتاجة تحويل أو إنتاج" : "كله فوق الحد", tone: belowMin ? "warn" : undefined },
+        { label: "أصناف تحت الحد", value: ar(belowMin), sub: belowMin ? "محتاجة تحويل أو إنتاج" : "كله فوق الحد", tone: belowMin ? "warn" : undefined },
         { label: "تشغيلات تنتهي قريب", value: ar(expiring.length), sub: expiring.length ? "بيعها الأول" : "مفيش خطر صلاحية", tone: expiring.length ? "danger" : undefined },
       ] : [
         { label: "قيمة المخزون", value: `${egp(stockValue)} ج`, sub: "بسعر التكلفة" },
@@ -206,8 +206,8 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
         { label: "تشغيلات تنتهي قريب", value: ar(expiring.length), sub: expiring.length ? "بيعها الأول" : "مفيش خطر صلاحية", tone: expiring.length ? "danger" : undefined },
       ]} />
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-3 items-start">
-        <Section title="التشغيلات" sub="الأقرب انتهاءً الأول">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)] gap-3 items-start">
+        <Section title="التشغيلات">
           <div className="flex flex-wrap items-center gap-3">
             {!isCashier && (
               <Tabs<"products" | "ingredients"> value={kind}
@@ -235,11 +235,11 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
                 const exp = expiryLabel(i.expiresAt);
                 const low = i.productId ? (totals.get(`${i.productId}:${i.branchId}`) ?? 0) < i.minStockQtyMilli : i.qtyMilli < i.minStockQtyMilli;
                 const unit = i.isIngredient ? "WEIGHT" : i.sellBy;
-                const status = exp.text === "انتهت خلاص"
-                  ? { text: "اعزلها — ما تتباعش، سجّلها هالك", tone: "danger" as const }
+                const status = exp.text === "منتهية"
+                  ? { text: "هالك", tone: "danger" as const }
                   : exp.level === "danger" ? { text: "بيّع أو حوّل دلوقتي", tone: "danger" as const }
                   : exp.level === "warning" ? { text: "قربت تنتهي", tone: "warn" as const }
-                  : low ? { text: "تحت الحد الأدنى", tone: "warn" as const }
+                  : low ? { text: "تحت الحد", tone: "warn" as const }
                   : { text: "سليم", tone: "muted" as const };
                 return (
                   <tr key={i.id}>
@@ -318,7 +318,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
                       expiresAt: buyExpiry || undefined }]);
                     setBuyQty(""); setUnitCost(""); setBuyExpiry("");
                   }}>
-                  ضيف خامة تانية لنفس الشراء
+                  + خامة
                 </button>
                 <button disabled={pending || !supplierId || (buyLines.length === 0 && (!qtyOk(buyQty) || milliOf(buyQty) <= 0 || !moneyOk(unitCost) || piastersOf(unitCost) <= 0 || !ingredient))} title={(pending || !supplierId || (buyLines.length === 0 && (!qtyOk(buyQty) || milliOf(buyQty) <= 0 || !moneyOk(unitCost) || piastersOf(unitCost) <= 0 || !ingredient))) ? "كمّل البيانات المطلوبة الأول" : undefined}
                   className="btn btn-primary btn-lg w-full"

@@ -371,7 +371,7 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
                       : below
                         ? <StatusBadge tone="danger">تحت الحد</StatusBadge>
                         : nearMin
-                          ? <StatusBadge tone="warn">قرب الحد الأدنى</StatusBadge>
+                          ? <StatusBadge tone="warn">قرب الحد</StatusBadge>
                           : <StatusBadge tone="success">تمام</StatusBadge>}</td>
                     <td className="text-end">
                       <button onClick={() => requestTransfer(s.branchId, s.productId)}

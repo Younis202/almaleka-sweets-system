@@ -709,7 +709,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
           onClick={() => setSheetOpen(false)} />
       )}
       <section id="pos-invoice"
-        className={`card flex flex-col min-h-0 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-32px)] lg:overflow-y-auto scroll-thin max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-40 max-lg:max-h-[88dvh] max-lg:overflow-y-auto max-lg:rounded-b-none sheet-in ${sheetOpen ? "" : "max-lg:hidden"}`}>
+        className={`card flex flex-col min-h-0 lg:sticky lg:top-4 lg:h-[calc(100dvh-108px)] lg:max-h-[calc(100dvh-108px)] lg:overflow-y-auto scroll-thin max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-40 max-lg:max-h-[88dvh] max-lg:overflow-y-auto max-lg:rounded-b-none sheet-in ${sheetOpen ? "" : "max-lg:hidden"}`}>
         <div className="flex items-center justify-between gap-2 px-4 sm:px-5 pt-4 shrink-0">
           <Tabs<"sale" | "held" | "return"> value={mode} onChange={setMode} options={[
             { value: "sale", label: "فاتورة" },
@@ -889,7 +889,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
           <>
             <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-4 sm:px-5 pt-3">
               {lines.length === 0 && (
-                <div className="flex flex-col gap-3 pb-2">
+                <div className="flex flex-col gap-3 pb-2 min-h-full justify-center">
                   <Empty>الفاتورة فاضية — دوس على صنف عشان تضيفه.</Empty>
                   {heldHere.length > 0 && (
                     <button onClick={() => setMode("held")} className="btn btn-ghost w-full !justify-between !min-h-[52px]">

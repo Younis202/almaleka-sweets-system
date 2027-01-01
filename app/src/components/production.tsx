@@ -107,7 +107,7 @@ export default function Production({ data, notify, go }: { data: Snapshot; notif
       onClose={() => setPinOpen(false)} onToken={(t) => { setPinOpen(false); submit(t); }} />}
 
     {/* ===== الحاسبة والوصفات جنب بعض — البطل هو التشغيلة ===== */}
-    <div className={`${isFactory ? "order-1" : "order-2"} grid grid-cols-1 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-3 items-start`}>
+    <div className={`${isFactory ? "order-1" : "order-2"} grid grid-cols-1 lg:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)] gap-3 items-start`}>
       <Section title={`حاسبة التشغيلة — ${r.productName}`}
         actions={(
           <span className="flex flex-wrap items-center gap-2">
@@ -236,7 +236,7 @@ export default function Production({ data, notify, go }: { data: Snapshot; notif
     </div>
 
     {/* ===== الهالك والتشغيلات تحت، قد بعض ===== */}
-    <div className="order-3 grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
+    <div className="order-3 grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
       <Section title="الهالك حسب الصنف"
         actions={<StatusBadge>الحد {pct(data.wasteLimitBps / 100)}</StatusBadge>}>
         {wasteByItem.length === 0 ? <Empty>لسه مفيش هالك متسجل من تشغيلات.</Empty> : (

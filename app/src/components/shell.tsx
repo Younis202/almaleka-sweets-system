@@ -263,14 +263,10 @@ export default function Shell({ data, screen }: { data: Snapshot; screen: Screen
   return (
     <div data-theme={theme} className="min-h-[100dvh] flex bg-porcelain text-ink">
       {/* سايدبار OJO — ديسكتوب وتابلت كبير */}
-      <aside className="hidden lg:flex flex-col w-[220px] shrink-0 sticky top-0 h-[100dvh]
+      {screen !== "simple" && (<aside className="hidden lg:flex flex-col w-[220px] shrink-0 sticky top-0 h-[100dvh]
         bg-panel border-e border-hairline">
-        <Link href={ROUTES.today} className="flex items-center gap-3 p-4 border-b border-hairline" aria-label="حلواني الملكة">
-          <span className="display grid place-items-center w-10 h-10 rounded-lg bg-accent text-onaccent shrink-0 font-bold text-lg">م</span>
-          <span className="leading-tight min-w-0">
-            <span className="display block text-base lg:text-lg font-bold text-accent leading-tight">حلواني الملكة</span>
-            <span className="block text-xs text-grey">نظام التشغيل</span>
-          </span>
+        <Link href={ROUTES.today} className="flex items-center px-4 pt-4 pb-3" aria-label="حلواني الملكة">
+          <span className="display text-xl font-bold text-accent leading-none">حلواني الملكة</span>
         </Link>
         <div className="p-4 border-b border-hairline">
         <select aria-label="الفرع" value={branchId} onChange={(e) => setBranchId(e.target.value)}
@@ -314,13 +310,12 @@ export default function Shell({ data, screen }: { data: Snapshot; screen: Screen
             {tools}
           </div>
         </div>
-      </aside>
+      </aside>)}
 
       <div className="flex-1 min-w-0 flex flex-col w-full">
         {/* شريط علوي رفيع: بحث وصوت ثابتين، العنوان بيتحرك مع الصفحة */}
-        <div className="w-full px-4 sm:px-6 pt-6 flex items-center gap-3 flex-wrap">
-          <Link href={ROUTES.today} className="flex lg:hidden items-center gap-2.5 shrink-0 min-h-11" aria-label="حلواني الملكة">
-            <span className="display grid place-items-center w-10 h-10 rounded-lg bg-accent text-onaccent font-bold text-lg">م</span>
+        <div className="w-full px-4 sm:px-6 pt-3.5 flex items-center gap-3 flex-wrap">
+          <Link href={ROUTES.today} className={`flex items-center shrink-0 min-h-11 ${screen === "simple" ? "" : "lg:hidden"}`} aria-label="حلواني الملكة">
             <span className="display text-lg font-bold leading-none text-accent">حلواني الملكة</span>
           </Link>
           <span className="sr-only">{title}</span>
@@ -361,7 +356,7 @@ export default function Shell({ data, screen }: { data: Snapshot; screen: Screen
           </label>
         </div>
 
-        <main className="flex-1 min-w-0 w-full pb-28 lg:pb-6 p-4 sm:p-6">
+        <main className={`flex-1 min-w-0 w-full px-4 sm:px-6 pt-3 ${screen === "simple" ? "pb-6" : "pb-28 lg:pb-6"}`}>
           {customerPresent && screen !== "pos" ? (
             <div className="card p-8 text-center max-w-lg mx-auto mt-10">
               <h2 className="text-xl font-bold">وضع زبون واقف شغّال</h2>
@@ -402,7 +397,7 @@ export default function Shell({ data, screen }: { data: Snapshot; screen: Screen
       </div>
 
       {/* شريط سفلي موبايل */}
-      <nav aria-label="الشاشات" className="lg:hidden fixed inset-x-3 bottom-3 z-50 bg-panel/95 backdrop-blur border border-hairline rounded-lg shadow-[var(--shadow-pop)] px-2 py-1.5 flex justify-around">
+      {screen !== "simple" && (<nav aria-label="الشاشات" className="lg:hidden fixed inset-x-3 bottom-3 z-50 bg-panel/95 backdrop-blur border border-hairline rounded-lg shadow-[var(--shadow-pop)] px-2 py-1.5 flex justify-around">
         {MOBILE_PRIMARY[role].map((id) => {
           const n = NAV.find((x) => x.id === id)!;
           return (
@@ -422,7 +417,7 @@ export default function Shell({ data, screen }: { data: Snapshot; screen: Screen
           className="flex flex-1 flex-col items-center justify-center gap-0.5 px-1 min-h-12 py-1.5 rounded-lg text-xs font-semibold text-grey">
           <Ellipsis size={22} />المزيد
         </button>
-      </nav>
+      </nav>)}
 
       {menuOpen && (
         <div className="lg:hidden fixed inset-0 z-[70] bg-black/45" role="dialog"

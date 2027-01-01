@@ -121,7 +121,7 @@ export default function Cakes({ data, branchId, notify }: {
         { label: "متأخر", value: ar(late), sub: late ? "عدّى ميعاده" : "كله في ميعاده", tone: late ? "danger" : undefined },
       ]} />
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-3 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)] gap-3 items-start">
         <Section title="الطلبات حسب الحالة">
           <Tabs value={filter}
             onChange={(f) => { setFilter(f); setVisible(7); }}
@@ -272,7 +272,7 @@ export default function Cakes({ data, branchId, notify }: {
                         <td className="whitespace-nowrap">{o.branchName}</td>
                         <td>{isLate(o)
                           ? <StatusBadge tone="danger">متأخر · {STATUS[o.status].label}</StatusBadge>
-                          : <StatusBadge tone={STATUS[o.status].tone}>{o.status === "NEW" ? "جديد لسه ما بدأش" : "بيتحضّر"}</StatusBadge>}</td>
+                          : <StatusBadge tone={STATUS[o.status].tone}>{o.status === "NEW" ? "جديد" : "بيتحضّر"}</StatusBadge>}</td>
                       </tr>
                     ))}
                 </DataTable>
