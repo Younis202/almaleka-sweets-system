@@ -52,7 +52,12 @@ function refuseIfNotDemo({ users, demoFlag, inProgress }) {
 refuseIfNotDemo(readDemoState()); // قبل push: ما نلمسش قاعدة حقيقية أصلًا
 
 const prismaBin = path.join(appDir, "node_modules", "prisma", "build", "index.js");
-const push = spawnSync(process.execPath, [prismaBin, "db", "push"], { cwd: appDir, env, stdio: "inherit" });
+// --accept-data-loss هنا بس: القاعدة اتتحقق فوق إنها ديمو موسومة
+// (أو فاضية)، وترقية مخطط الديمو (unique على عمود جديد مثلًا) كانت
+// بتوقع التشغيل بتحذير Prisma رغم إن مفيش بيانات حقيقية تتمسح.
+// قاعدة حقيقية بتترفض قبل السطر ده أصلًا.
+const push = spawnSync(process.execPath,
+  [prismaBin, "db", "push", "--accept-data-loss"], { cwd: appDir, env, stdio: "inherit" });
 if (push.status !== 0) { console.error("db push على قاعدة الديمو وقع — مش هنشغّل على مخطط ناقص"); process.exit(push.status ?? 1); }
 
 const { users } = (() => { const st = readDemoState(); refuseIfNotDemo(st); return st; })();

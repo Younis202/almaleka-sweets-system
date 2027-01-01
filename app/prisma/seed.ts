@@ -47,6 +47,7 @@ const db = makeClient();
 
 /* ---------- عشوائي حتمي بتوزيعات طبيعية ---------- */
 let seedState = 20261229;
+const arDigits = (v: number) => String(v).replace(/[0-9]/g, (d) => "٠١٢٣٤٥٦٧٨٩"[Number(d)]);
 const rnd = () => { seedState = (seedState * 1103515245 + 12345) % 2147483648; return seedState / 2147483648; };
 const gauss = () => { let u = 0, v = 0; while (!u) u = rnd(); while (!v) v = rnd();
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
@@ -1313,7 +1314,7 @@ async function main() {
   }
   const dueToday = cakeStates.filter((c) => c.pickupDay === 0 && !["DELIVERED", "CANCELLED"].includes(c.status));
   if (dueToday.length) message(new Date(NOW.getTime() - 35 * 60000), "FACTORY", "TASK", "URGENT",
-    `تورت النهاردة: ${dueToday.length}`, "راجع الكتابة والميعاد لكل طلب قبل ما يطلع للفرع.",
+    `تورت النهاردة: ${arDigits(dueToday.length)}`, "راجع الكتابة والميعاد لكل طلب قبل ما يطلع للفرع.",
     factory.id, manager.id, factoryLead.id, null);
   // فاتورة أوفلاين مرفوضة واحدة مستنية مراجعة + اتنين اتحسموا قبل كده
   const dlCashier = cashiersByBranch.get(jarhi.id)![0];

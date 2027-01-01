@@ -42,6 +42,12 @@ model Branch {
   customers        Customer[]
   cashMovements    CashMovement[]
   purchases        Purchase[]
+  decisionPlans    DecisionPlan[]
+  decisionPlanLines DecisionPlanLine[]
+  stockoutEvents   StockoutEvent[]
+  resources        Resource[]
+  calendarEvents   CalendarEvent[]
+  countSessions    CountSession[]
 }
 
 model User {
@@ -67,6 +73,7 @@ model User {
   transfers     Transfer[]
   expenses      Expense[]
   purchases     Purchase[]
+  decisionPlans DecisionPlan[]
   employee      Employee?
 }
 
@@ -119,11 +126,16 @@ model Product {
   pricePiasters  Int // للكيلو لو WEIGHT، للقطعة/العلبة غير كده
   shelfLifeDays  Int      @default(3)
   minStockQtyMilli Int    @default(0)
+  tareGrams      Int      @default(0) // وزن العلبة/التغليف بالجرام — بيخصم من بيع الوزن
   normalizedName   String? @unique
   active         Boolean  @default(true)
   createdAt      DateTime @default(now())
 
   recipe           Recipe?
+  componentInLines RecipeLine[] @relation("RecipeComponent")
+  stockoutEvents   StockoutEvent[]
+  countLines       CountLine[]
+  planOverrides    PlanOverride[]
   priceHistory     ProductPriceHistory[]
   cakeOrders       CakeOrder[]
   inventoryBatches InventoryBatch[]
@@ -131,6 +143,7 @@ model Product {
   transferLines    TransferLine[]
   productionBatches ProductionBatch[]
   deliveryLines    DeliveryLine[]
+  decisionPlanLines DecisionPlanLine[]
 }
 
 model Ingredient {
@@ -145,8 +158,10 @@ model Ingredient {
   createdAt             DateTime @default(now())
 
   recipeLines      RecipeLine[]
+  countLines       CountLine[]
   inventoryBatches InventoryBatch[]
   purchaseLines    PurchaseLine[]
+  decisionShortfalls DecisionPlanShortfall[]
 }
 
 model Recipe {
@@ -164,18 +179,24 @@ model Recipe {
   versions           RecipeVersion[]
 
   lines             RecipeLine[]
+  resourceUses      RecipeResourceUse[]
   productionBatches ProductionBatch[]
+  decisionPlanLines DecisionPlanLine[]
 }
 
 model RecipeLine {
   id           String     @id @default(cuid())
   recipeId     String
   recipe       Recipe     @relation(fields: [recipeId], references: [id], onDelete: Cascade)
-  ingredientId String
-  ingredient   Ingredient @relation(fields: [ingredientId], references: [id])
+  ingredientId String?
+  ingredient   Ingredient? @relation(fields: [ingredientId], references: [id])
+  componentProductId String? // مكوّن منتج جاهز/نصف مصنع — XOR مع الخامة، بيتحقق خادميًا
+  componentProduct Product? @relation("RecipeComponent", fields: [componentProductId], references: [id])
   qtyMilli     Int // لكل تشغيلة واحدة
 
   @@unique([recipeId, ingredientId])
+  @@unique([recipeId, componentProductId])
+  @@index([componentProductId])
 }
 
 model ProductionBatch {
@@ -199,11 +220,16 @@ model ProductionBatch {
   unitCostPiasters      Int      @default(0) // تكلفة وحدة البيع الفعلية بعد الهالك
   status                String   @default("DONE") // PLANNED | IN_PROGRESS | DONE | BLOCKED
   plannedFor            DateTime?
+  decisionPlanLineId    String? // تنفيذ مهمة خطة — ممكن يتقسم دفعات بسقف موحد
+  planChunkBatches      Int      @default(0) // تشغيلات الدفعة دي من مهمة الخطة
+  decisionPlanLine      DecisionPlanLine? @relation(fields: [decisionPlanLineId], references: [id])
   createdAt             DateTime @default(now())
 
   inventoryBatches InventoryBatch[]
 
   @@index([createdAt])
+  @@index([productId, createdAt])
+  @@index([branchId, status, createdAt])
 }
 
 // تشغيلة مخزون واحدة بصلاحيتها وتكلفتها — البيع بيخصم FEFO (الأقرب انتهاءً أولًا).
@@ -251,6 +277,9 @@ model StockMovement {
 
   @@index([branchId, createdAt])
   @@index([productId, createdAt])
+  @@index([ingredientId, kind, createdAt])
+  @@index([refType, refId])
+  @@index([kind, createdAt])
 }
 
 model Transfer {
@@ -262,13 +291,24 @@ model Transfer {
   toBranch    Branch   @relation("TransferTo", fields: [toBranchId], references: [id])
   status      String   @default("PENDING") // PENDING | IN_TRANSIT | RECEIVED | RECEIVED_DIFF | CANCELLED
   note        String?
+  source      String   @default("MANUAL") // MANUAL | BRANCH_REQUEST | DECISION_PLAN
+  neededBy    DateTime? // ميعاد احتياج الفرع الطالب
+  decisionPlanId String?
+  decisionPlan   DecisionPlan? @relation(fields: [decisionPlanId], references: [id])
   createdById String?
   createdBy   User?    @relation(fields: [createdById], references: [id])
+  approvedById String?
+  approvedAt  DateTime?
   sentAt      DateTime?
   receivedAt  DateTime?
   createdAt   DateTime @default(now())
 
   lines TransferLine[]
+
+  @@index([status, neededBy])
+  @@index([fromBranchId, status])
+  @@index([toBranchId, status])
+  @@index([decisionPlanId])
 }
 
 model TransferLine {
@@ -277,11 +317,15 @@ model TransferLine {
   transfer     Transfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
   productId    String
   product      Product  @relation(fields: [productId], references: [id])
-  qtyMilli     Int
+  qtyMilli     Int // المعتمد فعليًا بعد قصّ الاعتماد
+  requestedQtyMilli Int? // المطلوب أصلًا قبل القصّ — الفرق ما بيضيعش
   receivedQtyMilli Int?
   unitCostPiasters Int  @default(0)
   expiresAt    DateTime?
   allocations  TransferLineAllocation[]
+
+  @@index([transferId])
+  @@index([productId])
 }
 
 // تخصيص FEFO لكل سطر تحويل: كل تشغيلة مصدر بصلاحيتها وتكلفتها بتسافر
@@ -332,6 +376,9 @@ model CakeOrder {
   createdAt        DateTime @default(now())
 
   @@index([status, pickupAt])
+  @@index([branchId, status, pickupAt])
+  @@index([productId, status, pickupAt])
+  @@index([customerPhone])
 }
 
 model Shift {
@@ -472,6 +519,12 @@ model SaleLine {
   lineTotalPiasters  Int
   lineCostPiasters   Int     @default(0)
   returnedQtyMilli   Int     @default(0)
+  tareGrams          Int     @default(0) // تارة اتخصمت من وزن البيع ده
+  markdownBps        Int     @default(0) // تخفيض آخر يوم مطبق على السطر
+  markdownReason     String? // سبب التخفيض بقاعدة المالك
+
+  @@index([saleId])
+  @@index([productId])
 }
 
 model Expense {
@@ -492,6 +545,7 @@ model Supplier {
   normalizedName String? @unique
   phone     String?
   note      String?
+  paymentTermsDays Int   @default(0) // أجل الدفع بالأيام من الاستلام
   active    Boolean    @default(true)
   createdAt DateTime   @default(now())
   purchases Purchase[]
@@ -517,15 +571,31 @@ model Purchase {
   supplier       Supplier @relation(fields: [supplierId], references: [id])
   branchId       String?
   branch         Branch?  @relation(fields: [branchId], references: [id])
-  totalPiasters  Int      @default(0)
+  totalPiasters  Int      @default(0) // قيمة المستلم فعليًا = المستحق للمورد
+  orderedTotalPiasters Int @default(0) // قيمة الطلب كله وقت إنشائه
   returnedPiasters Int    @default(0)
-  status         String   @default("RECEIVED") // ORDERED | RECEIVED | CANCELLED | RETURNED
+  status         String   @default("RECEIVED") // ORDERED | PARTIALLY_RECEIVED | RECEIVED | CANCELLED | RETURNED
+  source         String   @default("MANUAL") // MANUAL | REORDER | DECISION_PLAN
+  decisionPlanId String?
+  decisionPlan   DecisionPlan? @relation(fields: [decisionPlanId], references: [id])
+  note           String?
+  orderedAt      DateTime?
+  expectedAt     DateTime? // ميعاد وصول متوقع
+  receivedAt     DateTime?
+  receivedById   String?
+  dueAt          DateTime? // استحقاق الدفع = الاستلام + أجل المورد
   cancelledAt    DateTime?
   cancelReason   String?
   createdById    String?
   createdBy      User?    @relation(fields: [createdById], references: [id])
   createdAt      DateTime @default(now())
   lines          PurchaseLine[]
+
+  @@index([supplierId, status])
+  @@index([branchId, status, createdAt])
+  @@index([status, dueAt])
+  @@index([status, expectedAt])
+  @@index([decisionPlanId])
 }
 
 model PurchaseLine {
@@ -534,10 +604,14 @@ model PurchaseLine {
   purchase         Purchase   @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
   ingredientId     String
   ingredient       Ingredient @relation(fields: [ingredientId], references: [id])
-  qtyMilli         Int
+  qtyMilli         Int // المطلوب في الطلب
+  receivedQtyMilli Int      @default(0) // المستلم فعليًا لحد دلوقتي
   unitCostPiasters Int
   lineTotalPiasters Int
   expiresAt        DateTime? // صلاحية الخامة المستلمة — بتدخل تشغيلة المخزون
+
+  @@index([purchaseId])
+  @@index([ingredientId])
 }
 
 model Setting {
@@ -563,6 +637,9 @@ model JournalLine {
   account        String
   debitPiasters  Int          @default(0)
   creditPiasters Int          @default(0)
+
+  @@index([entryId])
+  @@index([account])
 }
 
 // حد محاولات ثابت في قاعدة البيانات (بيعيش بعد إعادة التشغيل ومشترك بين النسخ)
@@ -619,6 +696,13 @@ model WorkMessage {
   doneById     String?
   acks         MessageAck[]
   doneAt       DateTime?
+  linkedType   String?   // SALE | TRANSFER | CAKE
+  linkedId     String?
+  linkedLabel  String?
+  attachmentName String?
+  attachmentData String? // صورة مضغوطة data URL بحد حجم في الأكشن
+  escalatedAt  DateTime?
+  summaryKey   String?   @unique // يوم+نوع+فرع — ملخص/قفل مرة واحدة ذريًا
   createdAt    DateTime  @default(now())
   @@index([status, priority, createdAt])
   @@index([branchId, createdAt])
@@ -919,4 +1003,210 @@ model MessageAck {
   ackedAt   DateTime    @default(now())
   @@unique([messageId, userId])
   @@index([userId, ackedAt])
+}
+
+/* ================= خطة قرار بكرة المعتمدة =================
+ * الاعتماد بيحوّل سيناريو محسوب خادميًا (نفس مدخلات queries/ops)
+ * لمهام إنتاج وتحويلات وطلب شراء — الخطة المحفوظة هي مرجع قياس
+ * الانحراف بعد التنفيذ، مش رقم شاشة بيطير. */
+model DecisionPlan {
+  id             String   @id @default(cuid())
+  code           String   @unique
+  planDate       String   // YYYY-MM-DD بتوقيت القاهرة — يوم التنفيذ (بكرة وقت الاعتماد)
+  scenario       String   // balanced | margin | service-cash
+  status         String   @default("APPROVED") // APPROVED | SUPERSEDED
+  branchId       String?  // فرع الإنتاج (المصنع)
+  branch         Branch?  @relation(fields: [branchId], references: [id])
+  approvedById   String
+  approvedBy     User     @relation(fields: [approvedById], references: [id])
+  approvedAt     DateTime @default(now())
+  desiredBatches Int      @default(0)
+  committedBatches Int    @default(0)
+  allocatedBatches Int    @default(0)
+  expectedRevenuePiasters Int? // null لو المعتمد مصنع (ما يشوفش هامش)
+  expectedProfitPiasters  Int?
+  cashOutPiasters Int     @default(0)
+  capacitySet    Boolean  @default(false)
+  cashLimitSet   Boolean  @default(false)
+  bindingJson    String?  // قيود ملزمة وقت الاعتماد بالاسم
+  conflictsJson  String?  // تعارض ملتزم مستحيل إن وجد — بيبان ما يتقصش
+  sourceHash     String   // بصمة مدخلات/مخرجات الحساب الخادمي وقت الاعتماد
+  inputsJson     String?  // مدخلات القرار الخام خادميًا فقط لإعادة الإنتاج — ما تطلعش في DTO ولا RAG
+  purchaseSkippedReason String? // نقص خامات من غير مورد معروف = سبب صريح مش صمت
+  weightsJson    String?  // أوزان المالك ops.weight.* وقت الاعتماد (سيناريو رابع)
+  overrides      PlanOverride[]
+  createdAt      DateTime @default(now())
+
+  lines      DecisionPlanLine[]
+  shortfalls DecisionPlanShortfall[]
+  transfers  Transfer[]
+  purchases  Purchase[]
+
+  @@unique([planDate, scenario])
+  @@index([planDate, status])
+}
+
+// سطر خطة = مهمة إنتاج قابلة للتنفيذ من شاشة الإنتاج: مرغوب/ملتزم/
+// مخصص وسبب القص، وتنفيذها بيتربط بتشغيلة الإنتاج الفعلية.
+model DecisionPlanLine {
+  id               String   @id @default(cuid())
+  planId           String
+  plan             DecisionPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  productId        String
+  product          Product  @relation(fields: [productId], references: [id])
+  recipeId         String?
+  recipe           Recipe?  @relation(fields: [recipeId], references: [id])
+  branchId         String
+  branch           Branch   @relation(fields: [branchId], references: [id])
+  desiredBatches   Int      @default(0)
+  committedBatches Int      @default(0)
+  allocatedBatches Int      @default(0)
+  cutReasonKind    String?  // ingredient | capacity | cash | negative-value
+  cutReasonIngredientName String?
+  expectedShortageQtyMilli Int @default(0)
+  expectedLeftoverQtyMilli Int @default(0)
+  status           String   @default("PLANNED") // PLANNED | PARTIAL | DONE | SKIPPED
+  executedBatches  Int      @default(0) // مجموع دفعات التنفيذ المقسمة
+  executedBatchesList ProductionBatch[]
+  createdAt        DateTime @default(now())
+
+  @@unique([planId, productId])
+  @@index([status, branchId])
+  @@index([productId])
+}
+
+// نقص خامة الخطة: المطلوب للمرغوب كله فوق المخزون، وصافي اللي
+// اتطلب فعلًا بعد خصم اللي مطلوب أصلًا في طلبات مفتوحة.
+model DecisionPlanShortfall {
+  id               String   @id @default(cuid())
+  planId           String
+  plan             DecisionPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  ingredientId     String
+  ingredient       Ingredient @relation(fields: [ingredientId], references: [id])
+  stockQtyMilli    Int      @default(0)
+  usedQtyMilli     Int      @default(0)
+  shortfallQtyMilli Int     @default(0)
+  orderedQtyMilli  Int      @default(0) // صافي اللي دخل طلب الشراء
+  skipReason       String?  // سبب تخطي صريح (مورد غير نشط/سعر/سيولة) وordered=0
+  unitCostPiasters Int      @default(0)
+  createdAt        DateTime @default(now())
+
+  @@unique([planId, ingredientId])
+  @@index([ingredientId])
+}
+
+/* ================= ١٠٠: نفاد/تجاوز/موارد/تقويم/جرد ================= */
+// نفاد مسجل: زبون طلب وملقاش (زر كاشير) أو محاولة بيع اترفضت لنقص
+// مخزون. طلب مرقّب (censored): بيدخل سلسلة الطلب بعلم رقابة، مش بيع.
+model StockoutEvent {
+  id             String   @id @default(cuid())
+  branchId       String
+  branch         Branch   @relation(fields: [branchId], references: [id])
+  productId      String
+  product        Product  @relation(fields: [productId], references: [id])
+  qtyMilli       Int      @default(1000) // الكمية المطلوبة اللي ما اتلقيتش
+  source         String   // CASHIER | REJECTED_SALE
+  censored       Boolean  @default(true)
+  actorId        String?
+  idempotencyKey String   @unique
+  createdAt      DateTime @default(now())
+  @@index([branchId, productId, createdAt])
+  @@index([productId, createdAt])
+}
+
+// تجاوز خطة مسجل بسبب وفاعل — قبل الاعتماد أو عند التنفيذ. تعلّم
+// تقرير بس، عمره ما بيعدّل أوزان/خطة تلقائيًا.
+model PlanOverride {
+  id         String   @id @default(cuid())
+  planId     String?
+  plan       DecisionPlan? @relation(fields: [planId], references: [id])
+  planDate   String   // YYYY-MM-DD قاهرة
+  scenario   String?
+  productId  String?
+  product    Product? @relation(fields: [productId], references: [id])
+  field      String   // allocatedBatches | weights | executeBatches | scenario
+  fromValue  String?
+  toValue    String?
+  reason     String
+  stage      String   // BEFORE_APPROVAL | EXECUTION
+  actorId    String
+  createdAt  DateTime @default(now())
+  @@index([planDate, createdAt])
+  @@index([planId])
+}
+
+// مورد عام (شيف/فرن/تغليف): سعة مالك صريحة، غيابها = غير مقيد معلن.
+model Resource {
+  id                String   @id @default(cuid())
+  name              String
+  normalizedName    String?  @unique
+  kind              String   @default("OTHER") // CHEF | OVEN | PACKAGING | OTHER
+  branchId          String?
+  branch            Branch?  @relation(fields: [branchId], references: [id])
+  capacityMilliPerDay Int?   // سعة اليوم ×١٠٠٠ — null = غير مقيد معلن
+  unitLabel         String   @default("وحدة")
+  active            Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  uses              RecipeResourceUse[]
+  @@index([branchId, active])
+}
+model RecipeResourceUse {
+  id           String   @id @default(cuid())
+  recipeId     String
+  recipe       Recipe   @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  resourceId   String
+  resource     Resource @relation(fields: [resourceId], references: [id])
+  qtyMilliPerBatch Int  // استهلاك المورد لكل تشغيلة ×١٠٠٠
+  @@unique([recipeId, resourceId])
+  @@index([resourceId])
+}
+
+// حدث تقويم (عيد/موسم/مدرسة): عامل مالك صريح أو علم غير مقاس
+// بيوسّع σ بدل ما يخترع عامل.
+model CalendarEvent {
+  id          String   @id @default(cuid())
+  name        String
+  dateKey     String   // YYYY-MM-DD قاهرة
+  branchId    String?
+  branch      Branch?  @relation(fields: [branchId], references: [id])
+  factorBps   Int?     // ١٠٠٠٠ = ×١ — null = غير مقاس
+  note        String?
+  active      Boolean  @default(true)
+  createdById String?
+  createdAt   DateTime @default(now())
+  @@unique([name, dateKey, branchId])
+  @@index([dateKey, active])
+}
+
+// جلسة جرد بعدّ أعمى: لقطة نظام وقت الفتح، عدّ من غير ما يشوف
+// النظام، إعادة عدّ فوق حد المالك، واعتماد يرحّل قيود تسوية.
+model CountSession {
+  id           String    @id @default(cuid())
+  code         String    @unique
+  branchId     String
+  branch       Branch    @relation(fields: [branchId], references: [id])
+  status       String    @default("OPEN") // OPEN | RECOUNT | APPROVED | CANCELLED
+  snapshotAt   DateTime  @default(now())
+  createdById  String
+  approvedById String?
+  approvedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  lines        CountLine[]
+  @@index([branchId, status, createdAt])
+}
+model CountLine {
+  id               String   @id @default(cuid())
+  sessionId        String
+  session          CountSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  productId        String?
+  product          Product? @relation(fields: [productId], references: [id])
+  ingredientId     String?
+  ingredient       Ingredient? @relation(fields: [ingredientId], references: [id])
+  systemQtyMilli   Int      // لقطة النظام — ما بتظهرش للعادّ قبل العدّ
+  countedQtyMilli  Int?
+  recountQtyMilli  Int?
+  status           String   @default("PENDING") // PENDING | COUNTED | RECOUNT | DONE
+  @@unique([sessionId, productId])
+  @@unique([sessionId, ingredientId])
+  @@index([sessionId, status])
 }
