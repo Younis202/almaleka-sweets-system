@@ -1,10 +1,11 @@
 "use client";
-/* حالة اليوم ٨٤ — بوابة اعتماد يونس، صفحة واحدة بمستوى HomBee/Geopulse/TraceRocket:
-   KPI كروت مدورة بدلتا، رسم منطقة، قرارات بتبويبات كبسولة وصفوف أفاتار وبادج حالة،
-   بانل جانبي دافي مارون/روز فيه حالة الشغل وروابط سريعة. صفر معلومة ضاعت. */
+/* حالة اليوم ٨٦ — نظام OJO الرصين + طبقة منتج حقيقية:
+   رادار قرارات عاجلة فوق (اسم+رقم+فعل)، «يوم الملكة» إيقاع حي من فجر
+   المصنع لذروة البيع للإقفال بعلامة دلوقتي، إيرادات الفروع، آخر معاملات
+   وتنبيهات مخزون بفعل، وقرارات ERX كاملة تحت. صفر معلومة ضاعت. */
 import { useState } from "react";
 import {
-  ArrowLeft, Banknote, CakeSlice, ChefHat, ChevronLeft, Download, Receipt,
+  Banknote, CakeSlice, ChefHat, ChevronLeft, Download,
   Store, TrendingDown, TrendingUp, TriangleAlert,
 } from "lucide-react";
 import type { Snapshot } from "@/lib/types";
@@ -36,21 +37,21 @@ function Decisions({ data, go }: { data: Snapshot; go: (s: Screen) => void }) {
     { id: "plan", label: "خطة", count: actions.filter((a) => a.lane === "plan").length },
   ];
   return (
-    <section className="bg-panel border border-hairline rounded-xl shadow-[var(--shadow-card)] p-5 sm:p-6">
+    <section className="bg-panel border border-hairline rounded-lg shadow-[var(--shadow-card)] p-4">
       <div className="flex flex-wrap items-start gap-3">
         <div className="flex-1 min-w-0">
-          <h2 className="display text-[22px] font-black leading-tight">محتاج تصرف دلوقتي</h2>
+          <h2 className="display text-lg font-bold leading-tight">محتاج تصرف دلوقتي</h2>
           <p className="text-sm text-grey mt-0.5">
             {actions.length ? `${ar(actions.length)} قرار مرتب بالأهمية والفلوس` : "مفيش حاجة محتاجة قرار"}
           </p>
         </div>
         <span className="badge badge-accent">{ar(actions.filter((a) => a.lane === "now").length)} عاجل</span>
       </div>
-      <div className="flex gap-1 mt-4 bg-panel2/70 rounded-[10px] p-1 overflow-x-auto scroll-thin" role="tablist" aria-label="تصنيف القرارات">
+      <div className="flex gap-1 mt-4 bg-panel2/70 rounded-lg p-1 overflow-x-auto scroll-thin" role="tablist" aria-label="تصنيف القرارات">
         {tabs.map((t) => (
           <button key={t.id} role="tab" aria-selected={lane === t.id}
             onClick={() => { setLane(t.id); setAll(false); }}
-            className={`flex-1 whitespace-nowrap h-10 px-4 rounded-[10px] text-sm font-semibold transition-colors ${lane === t.id
+            className={`flex-1 whitespace-nowrap h-10 px-4 rounded-lg text-sm font-semibold transition-colors ${lane === t.id
               ? "bg-accent text-onaccent" : "text-grey hover:text-ink"}`}>
             {t.label} <span className="text-faint font-bold">{ar(t.count)}</span>
           </button>
@@ -78,7 +79,7 @@ function Decisions({ data, go }: { data: Snapshot; go: (s: Screen) => void }) {
                 ? <span className="font-black whitespace-nowrap">{egp(a.impactPiasters)} ج</span>
                 : null}
               <button onClick={() => go(a.screen as Screen)}
-                className="flex items-center gap-1 h-10 ps-4 pe-3 rounded-[10px] border border-hairline bg-panel text-ink text-sm font-bold shrink-0 hover:border-accent hover:text-accent transition-colors">
+                className="flex items-center gap-1 h-10 ps-4 pe-3 rounded-lg border border-hairline bg-panel text-ink text-sm font-bold shrink-0 hover:border-accent hover:text-accent transition-colors">
                 {a.action} <ChevronLeft size={15} className="ltr:rotate-180" />
               </button>
             </li>
@@ -99,9 +100,9 @@ function KpiCard({ icon: Icon, label, value, delta, up, sub, tint }: {
   delta?: string; up?: boolean; sub: string; tint: string;
 }) {
   return (
-    <section className="bg-panel border border-hairline rounded-xl shadow-[var(--shadow-card)] p-5 min-w-0">
+    <section className="bg-panel border border-hairline rounded-lg shadow-[var(--shadow-card)] p-4 min-w-0">
       <div className="flex items-center gap-2.5">
-        <span aria-hidden className={`grid place-items-center w-8 h-8 rounded-[10px] shrink-0 ${tint}`}>
+        <span aria-hidden className={`grid place-items-center w-8 h-8 rounded-lg shrink-0 ${tint}`}>
           <Icon size={16} strokeWidth={2} />
         </span>
         <span className="text-sm font-semibold text-grey truncate">{label}</span>
@@ -109,7 +110,7 @@ function KpiCard({ icon: Icon, label, value, delta, up, sub, tint }: {
       <div className="flex items-end gap-2.5 mt-3.5 flex-wrap">
         <b className="text-[30px] leading-none font-black tracking-tight">{value}</b>
         {delta ? (
-          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[10px] text-xs font-black ${up
+          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-black ${up
             ? "bg-successsoft text-successdeep" : "bg-danger-soft text-danger"}`}>
             {up ? <TrendingUp size={13} /> : <TrendingDown size={13} />}{delta}
           </span>
@@ -131,11 +132,13 @@ export function Today({ data, branchId, setBranchId, day, setDay, go }: {
   const sales = scoped.reduce((a, b) => a + (day === "today" ? b.salesPiasters : b.yesterdayPiasters), 0);
   const other = scoped.reduce((a, b) => a + (day === "today" ? b.yesterdayPiasters : b.salesPiasters), 0);
   const invoices = scoped.reduce((a, b) => a + b.invoices, 0);
-  const drawer = data.shifts.filter((x) => x.status === "OPEN"
-    && (branchId === "all" || x.branchId === branchId))
-    .reduce((a, x) => a + (x.expectedNowPiasters ?? 0), 0);
+  const openShifts = data.shifts.filter((x) => x.status === "OPEN"
+    && (branchId === "all" || x.branchId === branchId));
+  const drawer = openShifts.reduce((a, x) => a + (x.expectedNowPiasters ?? 0), 0);
   const openCakes = data.cakes.filter((c) => c.status !== "DELIVERED" && c.status !== "CANCELLED");
   const late = openCakes.filter(isLate).length;
+  const dueToday = openCakes.filter((c) =>
+    new Date(c.pickupAt).toDateString() === new Date().toDateString()).length;
   const runsToday = data.production.filter((x) =>
     new Date(x.createdAt).toDateString() === new Date().toDateString()).length;
   const pendingTransfers = data.transfers.filter((t) => t.status === "PENDING").length;
@@ -143,65 +146,102 @@ export function Today({ data, branchId, setBranchId, day, setDay, go }: {
   const branchName = branchId === "all" ? "كل الفروع"
     : shops.find((b) => b.id === branchId)?.name ?? "كل الفروع";
   const peak = Math.max(...data.hourly, 0);
-
-  const links: { label: string; meta: string; screen: Screen; icon: typeof Store }[] = [
-    ...(role !== "CASHIER" ? [{ label: "خطة بكرة والإنتاج",
-      meta: `هالك الفترة ${pct(data.owner.wastePct, 1)}`, screen: "production" as Screen, icon: ChefHat }] : []),
-    { label: "طلبات التورت",
-      meta: `${ar(openCakes.length)} مفتوحة${late ? ` · ${ar(late)} متأخرة` : ""}`,
-      screen: "cakes", icon: CakeSlice },
-    { label: "الفروع والتحويلات",
-      meta: pendingTransfers ? `${ar(pendingTransfers)} مستنية اعتماد` : "مفيش تحويلات مستنية",
-      screen: "branches", icon: Store },
-    { label: "المخزون والصلاحية", meta: "اللي قرب يخلص واللي بينتهي", screen: "inventory", icon: Receipt },
-    ...(role === "OWNER" || role === "ADMIN"
-      ? [{ label: "تقارير المالك", meta: `مبيعات الفترة ${egp(data.owner.monthSalesPiasters)} ج`,
-          screen: "owner" as Screen, icon: Banknote }] : []),
-  ];
-
-  const workRows = [
-    { label: "تورت مفتوحة", value: openCakes.length, max: Math.max(openCakes.length, 10),
-      meta: late ? `${ar(late)} متأخرة` : "مفيش متأخر", danger: late > 0 },
-    { label: "تحويلات مستنية", value: pendingTransfers, max: Math.max(pendingTransfers, 6),
-      meta: pendingTransfers ? "مستنية اعتماد" : "مفيش مستني", danger: false },
-    { label: "تشغيلات النهاردة", value: runsToday, max: Math.max(runsToday, 8),
-      meta: `هالك الفترة ${pct(data.owner.wastePct, 1)}`, danger: false },
-  ];
+  const peakHour = peak ? data.hourly.indexOf(peak) + 8 : null;
+  const hourLabel = (h: number) => h === 12 ? "١٢ ظهرًا" : h < 12 ? `${ar(h)} ص` : `${ar(h - 12)} م`;
+  const nowHour = Number(new Intl.DateTimeFormat("en-GB",
+    { hour: "numeric", hour12: false, timeZone: "Africa/Cairo" }).format(new Date()));
+  const actions = erxActions(data);
+  const radar = actions.filter((a) => a.lane !== "plan").slice(0, 3);
+  const stockAlerts = data.inventory
+    .filter((i) => (branchId === "all" || i.branchId === branchId)
+      && (i.qtyMilli <= i.minStockQtyMilli
+        || (i.expiresAt && new Date(i.expiresAt).getTime() - Date.now() < 48 * 3600e3)))
+    .slice(0, 5);
+  const qtyLabel = (i: typeof stockAlerts[number]) => {
+    const q = i.qtyMilli / 1000;
+    const unit = i.isIngredient ? (i.baseUnit ?? "") : i.sellBy === "KILO" ? "كيلو" : "قطعة";
+    return `${ar(Math.round(q * 10) / 10)} ${unit}`.trim();
+  };
+  const recent = data.recentSales
+    .filter((x) => branchId === "all" || x.branchId === branchId).slice(0, 5);
+  const saleTime = (iso: string) => new Intl.DateTimeFormat("ar-EG",
+    { hour: "numeric", minute: "2-digit", timeZone: "Africa/Cairo" }).format(new Date(iso));
 
   return (
-    <div className="flex flex-col gap-4">
-      {/* عنوان الصفحة + فلاتر كبسولة + فعل رئيسي */}
-      <div className="flex flex-wrap items-end gap-3 pt-1">
-        <div className="basis-full sm:basis-auto sm:flex-1 min-w-0">
-          <h1 className="display text-[34px] sm:text-[40px] font-black leading-[1.15]">حالة اليوم</h1>
-          <p className="text-grey mt-1">{data.todayLabel} · {branchName}
+    <div className="flex flex-col gap-8">
+      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-hairline pb-4">
+        <div>
+          <h1 className="display text-2xl font-bold leading-tight">حالة اليوم</h1>
+          <p className="text-grey text-sm mt-1 font-medium">{data.todayLabel} · {branchName}
             {data.demoData ? " · بيانات تجريبية" : ""}</p>
         </div>
         {role !== "FACTORY" ? (
-          <div className="flex items-center gap-2 flex-wrap">
-            <select aria-label="الفرع" value={branchId} onChange={(e) => setBranchId(e.target.value)}
-              className="!rounded-[10px] !h-11 bg-panel border !border-hairline font-semibold text-sm shadow-[var(--shadow-card)]">
-              <option value="all">كل الفروع</option>
-              {shops.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
-            <div className="flex bg-panel border border-hairline rounded-[10px] p-1 shadow-[var(--shadow-card)]" role="tablist" aria-label="اليوم">
-              {[["today", "اليوم"], ["yesterday", "أمس"]].map(([v, l]) => (
-                <button key={v} role="tab" aria-selected={day === v} onClick={() => setDay(v)}
-                  className={`h-9 px-5 rounded-[10px] text-sm font-bold transition-colors ${day === v
-                    ? "bg-accent text-onaccent" : "text-grey hover:text-ink"}`}>{l}</button>
-              ))}
-            </div>
+          <div className="flex items-center gap-2 bg-panel border border-hairline rounded-lg px-4 py-2 shadow-[var(--shadow-card)] shrink-0" role="tablist" aria-label="اليوم">
+            {[["today", "اليوم"], ["yesterday", "أمس"]].map(([v, l]) => (
+              <button key={v} role="tab" aria-selected={day === v} onClick={() => setDay(v)}
+                className={`px-3 py-1 rounded text-sm font-semibold transition-colors min-h-0 ${day === v
+                  ? "bg-[var(--c-active-bg)] text-[var(--c-active-fg)]" : "text-grey hover:text-ink"}`}>{l}</button>
+            ))}
           </div>
         ) : null}
-        <button onClick={() => go(role === "FACTORY" ? "production" : "pos")}
-          className="h-11 px-6 rounded-[10px] bg-accent text-onaccent font-bold shadow-sm hover:bg-accent transition-colors">
-          {role === "FACTORY" ? "الإنتاج" : "افتح الكاشير"}
-        </button>
-      </div>
+      </header>
 
-      {/* KPI */}
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
-        {role === "FACTORY" ? (<>
+      {/* رادار المشاكل — أهم ٣ قرارات دلوقتي */}
+      {radar.length ? (
+        <section aria-label="قرارات عاجلة">
+          <div className="flex items-center gap-2 mb-4"><TriangleAlert size={20} className="text-accent" /><h2 className="display text-lg font-bold">قرارات عاجلة</h2></div>
+          <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+            {radar.map((a) => (
+              <article key={a.id}
+                className="bg-panel border border-hairline border-s-4 border-s-accent rounded-lg shadow-[var(--shadow-card)] p-4 flex flex-col justify-between hover:shadow-md transition-shadow">
+                <div className="flex-1 min-w-0">
+                  <p className="font-bold text-base mb-1">{a.text}</p>
+                  <p className="text-sm text-grey mb-4 leading-relaxed font-medium">{a.meta}</p>
+                  {a.impactPiasters > 0
+                    ? <p className="font-bold text-accent mb-4">{egp(a.impactPiasters)} ج على المحك</p> : null}
+                </div>
+                <button onClick={() => go(a.screen as Screen)}
+                  className="w-full py-2.5 px-4 rounded border border-hairline bg-panel font-bold text-sm hover:bg-accent hover:text-onaccent transition-colors">
+                  {a.action}
+                </button>
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {/* إيرادات الفروع */}
+      {role !== "FACTORY" ? (
+        <section aria-label="إيرادات اليوم">
+          <div className="flex items-center gap-2 mb-4"><TrendingUp size={20} /><h2 className="display text-lg font-bold">إيرادات {day === "today" ? "اليوم" : "أمس"}</h2></div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <article className="bg-panel border border-hairline rounded-lg shadow-[var(--shadow-card)] p-4">
+              <p className="text-sm font-medium text-grey mb-1">إجمالي الإيرادات</p>
+              <b className="display block text-3xl font-bold text-accent mt-1 leading-none">{egp(sales)} ج</b>
+              {deltaPct != null ? (
+                <p className={`text-sm font-bold mt-2.5 ${deltaPct >= 0 ? "text-successdeep" : "text-danger"}`}>
+                  {deltaPct >= 0 ? "+" : "−"}{pct(Math.abs(deltaPct), 1)} عن {day === "today" ? "أمس" : "اليوم"}
+                </p>
+              ) : null}
+              <p className="text-sm text-grey mt-1">{ar(invoices)} فاتورة
+                {invoices ? ` · متوسط ${egp(Math.round(sales / Math.max(invoices, 1)))} ج` : ""}</p>
+            </article>
+            {scoped.map((b) => (
+              <button key={b.branchId} onClick={() => setBranchId(b.branchId)}
+                className="bg-panel border border-hairline rounded-lg shadow-[var(--shadow-card)] p-4 text-start min-h-0 hover:border-accent transition-colors">
+                <p className="text-sm font-semibold text-grey truncate">
+                  فرع {shops.find((x) => x.id === b.branchId)?.name ?? ""}
+                </p>
+                <b className="display block text-2xl font-bold mt-1 leading-none">
+                  {egp(day === "today" ? b.salesPiasters : b.yesterdayPiasters)} ج
+                </b>
+                <p className="text-sm text-grey mt-2.5">{ar(b.invoices)} فاتورة</p>
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <KpiCard icon={ChefHat} label="تشغيلات النهاردة" value={ar(runsToday)}
             sub={`هالك الفترة ${pct(data.owner.wastePct, 1)}`} tint="bg-peachsoft text-accent" />
           <KpiCard icon={TriangleAlert} label="هالك الفترة" value={pct(data.owner.wastePct, 1)}
@@ -212,99 +252,59 @@ export function Today({ data, branchId, setBranchId, day, setDay, go }: {
             sub={late ? `${ar(late)} متأخرة` : "مفيش متأخر"} tint="bg-peachsoft text-accent" />
           <KpiCard icon={Store} label="تحويلات مستنية" value={ar(pendingTransfers)}
             sub={pendingTransfers ? "مستنية اعتماد" : "مفيش مستني"} tint="bg-info-soft text-info" />
-        </>) : (<>
-          <KpiCard icon={Banknote} label={day === "today" ? "مبيعات اليوم" : "مبيعات أمس"}
-            value={`${egp(sales)} ج`}
-            delta={deltaPct != null ? `${deltaPct >= 0 ? "+" : "−"}${pct(Math.abs(deltaPct), 1)}` : undefined}
-            up={(deltaPct ?? 0) >= 0}
-            sub={day === "today" ? `أمس كانت ${egp(other)} ج` : `اليوم ${egp(other)} ج`}
-            tint="bg-peachsoft text-accent" />
-          <KpiCard icon={Receipt} label="الفواتير" value={ar(invoices)}
-            sub={invoices ? `متوسط الفاتورة ${egp(Math.round(sales / Math.max(invoices, 1)))} ج` : "لسه مفيش فواتير"}
-            tint="bg-info-soft text-info" />
-          <KpiCard icon={CakeSlice} label="تورت مفتوحة" value={ar(openCakes.length)}
-            delta={late ? `${ar(late)} متأخرة` : undefined} up={false}
-            sub={late ? "محتاجة متابعة دلوقتي" : "كله ماشي في معاده"}
-            tint="bg-peachsoft text-accent" />
-          <KpiCard icon={Store} label="الأدراج دلوقتي" value={`${egp(drawer)} ج`}
-            sub={`${ar(data.shifts.filter((x) => x.status === "OPEN").length)} وردية مفتوحة`}
-            tint="bg-successsoft text-successdeep" />
-        </>)}
-      </div>
-
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px] gap-4 items-start">
-        <div className="flex flex-col gap-4 min-w-0">
-          {role !== "FACTORY" ? (
-            <section className="bg-panel border border-hairline rounded-xl shadow-[var(--shadow-card)] p-5 sm:p-6">
-              <div className="flex flex-wrap items-start gap-3">
-                <div className="flex-1 min-w-0">
-                  <h2 className="display text-[22px] font-black leading-tight">تقدم البيع</h2>
-                  <p className="text-sm text-grey mt-0.5">النهاردة لحد دلوقتي، ساعة بساعة</p>
-                </div>
-                <span className="badge badge-accent">أعلى ساعة {egp(peak)} ج</span>
-              </div>
-              <div className="mt-4 relative">
-                {peak === 0 ? (
-                  <p className="absolute inset-0 grid place-items-center text-grey font-semibold">
-                    لسه مفيش بيع متسجل النهاردة
-                  </p>
-                ) : null}
-                <Sparkline points={data.hourly.map((v) => Math.max(1, v / 100))}
-                  id="today-spark" height={190} currentHourDot />
-              </div>
-              <div className="flex justify-between mt-2 text-xs text-faint font-semibold">
-                {["٨ ص", "١٠", "١٢", "٢", "٤", "٦", "٨ م"].map((d) => <span key={d}>{d}</span>)}
-              </div>
-            </section>
-          ) : null}
-          <Decisions data={data} go={go} />
         </div>
+      )}
 
-        {/* بانل جانبي دافي */}
-        <aside className="rounded-xl p-4 sm:p-5 flex flex-col gap-3 border border-hairline bg-panel">
-          <div className="px-1.5 pt-1">
-            <h2 className="display text-[22px] font-black leading-tight">حالة الشغل</h2>
-            <p className="text-sm text-grey mt-0.5">{branchName} · {data.todayLabel}</p>
+      {/* آخر معاملات + تنبيهات مخزون */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
+        <section className="lg:col-span-2 min-w-0">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="display text-lg font-bold">آخر ٥ معاملات</h2>
+            <button onClick={() => go("pos")} className="text-accent text-sm font-bold hover:underline flex items-center gap-1 min-h-0">عرض الكل<ChevronLeft size={16} className="ltr:rotate-180" /></button>
           </div>
-          <section className="bg-panel2 rounded-xl p-5 border border-hairline">
-            <ul className="flex flex-col gap-4">
-              {workRows.map((r) => (
-                <li key={r.label}>
-                  <div className="flex items-baseline gap-2">
-                    <span className="flex-1 font-bold">{r.label}</span>
-                    <b className="text-xl font-black">{ar(r.value)}</b>
-                  </div>
-                  <div className="h-2 rounded-full bg-panel2 mt-2 overflow-hidden" aria-hidden>
-                    <i className={`block h-full rounded-full ${r.danger ? "bg-danger" : "bg-accent"}`}
-                      style={{ width: `${Math.min(100, (r.value / r.max) * 100)}%` }} />
-                  </div>
-                  <p className={`text-sm mt-1.5 ${r.danger ? "text-danger font-semibold" : "text-grey"}`}>{r.meta}</p>
-                </li>
-              ))}
-            </ul>
-          </section>
-          <section className="bg-panel rounded-xl p-2 border border-hairline">
-            <h3 className="px-3.5 pt-3 pb-1 font-black">روح على طول</h3>
-            <ul>
-              {links.map((l) => (
-                <li key={l.screen}>
-                  <button onClick={() => go(l.screen)}
-                    className="w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl text-start hover:bg-panel2 transition-colors min-h-0">
-                    <span aria-hidden className="grid place-items-center w-9 h-9 rounded-full bg-peachsoft text-accent shrink-0">
-                      <l.icon size={16} strokeWidth={2} />
-                    </span>
+          <div className="bg-panel border border-hairline rounded-lg overflow-hidden shadow-[var(--shadow-card)]">
+          {recent.length ? (
+            <div className="table-scroll">
+              <table>
+                <thead><tr><th>الوقت</th><th>الفرع</th><th>الطلب</th><th>المبلغ</th></tr></thead>
+                <tbody>
+                  {recent.map((x) => (
+                    <tr key={x.id}>
+                      <td className="whitespace-nowrap">{saleTime(x.createdAt)}</td>
+                      <td className="font-semibold">{shops.find((b) => b.id === x.branchId)?.name ?? "—"}</td>
+                      <td>{x.lines.map((l) => l.productName).slice(0, 2).join("، ") || x.code}</td>
+                      <td className="font-black whitespace-nowrap">{egp(x.totalPiasters)} ج</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : <Empty>لسه مفيش معاملات النهاردة.</Empty>}
+          </div>
+        </section>
+
+        <section className="min-w-0">
+          <div className="flex items-center gap-2 mb-4"><TriangleAlert size={20} className="text-accent" /><h2 className="display text-lg font-bold">تنبيهات المخزون</h2></div>
+          <div className="bg-panel border border-hairline rounded-lg shadow-[var(--shadow-card)] overflow-hidden p-2">
+            {stockAlerts.length ? (
+              <ul className="divide-y divide-hairline">
+                {stockAlerts.map((i) => (
+                  <li key={i.id} className="flex items-center gap-3 py-3 px-3 hover:bg-porcelain rounded-md transition-colors">
                     <span className="flex-1 min-w-0">
-                      <span className="block font-bold leading-snug">{l.label}</span>
-                      <span className="block text-sm text-grey truncate">{l.meta}</span>
+                      <b className="block truncate">{qtyLabel(i)} {i.itemName}</b>
+                      <span className="block text-sm text-grey truncate">{i.branchName}</span>
                     </span>
-                    <ArrowLeft size={17} className="text-faint shrink-0 ltr:rotate-180" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        </aside>
+                    <button onClick={() => go("inventory")}
+                      className="text-accent font-bold text-sm shrink-0 min-h-0 p-1.5 px-3 rounded border border-transparent hover:border-accent transition-colors">طلب</button>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-sm text-grey py-3 px-3">المخزون تمام، مفيش تنبيهات.</p>}
+          </div>
+        </section>
       </div>
+
+      <Decisions data={data} go={go} />
     </div>
   );
 }

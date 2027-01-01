@@ -70,7 +70,7 @@ export default function LoginForm({ demoRoles = [], needsBootstrap }:
             <FullscreenButton />
             <LanguageToggle />
             <button type="button" onClick={toggleTheme} aria-label="تبديل الثيم" title={theme === "dark" ? "الوضع الفاتح" : "الوضع الغامق"}
-              className="h-[54px] w-[54px] rounded-[10px] grid place-items-center bg-panel text-grey ds-elev-card hover:text-ink">
+              className="h-[54px] w-[54px] rounded-lg grid place-items-center bg-panel text-grey ds-elev-card hover:text-ink">
               {theme === "dark" ? <Sun size={24} /> : <Moon size={24} />}
             </button>
           </span>
@@ -93,7 +93,7 @@ export default function LoginForm({ demoRoles = [], needsBootstrap }:
           <span className="block text-lg font-semibold text-grey">الرقم السري</span>
           <div className="flex gap-3.5 h-14 items-center mt-2" aria-label="الرقم المدخل">
             {Array.from({ length: Math.max(4, pin.length) }).map((_, i) => (
-              <i key={i} className={`w-[18px] h-[18px] rounded-[10px] ${pin.length > i ? "bg-accent" : "bg-faint/40"}`} />
+              <i key={i} className={`w-[18px] h-[18px] rounded-lg ${pin.length > i ? "bg-accent" : "bg-faint/40"}`} />
             ))}
           </div>
           {error ? <p role="alert" className="text-lg font-semibold text-danger min-h-7 leading-relaxed">{error}</p>

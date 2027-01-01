@@ -17,8 +17,8 @@ export default function Loading() {
         <div className="facts mt-8">
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className="fact">
-              <span className="block h-[18px] w-1/2 rounded-[10px] bg-panel2 animate-pulse" />
-              <b className="block h-[28px] w-3/4 rounded-[10px] bg-panel2 animate-pulse" />
+              <span className="block h-[18px] w-1/2 rounded-lg bg-panel2 animate-pulse" />
+              <b className="block h-[28px] w-3/4 rounded-lg bg-panel2 animate-pulse" />
             </div>
           ))}
         </div>

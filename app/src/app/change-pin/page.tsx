@@ -53,7 +53,7 @@ export default function ChangePinPage() {
           <span className="flex items-center gap-2.5 shrink-0">
             <LanguageToggle />
             <button type="button" onClick={toggleTheme} aria-label="تبديل الثيم" title={theme === "dark" ? "الوضع الفاتح" : "الوضع الغامق"}
-              className="h-[54px] w-[54px] rounded-[10px] grid place-items-center bg-panel text-grey ds-elev-card hover:text-ink">
+              className="h-[54px] w-[54px] rounded-lg grid place-items-center bg-panel text-grey ds-elev-card hover:text-ink">
               {theme === "dark" ? <Sun size={24} /> : <Moon size={24} />}
             </button>
           </span>

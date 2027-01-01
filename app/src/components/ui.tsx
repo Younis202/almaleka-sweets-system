@@ -6,15 +6,17 @@ import type { ReactNode } from "react";
 import { Ellipsis } from "lucide-react";
 import { ar } from "@/lib/format";
 
-export function PageHeader({ sub, actions }: {
+export function PageHeader({ title, sub, actions }: {
   title: string; sub?: string; actions?: ReactNode;
 }) {
   /* العنوان نفسه في هيدر الـshell — هنا السطر الفرعي والأكشنز بس،
      عشان العنوان ما يتكررش مرتين في نفس الشاشة. */
-  if (!sub && !actions) return null;
   return (
-    <header className="flex flex-wrap items-center justify-between gap-3 mb-5">
-      {sub ? <p className="text-sm text-grey">{sub}</p> : <span />}
+    <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-hairline pb-4 mb-8">
+      <div>
+        <h1 className="display text-2xl font-bold leading-tight">{title}</h1>
+        {sub ? <p className="text-sm text-grey mt-1 font-medium">{sub}</p> : null}
+      </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </header>
   );
@@ -24,7 +26,7 @@ export function Section({ title, sub, actions, children, className = "" }: {
   title?: string; sub?: string; actions?: ReactNode; children: ReactNode; className?: string;
 }) {
   return (
-    <section className={`card p-5 ${className}`}>
+    <section className={`card p-4 ${className}`}>
       {title ? (
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
@@ -65,7 +67,7 @@ export function DataTable({ head, children, empty }: {
   head: string[]; children: ReactNode; empty?: string;
 }) {
   return (
-    <div className="table-scroll -mx-5 sm:-mx-6 px-5 sm:px-6">
+    <div className="table-scroll -mx-4 px-4">
       <table>
         <thead><tr>{head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
         <tbody>{children}</tbody>

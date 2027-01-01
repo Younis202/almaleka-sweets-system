@@ -26,7 +26,7 @@ export default function FullscreenButton({ rail = false }: { rail?: boolean }) {
   // as a fullscreen toggle.
   const cls = rail
     ? "rounded-[3px] grid place-items-center bg-panel2 text-grey hover:text-ink shrink-0"
-    : "h-[54px] w-[54px] rounded-[10px] grid place-items-center bg-panel text-grey ds-elev-card hover:text-ink shrink-0";
+    : "h-[54px] w-[54px] rounded-lg grid place-items-center bg-panel text-grey ds-elev-card hover:text-ink shrink-0";
   const act = async () => {
     if (install && !fs) { await install.prompt(); const c = await install.userChoice; if (c.outcome === "accepted") setInstall(null); return; }
     try {

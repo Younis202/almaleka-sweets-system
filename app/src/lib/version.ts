@@ -1,5 +1,5 @@
 /** مؤشر نسخة صغير: يونس يتأكد بعينه إنه على آخر نسخة بعد pull.
  *  يترفع مع كل جولة بتتوزع. APP_BUILD رقم ASCII لفحص الكاش القديم:
  *  أي متصفح شايل كود عميل من نسخة أقدم بيتصلّح لوحده (layout). */
-export const APP_VERSION = "٨٥";
-export const APP_BUILD = "85";
+export const APP_VERSION = "٨٧";
+export const APP_BUILD = "87";

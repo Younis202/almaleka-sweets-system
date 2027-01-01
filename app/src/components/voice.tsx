@@ -1260,13 +1260,12 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
   return <div className="relative">
     <button ref={triggerRef} onClick={toggle} aria-label={L("اتكلم", "Speak")} title={L("اتكلم", "Speak")}
       aria-expanded={open} aria-haspopup="dialog" aria-controls="voice-dialog"
-      className="flex items-center gap-2.5 h-11 ps-1.5 pe-2 min-[431px]:pe-5 rounded-[10px] text-[15px] font-bold bg-accent text-onaccent shadow-sm hover:bg-accentlight transition-colors focus-visible:outline-4 focus-visible:outline-offset-2">
-      <span className="w-8 h-8 rounded-[10px] bg-white/18 grid place-items-center shrink-0"><Mic size={21} /></span>
-      <span className="max-[430px]:hidden">{L("اتكلم", "Speak")}</span>
+      className="fixed bottom-6 left-6 z-50 w-14 h-14 rounded-full bg-accent text-onaccent shadow-lg grid place-items-center hover:opacity-90 transition-transform hover:scale-105 active:scale-95 focus-visible:outline-4 focus-visible:outline-offset-2">
+      <Mic size={24} /><span className="sr-only">{L("اتكلم", "Speak")}</span>
     </button>
     {open && <div aria-hidden onClick={() => close()} className="fixed inset-0 z-30 bg-black/45" />}
     {open && <div ref={dialogRef} id="voice-dialog" role="dialog" aria-modal="true" aria-label={L("الصوت", "Voice")}
-      className="fixed inset-x-2.5 top-2.5 sm:inset-x-3 sm:top-[96px] lg:inset-x-auto lg:left-1/2 lg:-translate-x-1/2 lg:top-[92px] z-40 w-auto lg:w-[1160px] max-w-none lg:max-w-[calc(100vw-48px)] max-h-[calc(100dvh-20px)] sm:max-h-[calc(100dvh-120px)] lg:max-h-[calc(100dvh-120px)] overflow-y-auto scroll-thin bg-porcelain text-ink rounded-[3px] sm:rounded-[3px] ds-elev-modal p-3.5 sm:p-6">
+      className="fixed inset-x-2.5 top-2.5 sm:inset-x-3 sm:top-6 lg:inset-x-auto lg:left-1/2 lg:-translate-x-1/2 lg:top-6 z-40 w-auto lg:w-[1160px] max-w-none lg:max-w-[calc(100vw-48px)] max-h-[calc(100dvh-20px)] sm:max-h-[calc(100dvh-120px)] lg:max-h-[calc(100dvh-120px)] overflow-y-auto scroll-thin bg-porcelain text-ink rounded-[3px] sm:rounded-[3px] ds-elev-modal p-3.5 sm:p-6">
       <div className="flex flex-wrap items-center px-3 pb-5 gap-x-4 gap-y-3">
         <span className="text-2xl font-bold whitespace-nowrap">{L("الصوت", "Voice")}</span>
         <div className="ms-auto flex items-center gap-2" role="group" aria-label={L("لغة الكلام", "Speech language")}>
@@ -1316,7 +1315,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
 
         {/* التأكيد الغامق يظهر وقت التنفيذ بس — غير كده أمثلة شغل */}
         {(choices.length > 0 || actionable) ? <section className="bg-night text-nighttext rounded-[3px] px-5 sm:px-8 py-7 sm:py-8 flex flex-col">
-          <span className="self-start px-5 py-2 rounded-[10px] bg-white/12 text-base font-semibold">{L("تأكيد قبل التنفيذ", "Confirm before it runs")}</span>
+          <span className="self-start px-5 py-2 rounded-lg bg-white/12 text-base font-semibold">{L("تأكيد قبل التنفيذ", "Confirm before it runs")}</span>
           {choices.length ? <>
             <p className="mt-8 text-3xl font-bold leading-snug">{answer || L("قصدك أنهي واحد؟", "Which one?")}</p>
             <div className="flex flex-col gap-3 mt-6">
