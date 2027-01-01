@@ -506,26 +506,41 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
     } finally { release(); }
   };
 
-  const methodLabel = (m: string) => m === "CASH" ? "كاش" : m === "CARD" ? "فيزا" : m === "CREDIT" ? "رصيد عميل" : "محفظة";
+  const methodLabel = (m: string) => formatLocale() === "en"
+    ? m === "CASH" ? "Cash" : m === "CARD" ? "Card" : m === "CREDIT" ? "Customer balance" : "Wallet"
+    : m === "CASH" ? "كاش" : m === "CARD" ? "فيزا" : m === "CREDIT" ? "رصيد عميل" : "محفظة";
   const printReceipt = (r: NonNullable<typeof receipt>) => {
+    const en = formatLocale() === "en";
     const esc = (x: string) => x.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
-    const rows = r.lines.map((l) => `<tr><td>${esc(l.name)}<br><small>${esc(l.qty)}</small></td><td>${egp(l.amount)} ج</td></tr>`).join("");
-    const pays = r.payments.map((x) => `<tr><td>${methodLabel(x.method)}</td><td>${egp(x.amount)} ج</td></tr>`).join("");
+    const cur = en ? "EGP" : "ج";
+    const rows = r.lines.map((l) => `<tr><td>${esc(l.name)}<br><small>${esc(l.qty)}</small></td><td>${egp(l.amount)} ${cur}</td></tr>`).join("");
+    const pays = r.payments.map((x) => `<tr><td>${methodLabel(x.method)}</td><td>${egp(x.amount)} ${cur}</td></tr>`).join("");
+    // نافذة الطباعة مستند منفصل: بننقلها @font-face المضمّنة نفسها
+    // (Inter للإنجليزي وPlex Arabic للعربي) فالإيصال ما يقعش على خط نظام.
+    const faces: string[] = [];
+    for (const sheet of document.styleSheets) {
+      try {
+        for (const rule of sheet.cssRules)
+          if (rule instanceof CSSFontFaceRule && /Inter Variable|IBM Plex Sans Arabic/.test(rule.style.fontFamily))
+            faces.push(rule.cssText);
+      } catch { /* ورقة من أصل تاني — تتخطى */ }
+    }
     const w = window.open("", "_blank", "width=360,height=640");
     if (!w) { notify("المتصفح منع نافذة الطباعة", true); return; }
-    w.document.write(`<html dir="rtl" lang="ar"><head><title>إيصال ${esc(r.code)}</title><style>
-      @page{size:80mm auto;margin:4mm} body{font-family:"IBM Plex Sans Arabic",sans-serif;width:72mm;margin:0 auto;color:#111827}
-      h1{font-size:22px;text-align:center;margin:4px 0;color:#8B1A2F} .c{text-align:center;color:#6B7280;font-size:13px}
-      table{width:100%;border-collapse:collapse;font-size:15px} td{padding:5px 0;border-bottom:2px solid #E5E7EB} td:last-child{text-align:left;font-weight:700}
+    w.document.write(`<html dir="${en ? "ltr" : "rtl"}" lang="${en ? "en" : "ar"}"><head><title>${en ? "Receipt" : "إيصال"} ${esc(r.code)}</title><style>
+      ${faces.join("\n")}
+      @page{size:80mm auto;margin:4mm} body{font-family:${en ? '"Inter Variable","IBM Plex Sans Arabic"' : '"IBM Plex Sans Arabic","Inter Variable"'},sans-serif;font-variant-numeric:tabular-nums;width:72mm;margin:0 auto;color:#111827}
+      h1{font-size:22px;text-align:center;margin:4px 0;color:#8B1A2F;letter-spacing:${en ? "-.02em" : "0"}} .c{text-align:center;color:#6B7280;font-size:13px}
+      table{width:100%;border-collapse:collapse;font-size:15px} td{padding:5px 0;border-bottom:2px solid #E5E7EB} td:last-child{text-align:end;font-weight:700}
       .tot{font-size:20px;font-weight:800} small{color:#6B7280}</style></head><body>
-      <h1>حلواني الملكة</h1><p class="c">${esc(branch.name)} · ${ar(r.code)}<br>${new Date().toLocaleString("ar-EG")}</p>
+      <h1>${en ? "Almaleka Sweets" : "حلواني الملكة"}</h1><p class="c">${esc(branch.name)} · ${ar(r.code)}<br>${new Date().toLocaleString(en ? "en-GB" : "ar-EG")}</p>
       <table>${rows}
-      <tr><td>المجموع</td><td>${egp(r.subtotal)} ج</td></tr>
-      ${r.discount ? `<tr><td>خصم</td><td>−${egp(r.discount)} ج</td></tr>` : ""}
-      <tr class="tot"><td>الإجمالي</td><td>${egp(r.total)} ج</td></tr>${pays}
-      ${r.paid ? `<tr><td>المستلم كاش</td><td>${egp(r.paid)} ج</td></tr><tr><td>الباقي</td><td>${egp(r.change)} ج</td></tr>` : ""}
-      ${r.customerName ? `<tr><td>العميل</td><td>${esc(r.customerName)}</td></tr><tr><td>نقاط اتكسبت</td><td>${ar(r.pointsEarned ?? 0)}</td></tr>` : ""}
-      </table><p class="c">نورتونا — الملكة</p>
+      <tr><td>${en ? "Subtotal" : "المجموع"}</td><td>${egp(r.subtotal)} ${cur}</td></tr>
+      ${r.discount ? `<tr><td>${en ? "Discount" : "خصم"}</td><td>−${egp(r.discount)} ${cur}</td></tr>` : ""}
+      <tr class="tot"><td>${en ? "Total" : "الإجمالي"}</td><td>${egp(r.total)} ${cur}</td></tr>${pays}
+      ${r.paid ? `<tr><td>${en ? "Cash received" : "المستلم كاش"}</td><td>${egp(r.paid)} ${cur}</td></tr><tr><td>${en ? "Change" : "الباقي"}</td><td>${egp(r.change)} ${cur}</td></tr>` : ""}
+      ${r.customerName ? `<tr><td>${en ? "Customer" : "العميل"}</td><td>${esc(r.customerName)}</td></tr><tr><td>${en ? "Points earned" : "نقاط اتكسبت"}</td><td>${ar(r.pointsEarned ?? 0)}</td></tr>` : ""}
+      </table><p class="c">${en ? "Thank you — Almaleka" : "نورتونا — الملكة"}</p>
       <script>window.onload=()=>window.print()<\/script></body></html>`);
     w.document.close();
     // أمر ESC/POS جاهز للطابعة الحرارية عند توصيلها (الدرج بيفتح مع الكاش)

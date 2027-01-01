@@ -1,8 +1,9 @@
 @import "tailwindcss";
 /* الملكة ٨٥ — لوحة تشغيلية رصينة (ojo.art): رمادي تقني #F3F4F6، أبيض نقي، فحم، قرمزي داكن #8B1A2F للعلامة والعاجل بس. الوردي في التورت/العربون بس كمؤشر منتج.
    فاتح = Geopulse بورسلين بانلز بيضا بلا حدود. غامق/مالك = TraceRocket بانلز ملزقة هيرلاين.
-   العناوين Thmanyah Serif Display إن وُجد على الجهاز (ترخيصه يمنع إعادة توزيع ملفاته)
-   ثم Amiri المضمّن base64 في fonts.css (OFL، صفر dependency) وTimes إنجليزي. الأكواد Helvetica Neue Light. الجسم Plex. */
+   العربي: عناوين Thmanyah Serif Display المضمّن base64 في fonts.css، جسم IBM Plex Sans Arabic.
+   الإنجليزي كله Inter Variable المضمّن base64 في fonts-en.css (OFL): عناوين وجسم وأرقام وأكواد —
+   صفر سيريف وصفر خط نظام في وضع الإنجليزي. */
 :root{
  --c-teal:#8B1A2F; --c-teal-deep:#641423; --c-teal-mid:#A62640;
  --c-peach:#E3B7C2; --c-peach-soft:#F0F1F3; --c-peach-deep:#8B1A2F; --c-cake:#E3B7C2; --c-cake-soft:#F9ECEF;
@@ -27,8 +28,8 @@
  --shadow-card:0 1px 2px 0 rgb(0 0 0/.05);
  --shadow-pop:0 8px 24px rgb(17 24 39/.14);
  --shadow-modal:0 24px 64px rgb(17 24 39/.28);
- --font-display:"Thmanyah Serif Display","Times New Roman",Times,"Amiri",serif;
- --font-code:"Helvetica Neue",Helvetica,Arial,sans-serif;
+ --font-display:"Thmanyah Serif Display","IBM Plex Sans Arabic",serif;
+ --font-code:"IBM Plex Sans Arabic",system-ui,sans-serif;
 }
 [data-theme="dark"],.zone-dark{
  --c-canvas:#0F1115; --c-surface:#171B22; --c-muted:#1F242E;
@@ -69,7 +70,14 @@
  --text-3xl:30px; --text-3xl--line-height:1.25;
  --radius-lg:8px; --radius-xl:8px; --radius-2xl:8px;
 }
-[dir="ltr"]{--font-sans:"IBM Plex Sans","IBM Plex Sans Arabic",system-ui,sans-serif}
+/* الإنجليزي: Inter واحد لكل حاجة — عناوين وجسم وجداول وأزرار ومدخلات
+   ومودالات وصوت وأرقام عرض وأكواد. العربي اللي يظهر كبيانات جوه الإنجليزي
+   يقع على Plex Arabic، وثمانية ما يلمسش حرف إنجليزي تاني. */
+[dir="ltr"]{
+ --font-sans:"Inter Variable","IBM Plex Sans Arabic",system-ui,sans-serif;
+ --font-display:"Inter Variable","IBM Plex Sans Arabic",system-ui,sans-serif;
+ --font-code:"Inter Variable","IBM Plex Sans Arabic",system-ui,sans-serif;
+}
 @layer base{
  html,body{min-height:100%;overflow-x:clip}
  body{font-family:var(--font-sans);font-size:14px;line-height:1.6;font-variant-numeric:tabular-nums;
@@ -87,7 +95,7 @@
  dl,dt,dd{margin:0} dt{color:var(--c-grey);font-size:13px} dd{font-weight:700}
  hr{border:0;height:1px;background:var(--c-line)}
  img,svg{display:block;max-width:100%}
- code,[data-code]{font-family:var(--font-code);font-weight:300;letter-spacing:.02em}
+ code,[data-code]{font-family:var(--font-code);font-weight:500;letter-spacing:.01em;font-variant-numeric:tabular-nums}
  button{cursor:pointer;min-height:44px;transition:background-color .12s,color .12s,border-color .12s}
  button:disabled{cursor:not-allowed}
  button,input,select,textarea{font:inherit;color:inherit}

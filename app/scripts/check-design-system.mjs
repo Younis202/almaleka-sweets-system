@@ -55,6 +55,8 @@ for (const f of files) {
     ? hex.filter((h) => !["#111827", "#8b1a2f", "#6b7280", "#e5e7eb"].includes(h.toLowerCase()))
     : f.endsWith("layout.tsx")
       ? hex.filter((h) => h.toLowerCase() !== "#8b1a2f")
+    : f.endsWith("global-error.tsx")
+      ? hex.filter((h) => !["#f3f4f6", "#1a1a1a", "#8b1a2f", "#4b5563", "#ffffff"].includes(h.toLowerCase()))
       : hex;
   if (allowed.length) bad.push(`${f}: hex مرمي ${allowed.join(" ")} — استخدم توكن لون`);
 }

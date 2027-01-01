@@ -3,11 +3,8 @@ import "@fontsource/ibm-plex-sans-arabic/400.css";
 import "@fontsource/ibm-plex-sans-arabic/500.css";
 import "@fontsource/ibm-plex-sans-arabic/600.css";
 import "@fontsource/ibm-plex-sans-arabic/700.css";
-import "@fontsource/ibm-plex-sans/400.css";
-import "@fontsource/ibm-plex-sans/500.css";
-import "@fontsource/ibm-plex-sans/600.css";
-import "@fontsource/ibm-plex-sans/700.css";
-import "./fonts.css"; /* Thmanyah مضمّن base64 (OFL) — صفر dependency، pull لوحده يشتغل. */
+import "./fonts.css"; /* Thmanyah مضمّن base64 — صفر dependency، pull لوحده يشتغل. */
+import "./fonts-en.css"; /* Inter Variable مضمّن base64 (OFL) — خط الإنجليزي كله، pull لوحده يشتغل. */
 import "./globals.css";
 import { cookies } from "next/headers";
 import { I18nProvider } from "@/lib/i18n";
