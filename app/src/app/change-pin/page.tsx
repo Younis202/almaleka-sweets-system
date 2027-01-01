@@ -19,7 +19,7 @@ export default function ChangePinPage() {
   const [pending, start] = useTransition();
   const [theme, setTheme] = useState<"light" | "dark">("light");
   useEffect(() => { const t = localStorage.getItem("almaleka-theme"); if (t === "dark" || t === "light") setTheme(t); }, []);
-  const toggleTheme = () => setTheme((v) => { const n = v === "light" ? "dark" : "light"; localStorage.setItem("almaleka-theme", n); return n; });
+  const toggleTheme = () => setTheme((v) => { const n = v === "light" ? "dark" : "light"; localStorage.setItem("almaleka-theme", n); document.documentElement.dataset.theme = n; document.cookie = `almaleka-theme=${n};path=/;max-age=31536000;samesite=lax`; return n; });
   const { current, next, confirm } = values;
   const set = (f: Field, v: string) => { setError(""); setValues((s) => ({ ...s, [f]: pinDigits(v) })); };
   const press = (d: string) => set(active, (values[active] + d).slice(0, 8));
@@ -35,7 +35,7 @@ export default function ChangePinPage() {
     ["next", "الرقم الجديد (٤–٨ أرقام)"],
     ["confirm", "تأكيد الرقم الجديد"],
   ];
-  const keyCls = "h-[clamp(58px,8vh,84px)] bg-panel rounded-[3px] text-3xl font-bold ds-elev-card hover:bg-peachsoft disabled:opacity-40";
+  const keyCls = "h-[clamp(58px,8vh,84px)] bg-panel border border-hairline rounded-lg text-3xl font-bold ds-elev-card hover:bg-peachsoft";
   return (
     <div data-theme={theme} className="relative min-h-[100dvh] lg:h-screen grid grid-cols-1 lg:grid-cols-2 bg-porcelain lg:overflow-hidden text-ink">
       <section className="bg-brand text-nighttext px-6 sm:px-10 2xl:px-16 py-5 lg:py-8 2xl:py-12 flex flex-col">
@@ -65,7 +65,7 @@ export default function ChangePinPage() {
               <input type="password" inputMode="numeric" value={values[f]}
                 onChange={(e) => set(f, e.target.value)} onFocus={() => setActive(f)}
                 aria-label={label} placeholder="••••"
-                className={`w-full h-[72px] px-7 rounded-[3px] bg-panel ds-elev-card outline-none text-2xl font-bold tracking-[.35em] placeholder:text-faint ${active === f ? "ring-[3px] ring-accentlight/60" : ""}`} />
+                className={`w-full h-[72px] px-7 rounded-lg bg-panel ds-elev-card outline-none text-2xl font-bold tracking-[.35em] placeholder:text-grey ${active === f ? "ring-[3px] ring-accentlight/60" : ""}`} />
             </label>
           ))}
         </div>
@@ -73,13 +73,13 @@ export default function ChangePinPage() {
           : <p className="min-h-7 mt-5 text-lg text-grey">{pending ? "بيحفظ…" : ""}</p>}
         <div className="grid grid-cols-3 gap-4 mt-2">
           {["1","2","3","4","5","6","7","8","9"].map((d) => (
-            <button key={d} onClick={() => press(d)} disabled={pending} className={keyCls}>{ar(d)}</button>
+            <button key={d} onClick={() => press(d)} disabled={pending} title={(pending) ? "بيتنفذ دلوقتي" : undefined} className={keyCls}>{ar(d)}</button>
           ))}
-          <button onClick={() => set(active, values[active].slice(0, -1))} disabled={pending}
-            className="h-[clamp(58px,8vh,84px)] bg-panel rounded-[3px] text-[clamp(20px,5vw,26px)] font-bold ds-elev-card hover:bg-peachsoft disabled:opacity-40">مسح</button>
-          <button onClick={() => press("0")} disabled={pending} className={keyCls}>{ar(0)}</button>
-          <button onClick={submit} disabled={pending || !current || !next || !confirm}
-            className="h-[clamp(58px,8vh,84px)] bg-accent text-onaccent rounded-[3px] ds-press text-[clamp(20px,5vw,26px)] font-bold hover:bg-accentlight disabled:hover:bg-accent disabled:opacity-40">
+          <button onClick={() => set(active, values[active].slice(0, -1))} disabled={pending} title={(pending) ? "بيتنفذ دلوقتي" : undefined}
+            className="h-[clamp(58px,8vh,84px)] bg-panel border border-hairline rounded-lg text-[clamp(20px,5vw,26px)] font-bold ds-elev-card hover:bg-peachsoft">مسح</button>
+          <button onClick={() => press("0")} disabled={pending} title={(pending) ? "بيتنفذ دلوقتي" : undefined} className={keyCls}>{ar(0)}</button>
+          <button onClick={submit} disabled={pending || !current || !next || !confirm} title={(pending || !current || !next || !confirm) ? "كمّل البيانات المطلوبة الأول" : undefined}
+            className="h-[clamp(58px,8vh,84px)] bg-accent text-onaccent rounded-lg ds-press text-[clamp(20px,5vw,26px)] font-bold hover:bg-accentlight disabled:hover:bg-accent disabled:bg-panel2 disabled:text-grey">
             {pending ? "بيحفظ…" : "حفظ"}</button>
         </div>
       </section>

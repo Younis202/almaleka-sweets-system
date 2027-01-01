@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db, dbReady } from "@/lib/infra/db";
-import { currentUser, pinGateBlocked, safeErrorMessage } from "@/lib/infra/auth";
+import { consumeRateLimit, currentUser, pinGateBlocked, safeErrorMessage } from "@/lib/infra/auth";
 import { syncOfflineSales } from "@/lib/infra/services";
 
 function originOk(req: Request): boolean {
@@ -18,7 +18,12 @@ export async function POST(req: Request) {
   const user = await currentUser();
   if (!user) return NextResponse.json({ ok: false, error: "لازم تسجل دخول" }, { status: 401 });
   if (pinGateBlocked(user)) return NextResponse.json({ ok: false, error: "غيّر الرقم المؤقت الأول" }, { status: 403 });
+  // حد معدل لكل مستخدم: دفعات ٥٠ فاتورة، ١٢٠ دفعة/١٠ دقايق = ٦٠٠٠
+  // فاتورة — فوق أي طابور حقيقي، وبيقفل إغراق dead-letter/المعالج.
   try {
+    if (!(await consumeRateLimit(`sync:${user.id}`, 120)))
+      return NextResponse.json({ ok: false, error: "مزامنات كتير ورا بعض — استنى شوية وحاول تاني" },
+        { status: 429, headers: { "retry-after": "600" } });
     await dbReady();
     const raw = await req.text();
     if (raw.length > 512_000) return NextResponse.json({ ok: false, error: "الطلب كبير زيادة" }, { status: 413 });

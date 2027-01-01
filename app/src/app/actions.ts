@@ -4,7 +4,8 @@ import { headers } from "next/headers";
 import { db, dbReady } from "@/lib/infra/db";
 import {
   clearLoginFailures, createSession, currentUser, destroySession, hashPin,
-  consumeRateLimit, pinFingerprint, pinGateBlocked, revokeStepUpGrants, safeErrorMessage,
+  consumeRateLimit, consumeRateLimitCount, loginDelayMs, messageVisibleTo,
+  pinFingerprint, pinGateBlocked, revokeStepUpGrants, safeErrorMessage,
   verifyPin, weakPin,
   createStepUpGrant, consumeStepUpGrant, consumeStepUpGrantApprover, assertNotDemoInProduction,
   withGrantScope, setGrantOperationKey, restoreTrackedGrants,
@@ -14,6 +15,7 @@ import { canonicalDeviceKey } from "@/lib/infra/offline";
 import * as svc from "@/lib/infra/services";
 import { writeAudit } from "@/lib/infra/audit";
 import { assertCan, canManageUser, managerApprovalHash, normalizeName, ROLES } from "@/lib/domain/core";
+import { loadSnapshot, type DecisionInputsBundle } from "@/lib/infra/queries";
 
 export type ActionResult = { ok: true; message?: string; token?: string } | { ok: false; error: string };
 const fail = (e: unknown): ActionResult => ({ ok: false, error: safeErrorMessage(e) });
@@ -53,11 +55,41 @@ export async function loginAction(identifier: string, pin: string): Promise<Acti
     const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim().slice(0, 64) || "local";
     const key = `login:${id.toLowerCase()}:${ip}`;
     const idKey = `login:${id.toLowerCase()}`;
-    // الحجز الذرّي قبل التحقق: المحاولات المتوازية بتتحسب كلها الأول
-    if (!(await consumeRateLimit(key)) || !(await consumeRateLimit(idKey))) {
-      await auditSecurity(null, "auth.rateLimited", "محاولات دخول كتير اتقفلت مؤقتًا");
+    // قفل تصاعدي مش باب مقفول: مصدر واحد (IP) بيقف عند ٥/١٠ دقايق،
+    // لكن حساب المالك نفسه ما بيتقفلش من بره بـ٥ محاولات غلط من أي
+    // حد عارف كوده — على مستوى الحساب التأخير بيضاعف (لحد ١٥ ثانية)
+    // وسقف صلب عالي (٥٠/١٠ دقايق) ضد التخمين الموزع، مع تنبيه تدقيق
+    // ورسالة إدارة عند العتبات. الحجز الذرّي قبل التحقق زي ما هو.
+    if (!(await consumeRateLimit(key))) {
+      await auditSecurity(null, "auth.rateLimited", "محاولات دخول كتير من مصدر واحد اتقفلت مؤقتًا");
       return { ok: false, error: "محاولات كتير غلط — استنى ١٠ دقايق" };
     }
+    const idAttempts = await consumeRateLimitCount(idKey, 50);
+    if (idAttempts === null) {
+      await auditSecurity(null, "auth.rateLimited", "محاولات دخول على حساب واحد عدت السقف الصلب");
+      return { ok: false, error: "محاولات كتير غلط — استنى ١٠ دقايق" };
+    }
+    if (idAttempts === 10 || idAttempts === 25 || idAttempts === 50) {
+      await auditSecurity(null, "auth.loginAttackAlert",
+        `محاولات دخول متكررة على حساب «${id.slice(0, 40)}» وصلت ${idAttempts} في ١٠ دقايق (آخر مصدر ${ip})`);
+      // تنبيه إدارة مرة واحدة في النافذة — المالك يعرف إنه بيتهاجم
+      // بدل ما يكتشف إنه مقفول بره حسابه.
+      const recent = await db.workMessage.findFirst({
+        where: { title: "تنبيه: محاولات دخول متكررة",
+          createdAt: { gt: new Date(Date.now() - 10 * 60_000) } },
+        select: { id: true } }).catch(() => null);
+      const ownerRow = recent ? null
+        : await db.user.findFirst({ where: { role: "OWNER", active: true }, select: { id: true } });
+      if (!recent && ownerRow)
+        await db.workMessage.create({ data: {
+          channel: "MANAGEMENT", kind: "ALERT", priority: "URGENT",
+          title: "تنبيه: محاولات دخول متكررة",
+          body: `وصلت محاولات الدخول على حساب «${id.slice(0, 40)}» لـ${idAttempts} محاولة في ١٠ دقايق. الحساب مش مقفول — التأخير بيزيد على كل محاولة. لو مش انت، غيّر الرقم السري.`,
+          createdById: ownerRow.id },
+        }).catch(() => undefined);
+    }
+    const delay = loginDelayMs(idAttempts);
+    if (delay > 0) await new Promise((r) => setTimeout(r, delay));
     const user = id ? await db.user.findFirst({ where: { active: true, OR: [{ loginCode: id.toLowerCase() }, { name: id }, { normalizedName: normalizeName(id) }] } }) : null;
     // تحقق وهمي لو المستخدم مش موجود عشان التوقيت ما يكشفش وجوده
     const pinOk = user ? verifyPin(pin, user.pinHash) : (verifyPin(pin || "0000", DUMMY_PIN_HASH), false);
@@ -140,7 +172,8 @@ export async function verifyPinAction(pin: string, action = "voice",
   if (!["voice", "production", "transfer-approve", "cake-advance", "transfer-receive",
     "waste-record", "cake-deliver", "deadletter-review", "settings", "users",
     "catalog", "adjust", "purchase", "expense", "supplier-pay", "payroll",
-    "cake-cancel", "drawer", "eta"].includes(action))
+    "cake-cancel", "drawer", "eta", "transfer-resolve-diff", "decision-approve", "count",
+    "customer-off"].includes(action))
     return { ok: false, error: "عملية تأكيد مش معروفة" };
   const key = `pin:${user.id}`;
   if (!(await consumeRateLimit(key))) {
@@ -191,16 +224,36 @@ export async function productionAction(input: { recipeId: string; branchId: stri
     const { stepUpToken: _s, managerToken: _m, ...rest } = input;
     const b = await svc.createProductionBatch(db, a, { ...rest, ...approval }); return `اتسجلت ${b.code}`; });
 }
-export async function transferCreateAction(input: { fromBranchId: string; toBranchId: string; note?: string; lines: { productId: string; qtyMilli: number }[] ; idempotencyKey?: string }) {
+export async function transferCreateAction(input: { fromBranchId: string; toBranchId: string; note?: string; neededBy?: string; lines: { productId: string; qtyMilli: number }[] ; idempotencyKey?: string }) {
   return run(async (a) => { requireKey(input.idempotencyKey);
     const t = await svc.createTransfer(db, a, input); return `اتعمل ${t.code} ومستني اعتماد`; });
 }
-export async function transferApproveAction(id: string, stepUpToken?: string) {
-  return run(async (a) => { await requireStepUp(a.id, "transfer-approve", stepUpToken, { sessionId: a.sessionId, entityId: id });
-    await svc.approveTransfer(db, a, id); return "اتعتمد واتحرّك"; });
+/** طلب فرع بميعاد احتياج إلزامي — الاعتماد يقدر يقصّ الكميات. */
+export async function transferRequestAction(input: { fromBranchId: string; toBranchId: string; neededBy: string; note?: string; lines: { productId: string; qtyMilli: number }[]; idempotencyKey?: string }) {
+  return run(async (a) => { requireKey(input.idempotencyKey);
+    const t = await svc.createBranchRequest(db, a, input);
+    return `اتعمل طلب ${t.code} ومستني اعتماد`; });
 }
-export async function transferResolveDiffAction(id: string) {
-  return run(async (a) => { await svc.resolveTransferDiff(db, a, id); return "الفرق اتقبل والتحويل اتقفل"; });
+/** إرسال مباشر متعدد السطور في معاملة واحدة (خصم FEFO فوري). */
+export async function transferSendAction(input: { fromBranchId: string; toBranchId: string; note?: string; neededBy?: string; lines: { productId: string; qtyMilli: number }[]; idempotencyKey?: string; stepUpToken?: string }) {
+  return run(async (a) => { requireKey(input.idempotencyKey);
+    await requireStepUp(a.id, "transfer-approve", input.stepUpToken,
+      { sessionId: a.sessionId, entityId: input.fromBranchId });
+    const { stepUpToken: _t, ...rest } = input;
+    const t = await svc.sendTransfer(db, a, rest);
+    return `اتبعت ${t.code} واتحرّك`; });
+}
+export async function transferApproveAction(id: string, stepUpToken?: string,
+  cuts?: { lineId: string; approvedQtyMilli: number }[]) {
+  return run(async (a) => { await requireStepUp(a.id, "transfer-approve", stepUpToken, { sessionId: a.sessionId, entityId: id });
+    const t = await svc.approveTransfer(db, a, id, cuts ? { lines: cuts } : undefined);
+    return t.status === "CANCELLED" ? "الطلب اترفض كله" : "اتعتمد واتحرّك"; });
+}
+export async function transferResolveDiffAction(id: string, stepUpToken?: string) {
+  // قبول فرق تحويل بيقفل نقص مخزون كهالك — تأكيد برقم سري زي الاعتماد.
+  return run(async (a) => {
+    await requireStepUp(a.id, "transfer-resolve-diff", stepUpToken, { sessionId: a.sessionId, entityId: id });
+    await svc.resolveTransferDiff(db, a, id); return "الفرق اتقبل والتحويل اتقفل"; });
 }
 export async function transferReceiveAction(id: string, received?: { lineId: string; receivedQtyMilli: number }[], stepUpToken?: string) {
   return run(async (a) => { await requireStepUp(a.id, "transfer-receive", stepUpToken, { sessionId: a.sessionId, entityId: id });
@@ -216,9 +269,11 @@ export async function cakeCreateAction(input: {
     return `اتسجل ${o.code}`;
   });
 }
-export async function cakeAdvanceAction(id: string, stepUpToken?: string) {
-  return run(async (a) => { await requireStepUp(a.id, "cake-advance", stepUpToken, { sessionId: a.sessionId, entityId: id });
-    await svc.advanceCakeOrder(db, a, id); return "اتقدّم الطلب"; });
+export async function cakeAdvanceAction(id: string, stepUpToken?: string,
+  opts?: { expectedStatus?: string; idempotencyKey?: string }) {
+  return run(async (a) => { if (opts?.idempotencyKey) requireKey(opts.idempotencyKey);
+    await requireStepUp(a.id, "cake-advance", stepUpToken, { sessionId: a.sessionId, entityId: id });
+    await svc.advanceCakeOrder(db, a, id, opts); return "اتقدّم الطلب"; });
 }
 export async function cakeCollectAction(id: string, stepUpToken?: string,
   opts?: { method?: string; idempotencyKey?: string }) {
@@ -454,7 +509,7 @@ export async function productPriceAction(id: string, pricePiasters: number, step
 }
 export async function productUpdateAction(id: string, input: {
   name?: string; pricePiasters?: number; shelfLifeDays?: number;
-  minStockQtyMilli?: number; active?: boolean; category?: string; stepUpToken?: string;
+  minStockQtyMilli?: number; active?: boolean; category?: string; tareGrams?: number; stepUpToken?: string;
 }) {
   return run(async (a) => {
     await requireStepUp(a.id, "catalog", input.stepUpToken, { sessionId: a.sessionId, entityId: id });
@@ -475,7 +530,8 @@ export async function ingredientUpdateAction(id: string, input: {
   });
 }
 export async function supplierUpdateAction(id: string, input: {
-  name?: string; phone?: string; active?: boolean; stepUpToken?: string;
+  name?: string; phone?: string; active?: boolean; paymentTermsDays?: number;
+  stepUpToken?: string;
 }) {
   return run(async (a) => {
     await requireStepUp(a.id, "catalog", input.stepUpToken, { sessionId: a.sessionId, entityId: id });
@@ -487,7 +543,7 @@ export async function supplierUpdateAction(id: string, input: {
 export async function recipeUpdateAction(id: string, input: {
   batchLabel?: string; yieldQtyMilli?: number; labourPiasters?: number;
   packagingPiasters?: number; overheadPiasters?: number; expectedWasteBps?: number;
-  lines?: { ingredientId: string; qtyMilli: number }[]; active?: boolean; stepUpToken?: string;
+  lines?: { ingredientId?: string | null; componentProductId?: string | null; qtyMilli: number }[]; active?: boolean; stepUpToken?: string;
 }) {
   return run(async (a) => {
     await requireStepUp(a.id, "catalog", input.stepUpToken, { sessionId: a.sessionId, entityId: id });
@@ -666,7 +722,7 @@ export async function cancelHeldAction(id: string) {
 }
 
 /* ---------------- المراسلات الداخلية بقواعد ---------------- */
-export async function messageCreateAction(input: { kind: string; priority: string; title: string; body: string; branchId?: string; assigneeId?: string }) {
+export async function messageCreateAction(input: { kind: string; priority: string; title: string; body: string; branchId?: string; assigneeId?: string; linkedType?: string; linkedId?: string; attachmentName?: string; attachmentData?: string }) {
   return run(async (a) => {
     if (!["ANNOUNCE","TASK","REQUEST","ALERT","NOTE"].includes(input.kind))
       throw new Error("نوع الرسالة مش معروف");
@@ -700,11 +756,59 @@ export async function messageCreateAction(input: { kind: string; priority: strin
           && a.branchId && assignee.branchId !== a.branchId && assignee.role !== "FACTORY")
         throw new Error("تقدر تكلّف حد من فرعك أو المصنع أو الإدارة بس");
     }
+    // ربط بفاتورة/تحويل/تورتة: الكيان لازم يكون موجود فعلًا، والعنوان
+    // بيتبني من الخادم مش من العميل.
+    let linkedType: string | null = null, linkedId: string | null = null, linkedLabel: string | null = null;
+    if (input.linkedType || input.linkedId) {
+      if (!input.linkedType || !input.linkedId) throw new Error("الربط ناقص — اختار العنصر");
+      const entityScope = (entityBranchId: string | null) => {
+        if (a.role === "OWNER") return;
+        if (a.role === "ADMIN" && !a.branchId) return;
+        if (entityBranchId && a.branchId && entityBranchId !== a.branchId
+            && a.role !== "FACTORY")
+          throw new Error("الكيان المرتبط من فرع بره نطاقك");
+        if (a.role === "ADMIN" && a.branchId && entityBranchId
+            && entityBranchId !== a.branchId)
+          throw new Error("الكيان المرتبط من فرع بره نطاقك");
+      };
+      if (input.linkedType === "SALE") {
+        const s = await db.sale.findUnique({ where: { id: input.linkedId }, include: { branch: true } });
+        if (!s) throw new Error("الفاتورة مش موجودة");
+        entityScope(s.branchId);
+        linkedLabel = `فاتورة ${s.code} · ${s.branch.name}`;
+      } else if (input.linkedType === "TRANSFER") {
+        const tr = await db.transfer.findUnique({ where: { id: input.linkedId } });
+        if (!tr) throw new Error("التحويل مش موجود");
+        if (a.role !== "OWNER" && !(a.role === "ADMIN" && !a.branchId)
+            && a.branchId && tr.fromBranchId !== a.branchId
+            && tr.toBranchId !== a.branchId && a.role !== "FACTORY")
+          throw new Error("التحويل المرتبط بره نطاق فرعك");
+        linkedLabel = `تحويل ${tr.code}`;
+      } else if (input.linkedType === "CAKE") {
+        const c = await db.cakeOrder.findUnique({ where: { id: input.linkedId }, include: { branch: true } });
+        if (!c) throw new Error("طلب التورتة مش موجود");
+        entityScope(c.branchId);
+        linkedLabel = `تورتة ${c.code} · ${c.customerName} · ${c.branch.name}`;
+      } else throw new Error("نوع الربط مش معروف");
+      linkedType = input.linkedType; linkedId = input.linkedId;
+    }
+    // مرفق صورة واحدة مضغوطة من المتصفح، بحد صارم عشان القاعدة ما تتخنقش.
+    let attachmentName: string | null = null, attachmentData: string | null = null;
+    if (input.attachmentData) {
+      // حد معدل مرفقات: صورة ٤٥٠KB في كل رسالة باب إغراق للقاعدة
+      if ((await consumeRateLimitCount(`attach:${a.id}`, 10)) === null)
+        throw new Error("مرفقات كتير في وقت قصير — استنى شوية");
+      if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(input.attachmentData)
+          || input.attachmentData.length > 450_000)
+        throw new Error("الصورة كبيرة أو مش صورة — صغّرها وجرّب تاني");
+      attachmentData = input.attachmentData;
+      attachmentName = String(input.attachmentName ?? "صورة").slice(0, 80);
+    }
     const channel = kind === "ANNOUNCE" ? "ALL"
       : targetBranch?.kind === "FACTORY" ? "FACTORY"
       : branchId ? "BRANCH" : "MANAGEMENT";
     await db.$transaction(async (tx) => {
-      const m = await tx.workMessage.create({ data: { channel, kind, priority, title, body, branchId, createdById: a.id, assigneeId: input.assigneeId || null } });
+      const m = await tx.workMessage.create({ data: { channel, kind, priority, title, body, branchId, createdById: a.id, assigneeId: input.assigneeId || null, linkedType, linkedId, linkedLabel, attachmentName, attachmentData } });
       await writeAudit(tx as never, { actorId: a.id, action: "message.create", entity: "WorkMessage", entityId: m.id, summary: `${a.name} بعت: ${title}` });
     });
     return "اتبعتت جوه السيستم";
@@ -714,18 +818,20 @@ export async function messageAckAction(id: string) {
   return run(async (a) => {
     const m = await db.workMessage.findUnique({ where: { id } });
     if (!m || m.status === "DONE") throw new Error("الرسالة مش متاحة");
-    const visible = a.role === "OWNER" || (a.role === "ADMIN" && (!a.branchId || m.branchId === a.branchId || !m.branchId))
-      || m.channel === "ALL" || m.assigneeId === a.id || m.createdById === a.id
-      || (!!m.branchId && m.branchId === a.branchId);
-    if (!visible) throw new Error("الرسالة دي مش ليك");
+    // مصدر رؤية واحد: كاشير الفرع ما يأكدش رسالة MANAGEMENT حتى لو
+    // مربوطة بفرعه — القناة هي الحكم مش الفرع.
+    if (!messageVisibleTo(a, m)) throw new Error("الرسالة دي مش ليك");
     await db.$transaction(async (tx) => {
       // تأكيد لكل شخص لوحده + انتقال حالة مشروط ما بيخطفش تأكيد غيره
       await tx.messageAck.upsert({
         where: { messageId_userId: { messageId: id, userId: a.id } },
         create: { messageId: id, userId: a.id }, update: {} });
-      await tx.workMessage.updateMany({
-        where: { id, status: "OPEN" },
-        data: { status: "ACKED", ackedById: a.id, ackedAt: new Date() } });
+      // حالة ACKED بتأكيد المسند إليه بس — تأكيد الباعث أو غيره
+      // بيتسجل له وما يوقفش التصعيد
+      if (!m.assigneeId || m.assigneeId === a.id)
+        await tx.workMessage.updateMany({
+          where: { id, status: "OPEN" },
+          data: { status: "ACKED", ackedById: a.id, ackedAt: new Date() } });
     });
     return "اتسجل إنك شفتها";
   });
@@ -735,6 +841,7 @@ export async function messageDoneAction(id: string) {
     const m = await db.workMessage.findUnique({ where: { id } });
     if (!m) throw new Error("الرسالة مش موجودة");
     if (m.status === "DONE") throw new Error("الرسالة مقفولة أصلًا");
+    if (!messageVisibleTo(a, m)) throw new Error("الرسالة دي مش ليك");
     if (a.role !== "OWNER" && a.role !== "ADMIN" && m.assigneeId !== a.id && m.createdById !== a.id)
       throw new Error("الإغلاق للمسؤول أو اللي بعت أو المدير");
     if (a.role === "ADMIN" && a.branchId && m.branchId && m.branchId !== a.branchId
@@ -748,6 +855,48 @@ export async function messageDoneAction(id: string) {
       await writeAudit(tx as never, { actorId: a.id, action: "message.done", entity: "WorkMessage", entityId: id, summary: `${a.name} قفل: ${m.title}` });
     });
     return "اتقفلت";
+  });
+}
+
+/** تصعيد عاجل ما اتشافش: بيعلّم الرسالة مصعّدة ويرفعها للإدارة برسالة
+ *  نظام واحدة — مش سبام كل دوسة. */
+export async function messageEscalateAction(id: string) {
+  return run(async (a) => {
+    const m = await db.workMessage.findUnique({ where: { id } });
+    if (!m || m.status === "DONE") throw new Error("الرسالة مش متاحة للتصعيد");
+    if (!messageVisibleTo(a, m)) throw new Error("الرسالة دي مش ليك");
+    if (m.priority !== "URGENT") throw new Error("التصعيد للعاجل بس");
+    if (m.escalatedAt) throw new Error("الرسالة مصعّدة أصلًا");
+    const ageMin = (Date.now() - m.createdAt.getTime()) / 60000;
+    const acks = await db.messageAck.findMany({ where: { messageId: id } });
+    const ackedByAssignee = m.assigneeId
+      ? acks.some((x) => x.userId === m.assigneeId)
+      : acks.some((x) => x.userId !== m.createdById);
+    if (ackedByAssignee || ageMin < 30)
+      throw new Error("لسه بدري على التصعيد — العاجل بيتصعّد لو ما اتشافش في نص ساعة");
+    await db.$transaction(async (tx) => {
+      const claim = await tx.workMessage.updateMany({
+        where: { id, escalatedAt: null }, data: { escalatedAt: new Date() } });
+      if (claim.count !== 1) throw new Error("اتصعّدت في نفس اللحظة");
+      await tx.workMessage.create({ data: {
+        channel: "MANAGEMENT", kind: "ALERT", priority: "URGENT",
+        title: `تصعيد: ${m.title}`.slice(0, 120),
+        body: `رسالة عاجلة ما اتشافتش من ${Math.round(ageMin)} دقيقة. الأصل: ${m.body}`.slice(0, 1000),
+        branchId: m.branchId, createdById: a.id,
+        linkedType: m.linkedType, linkedId: m.linkedId, linkedLabel: m.linkedLabel } });
+      await writeAudit(tx as never, { actorId: a.id, action: "message.escalate",
+        entity: "WorkMessage", entityId: id, summary: `${a.name} صعّد: ${m.title}` });
+    });
+    return "اتصعّدت للإدارة";
+  });
+}
+
+/** ملخص صباحي للمالك / تقرير قفل يوم فرع — بيتحسب من القاعدة ويتبعت
+ *  رسالة نظام مرة واحدة في اليوم لكل نوع وفرع. */
+export async function summaryMessageAction(input: { kind: "MORNING" | "CLOSE"; branchId?: string }) {
+  return run(async (a) => {
+    const r = await svc.createSummaryMessage(db, a, input);
+    return r.duplicate ? "الملخص ده اتبعت النهاردة أصلًا" : "اتبعت الملخص رسالة نظام";
   });
 }
 
@@ -807,7 +956,7 @@ export async function branchCreateAction(input: { name: string; dailyTargetPiast
     const { stepUpToken: _t, ...rest } = input;
     const b = await svc.createBranch(db, a, rest); return `اتعمل فرع ${b.name}`; });
 }
-export async function recipeCreateAction(input: { productId: string; batchLabel: string; yieldQtyMilli: number; labourPiasters: number; packagingPiasters: number; overheadPiasters: number; expectedWasteBps: number; lines: { ingredientId: string; qtyMilli: number }[]; idempotencyKey?: string; stepUpToken?: string }) {
+export async function recipeCreateAction(input: { productId: string; batchLabel: string; yieldQtyMilli: number; labourPiasters: number; packagingPiasters: number; overheadPiasters: number; expectedWasteBps: number; lines: { ingredientId?: string | null; componentProductId?: string | null; qtyMilli: number }[]; idempotencyKey?: string; stepUpToken?: string }) {
   return run(async (a) => { requireKey(input.idempotencyKey);
     await requireStepUp(a.id, "catalog", input.stepUpToken, { sessionId: a.sessionId, entityId: input.productId });
     const { stepUpToken: _t, ...rest } = input;
@@ -861,8 +1010,8 @@ export async function deliveryCreateAction(input: {
   });
 }
 export async function deliveryAdvanceAction(id: string,
-  opts?: { collectedPiasters?: number }) {
-  return run(async (a) => {
+  opts?: { collectedPiasters?: number; expectedStatus?: string; idempotencyKey?: string }) {
+  return run(async (a) => { if (opts?.idempotencyKey) requireKey(opts.idempotencyKey);
     const o = await svc.advanceDeliveryOrder(db, a, id, opts);
     if (o.status === "DELIVERED")
       return o.shortPiasters > 0
@@ -1041,13 +1190,161 @@ export async function deliveryReturnAction(id: string, input?: {
   });
 }
 export async function conversionSettleAction(input: {
-  amountPiasters: number; method?: string; branchId?: string; idempotencyKey?: string; stepUpToken?: string;
+  amountPiasters: number; method?: string; branchId?: string; idempotencyKey?: string; stepUpToken?: string; managerToken?: string;
 }) {
   return run(async (a) => { requireKey(input.idempotencyKey);
     await requireStepUp(a.id, "expense", input.stepUpToken,
       { sessionId: a.sessionId, amountPiasters: input.amountPiasters, entityId: input.branchId });
-    const { stepUpToken: _t, ...rest } = input;
-    const r = await svc.settleConversionAccrual(db, a, rest);
+    const approval = await managerApproval(a.id, input.managerToken,
+      { sessionId: a.sessionId, amountPiasters: input.amountPiasters,
+        entityId: input.branchId,
+        payloadHash: managerApprovalHash("conversion.settle", {
+          amountPiasters: input.amountPiasters, branchId: input.branchId ?? null }) });
+    const { stepUpToken: _t, managerToken: _m, ...rest } = input;
+    const r = await svc.settleConversionAccrual(db, a, { ...rest, ...approval });
     return r.duplicate ? "التسوية متسجلة أصلًا" : "اتسددت تكاليف الإنتاج المستحقة";
+  });
+}
+
+/* ---------------- طلب شراء / اعتماد قرار بكرة ---------------- */
+/** طلب شراء ORDERED من نقص/إعادة طلب — الاستلام لوحده بيحرّك مخزون ودين. */
+export async function createPurchaseOrderAction(input: {
+  supplierId: string; branchId: string; expectedAt?: string; note?: string;
+  source?: string; idempotencyKey?: string; managerToken?: string; stepUpToken?: string;
+  lines: { ingredientId: string; qtyMilli: number; unitCostPiasters?: number }[];
+}) {
+  return run(async (a) => { requireKey(input.idempotencyKey);
+    const binding = { sessionId: a.sessionId, entityId: input.supplierId };
+    await requireStepUp(a.id, "purchase", input.stepUpToken, binding);
+    const approval = await managerApproval(a.id, input.managerToken,
+      { ...binding, payloadHash: managerApprovalHash("purchase.order", {
+        supplierId: input.supplierId, branchId: input.branchId,
+        lines: [...(input.lines ?? [])].map((l) => ({
+          ingredientId: l.ingredientId, qtyMilli: l.qtyMilli,
+          unitCostPiasters: l.unitCostPiasters ?? null }))
+          .sort((x, y) => x.ingredientId.localeCompare(y.ingredientId)) }) });
+    const { stepUpToken: _s, managerToken: _m, ...rest } = input;
+    const p = await svc.createPurchaseOrder(db, a, { ...rest, ...approval });
+    return `اتعمل طلب شراء ${p.code} مستني الاستلام`; });
+}
+export async function receivePurchaseOrderAction(input: {
+  purchaseId: string; idempotencyKey?: string; stepUpToken?: string;
+  lines?: { lineId: string; receivedQtyMilli: number; expiresAt?: string }[];
+}) {
+  return run(async (a) => { requireKey(input.idempotencyKey);
+    await requireStepUp(a.id, "purchase", input.stepUpToken,
+      { sessionId: a.sessionId, entityId: input.purchaseId });
+    const { stepUpToken: _t, ...rest } = input;
+    const p = await svc.receivePurchaseOrder(db, a, rest);
+    return p.status === "RECEIVED" ? `اتستلم ${p.code} واكتمل` : `اتستلم جزء من ${p.code}`; });
+}
+/** اعتماد قرار بكرة: العميل بيبعت اسم السيناريو بس، والأرقام بتتحسب
+ *  خادميًا من نفس مدخلات queries (loadSnapshot) لحظة الاعتماد. */
+export async function approveDecisionPlanAction(scenario: string, opts?: {
+  supplierId?: string; expectedAt?: string; idempotencyKey?: string;
+  stepUpToken?: string; managerToken?: string; overrideReason?: string;
+}) {
+  return run(async (a) => {
+    if (opts?.idempotencyKey) requireKey(opts.idempotencyKey);
+    if (!["OWNER", "ADMIN", "FACTORY"].includes(a.role))
+      throw new Error("اعتماد خطة بكرة للمالك/المدير/المصنع بس");
+    await requireStepUp(a.id, "decision-approve", opts?.stepUpToken,
+      { sessionId: a.sessionId, entityId: scenario });
+    const approval = await managerApproval(a.id, opts?.managerToken,
+      { sessionId: a.sessionId, entityId: scenario,
+        payloadHash: managerApprovalHash("decision.approve", {
+          scenario, supplierId: opts?.supplierId ?? null }) });
+    // مدخلات القرار من نفس حساب الاعتماد مرة واحدة — بتتحفظ خادميًا
+    // inputsJson لإعادة الإنتاج، وما بتطلعش في DTO ولا للعميل
+    let decisionInputs: DecisionInputsBundle | undefined;
+    const snapshot = await loadSnapshot(a, {
+      captureDecisionInputs: (bundle) => { decisionInputs = bundle; } });
+    const r = await svc.approveDecisionPlan(db, a, {
+      scenario, ops: snapshot.ops, decisionInputs,
+      supplierId: opts?.supplierId,
+      expectedAt: opts?.expectedAt, idempotencyKey: opts?.idempotencyKey,
+      overrideReason: opts?.overrideReason, ...approval });
+    if (r.duplicate) return `خطة ${r.plan.code} معتمدة أصلًا ليوم ${r.plan.planDate}`;
+    return `اتعتمدت خطة ${r.plan.code}: ${r.plan.allocatedBatches} تشغيلة، ${r.transfers.length} تحويل فروع، ${r.purchases.length} طلب شراء${r.purchaseSkippedReason ? ` — نقص ما اتطلبش: ${r.purchaseSkippedReason}` : ""}`; });
+}
+/** تنفيذ مهمة إنتاج من الخطة المعتمدة. */
+export async function executeDecisionPlanLineAction(input: {
+  planLineId: string; actualQtyMilli: number; wasteReason?: string;
+  idempotencyKey?: string; stepUpToken?: string; managerToken?: string;
+  batches?: number; overrideReason?: string;
+}) {
+  return run(async (a) => { requireKey(input.idempotencyKey);
+    await requireStepUp(a.id, "production", input.stepUpToken,
+      { sessionId: a.sessionId, entityId: input.planLineId });
+    const approval = await managerApproval(a.id, input.managerToken,
+      { sessionId: a.sessionId, entityId: input.planLineId,
+        payloadHash: managerApprovalHash("decision.execute", {
+          planLineId: input.planLineId, actualQtyMilli: input.actualQtyMilli,
+          wasteReason: input.wasteReason ?? null }) });
+    const { stepUpToken: _s, managerToken: _m, ...rest } = input;
+    const b = await svc.executeDecisionPlanLine(db, a, { ...rest, ...approval });
+    return `اتنفذت مهمة الخطة ${b.code}`; });
+}
+
+/* ---------------- نسخة ١٠٠ ---------------- */
+export async function stockoutAction(input: { branchId: string; productId: string; qtyMilli?: number; idempotencyKey?: string }) {
+  return run(async (a) => {
+    await svc.recordStockout(db, a, input);
+    return "اتسجل النفاد — هيدخل حساب طلب بكرة";
+  });
+}
+export async function resourceAction(input: { id?: string; name: string; kind: string; branchId?: string | null; capacityMilliPerDay?: number | null; unitLabel?: string; stepUpToken?: string }) {
+  return run(async (a) => {
+    await requireStepUp(a.id, "settings", input.stepUpToken, { sessionId: a.sessionId, entityId: input.id });
+    const { stepUpToken: _t, ...rest } = input;
+    const r = await svc.upsertResource(db, a, rest);
+    return `اتحفظ مورد ${r.name}`;
+  });
+}
+export async function recipeResourceUseAction(input: { recipeId: string; resourceId: string; qtyMilliPerBatch: number; stepUpToken?: string }) {
+  return run(async (a) => {
+    await requireStepUp(a.id, "catalog", input.stepUpToken, { sessionId: a.sessionId, entityId: input.recipeId });
+    const { stepUpToken: _t, ...rest } = input;
+    await svc.setRecipeResourceUse(db, a, rest);
+    return "اتربط المورد بالوصفة";
+  });
+}
+export async function calendarEventAction(input: { name: string; dateKey: string; branchId?: string | null; factorBps?: number | null; note?: string; stepUpToken?: string }) {
+  return run(async (a) => {
+    await requireStepUp(a.id, "settings", input.stepUpToken, { sessionId: a.sessionId });
+    const { stepUpToken: _t, ...rest } = input;
+    const e = await svc.upsertCalendarEvent(db, a, rest);
+    return `اتحفظ حدث ${e.name}`;
+  });
+}
+export async function countStartAction(input: { branchId: string; stepUpToken?: string }) {
+  return run(async (a) => {
+    await requireStepUp(a.id, "count", input.stepUpToken,
+      { sessionId: a.sessionId, entityId: input.branchId });
+    const s = await svc.startCountSession(db, a, input);
+    return `جلسة جرد ${s.code} مفتوحة — عدّ أعمى`;
+  });
+}
+export async function countLineAction(input: { sessionId: string; lineId: string; countedQtyMilli: number; recount?: boolean }) {
+  return run(async (a) => {
+    const r = await svc.submitCountLine(db, a, input);
+    return r.needsRecount ? "الفرق فوق الحد — محتاج إعادة عدّ" : "اتسجل العدّ";
+  });
+}
+export async function countApproveAction(input: { sessionId: string; managerToken?: string; stepUpToken?: string }) {
+  return run(async (a) => {
+    await requireStepUp(a.id, "count", input.stepUpToken,
+      { sessionId: a.sessionId, entityId: input.sessionId });
+    const approval = await managerApproval(a.id, input.managerToken,
+      { sessionId: a.sessionId, entityId: input.sessionId,
+        payloadHash: managerApprovalHash("count.approve", { sessionId: input.sessionId }) });
+    const r = await svc.approveCountSession(db, a, { sessionId: input.sessionId, ...approval });
+    return `اتعتمد الجرد واترحلت ${r.adjusted} تسوية`;
+  });
+}
+export async function planOverrideAction(input: { planDate: string; scenario?: string; productId?: string; field: string; fromValue?: string; toValue?: string; reason: string; stage: "BEFORE_APPROVAL" | "EXECUTION" }) {
+  return run(async (a) => {
+    await svc.recordPlanOverride(db, a, input);
+    return "اتسجل التجاوز بسببه";
   });
 }

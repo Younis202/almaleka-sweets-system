@@ -50,6 +50,7 @@ export async function POST(req: Request) {
       paymentMethod: body.paymentMethod, paidPiasters: body.paidPiasters,
       clientCreatedAt: body.clientCreatedAt, discountBps: body.discountBps,
       customerId: body.customerId, heldInvoiceId: body.heldInvoiceId,
+      markdownBps: body.markdownBps, markdownReason: body.markdownReason,
       lines, payments,
       offline: false, // الأونلاين سعر الكتالوج من الخادم — سعر العميل ما يعديش
       discountApproved: false,

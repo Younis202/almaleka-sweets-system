@@ -1,0 +1,32 @@
+import { chromium } from "playwright";
+const BASE="http://127.0.0.1:3123", out="/home/hatch/workspace/almaleka/qa-99";
+const b=await chromium.launch();
+const ctx=await b.newContext({viewport:{width:1920,height:1080}});
+const p=await ctx.newPage();
+p.on("pageerror",e=>console.log("pageerror",e.message.slice(0,200)));
+await p.goto(BASE+"/login",{waitUntil:"domcontentloaded"}); await p.waitForTimeout(1500);
+await p.locator("input").first().fill("owner");
+const digs="١٢٣٤٥٦";
+for(const d of "123456") await p.getByRole("button",{name:digs[Number(d)-1],exact:true}).click();
+await p.waitForTimeout(250);
+await p.locator("button").filter({hasText:/دخول/}).first().click();
+await p.waitForTimeout(2200);
+await p.locator("button").filter({hasText:/كل حاجة/}).last().click().catch(()=>{});
+await p.goto(BASE+"/simple",{waitUntil:"domcontentloaded"}); await p.waitForTimeout(1200);
+for(const [nm,q] of [["supplier","مين مورد السكر؟"],["affected","أي أصناف تتأثر بنقص السكر؟"],["cut","ليه اتقصت البسبوسة في خطة بكرة؟"]]){
+  const input=p.locator("input[aria-label='سؤالك للسيستم']").first();
+  await input.scrollIntoViewIfNeeded();
+  await input.fill(q);
+  const before=await p.locator("main").innerText();
+  await p.getByRole("button",{name:"جاوبني"}).first().click();
+  await p.waitForFunction((b)=>{const el=document.querySelector("main");
+    return el&&el.innerText!==b&&(el.innerText.includes("داعم مرتبط")||el.innerText.includes("مش موجودة في بيانات السيستم")||el.innerText.includes("بيانات الإدارة")||el.innerText.includes("متوقع بكرة"));},before,{timeout:20000}).catch(()=>{});
+  await p.waitForTimeout(600);
+  const t=await p.locator("main").innerText();
+  const i=t.indexOf("اسأل السيستم");
+  console.log("bridge",nm,"support",t.includes("داعم مرتبط"),t.slice(i,i+700).replace(/\n/g," | "));
+  const ov=await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2);
+  console.log("bridge",nm,"overflow",ov);
+  await p.screenshot({path:`${out}/state99-bridge-${nm}.png`});
+}
+await b.close();

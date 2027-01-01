@@ -26,7 +26,7 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
           <div className="fact"><span>الخطوة الجاية</span><b>إعادة المحاولة</b></div>
         </div>
         <button onClick={reset}
-          className="mt-8 min-h-[64px] px-8 rounded-[3px] bg-accent text-onaccent text-xl font-bold ds-press hover:bg-accentlight inline-flex items-center justify-center gap-3 self-start">
+          className="mt-8 min-h-[64px] px-8 rounded-lg bg-accent text-onaccent text-xl font-bold ds-press hover:bg-accentlight inline-flex items-center justify-center gap-3 self-start">
           <RefreshCw size={22} /> حمّل الشاشة تاني
         </button>
         <a href="/login" className="mt-6 text-lg font-bold text-accent self-start">أو ارجع لتسجيل الدخول</a>
