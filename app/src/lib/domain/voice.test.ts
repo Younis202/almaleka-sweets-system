@@ -365,3 +365,49 @@ describe("إصلاحات أرقام الصوت: hundred/thousand وتكرار ر
     }
   });
 });
+
+describe("صوت ١٠١: قرار وشراء وجرد ونفاد", () => {
+  it("اعتماد القرار بـPIN وسيناريو", () => {
+    const v = parseVoice("اعتمد قرار بكرة هامش");
+    expect(v.kind).toBe("ops-action");
+    if (v.kind === "ops-action") { expect(v.action).toBe("decision-approve"); expect(v.needsPin).toBe(true); expect(v.scenario).toBe("margin"); }
+  });
+  it("طلب شراء واستلامه بـPIN", () => {
+    for (const [cmd, action] of [["اعمل طلب شراء", "purchase-order"], ["استلمت طلب شراء", "purchase-receive"]] as const) {
+      const v = parseVoice(cmd);
+      expect(v.kind).toBe("ops-action");
+      if (v.kind === "ops-action") { expect(v.action).toBe(action); expect(v.needsPin).toBe(true); }
+    }
+  });
+  it("نفاد بكمية صريحة وجرد أعمى", () => {
+    const s = parseVoice("سجل نفاد كنافة ٢ كيلو");
+    expect(s.kind).toBe("ops-action");
+    if (s.kind === "ops-action") { expect(s.action).toBe("stockout"); expect(s.qtyMilli).toBe(2000); }
+    const c = parseVoice("عديت البسبوسة ١٢ كيلو");
+    expect(c.kind).toBe("ops-action");
+    if (c.kind === "ops-action") { expect(c.action).toBe("count-line"); expect(c.qtyMilli).toBe(12000); }
+    for (const cmd of ["ابدأ جرد", "اعتمد الجرد"]) {
+      const v = parseVoice(cmd);
+      expect(v.kind).toBe("ops-action");
+      if (v.kind === "ops-action") expect(v.needsPin).toBe(true);
+    }
+  });
+  it("أسئلة ٩٦-١٠٠", () => {
+    for (const [cmd, topic] of [["قارن سيناريوهات بكرة", "scenarios"],
+      ["الخطة المعتمدة وصلت لفين", "plan-status"], ["ندم الخطط", "regret"],
+      ["طلبات التوصيل المفتوحة", "delivery"], ["حالة الفاتورة الإلكترونية", "eta"],
+      ["فواتير أوفلاين ما اتزامنتش", "offline"]] as const) {
+      const v = parseVoice(cmd);
+      expect(v.kind).toBe("query");
+      if (v.kind === "query") expect(v.topic).toBe(topic);
+    }
+  });
+  it("تخفيض آخر يوم بسبب ومصروف بـPIN", () => {
+    const m = parseVoice("تخفيض آخر يوم ٢٠٪ عشان الصلاحية");
+    expect(m.kind).toBe("ops-action");
+    if (m.kind === "ops-action") { expect(m.action).toBe("markdown"); expect(m.pct).toBe(20); }
+    const e = parseVoice("سجل مصروف كهربا ٥٠٠");
+    expect(e.kind).toBe("ops-action");
+    if (e.kind === "ops-action") { expect(e.action).toBe("expense"); expect(e.amountPiasters).toBe(50000); expect(e.needsPin).toBe(true); }
+  });
+});

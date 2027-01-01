@@ -551,12 +551,13 @@ describe("تدقيق OR عدائي — عيوب مثبتة اتصلحت", () => 
     expect(sat.qty).toBeLessThan(800);
     expect(fri.qty).toBeGreaterThan(sat.qty * 5);
   });
-  it("يوم مقفول مثبت (الأحد صفر دايمًا): توقّع صفر وσ صفر، والاثنين طبيعي", () => {
+  it("يوم مقفول مثبت (الأحد صفر دايمًا): توقّع صفر بعلم نمط وσ null مش يقين مطلق، والاثنين طبيعي", () => {
     const closedSun = wd(28, 0).map((d) => (d === 0 ? 0 : 1000));
     const sun = forecastTomorrow(closedSun, wd(28, 0), 0)!;
     expect(sun.qty).toBe(0);
-    expect(sun.sigmaQty).toBe(0);
-    expect(sun.hiQty).toBe(0);
+    expect(sun.closedDayPattern).toBe(true);
+    expect(sun.sigmaQty).toBeNull(); // القديم σ=0 يقين مطلق كاذب
+    expect(sun.hiQty).toBeNull();
     expect(forecastTomorrow(closedSun, wd(28, 0), 1)!.qty).toBeGreaterThan(900);
     const tinyTue = wd(28, 0).map((d) => (d === 2 ? 10 : 1000));
     expect(forecastTomorrow(tinyTue, wd(28, 0), 2)!.qty).toBeLessThan(250); // القديم ٤٦٨ بسقف 0.55
@@ -655,7 +656,7 @@ describe("تدقيق OR عدائي — جولة σ/أفق/مصداقية/توص�
     expect(h[0].qty).toBeGreaterThan(h[1].qty * 5); // القديم ١٠١٤ للاتنين
     const closed = Array.from({ length: 28 }, (_, i) => (wd(28)[i] === 0 ? 0 : 1000 + (i % 3) * 100));
     const hc = forecastHorizon(closed, wd(28), [0, 1])!;
-    expect(hc[0]).toEqual({ qty: 0, loQty: 0, hiQty: 0, sigmaQty: 0 }); // القديم hi=١٩٤
+    expect(hc[0]).toEqual({ qty: 0, loQty: null, hiQty: null, sigmaQty: null, closedDayPattern: true });
     expect(hc[1].qty).toBeGreaterThan(900);
   });
   it("فترة مصداقية الهالك بعدد التشغيلات مش بوحدات البيع", () => {
@@ -697,13 +698,15 @@ describe("تدقيق OR عدائي — جولة σ/أفق/مصداقية/توص�
 
 describe("تدقيق OR أعمق — بقايا معلنة وفئات جديدة", () => {
   it("batchExpiryRisk: توقّع الأكبر الحقيقي مش أكبر التوقعات", () => {
-    // تشغيلتين ١٠٠٠ عند يوم١/٢ وμ=σ=١٠٠٠: الحقيقي ~٦١١ (محاكاة
-    // مستقلة ٢٠٠ ألف مسار)، أكبر-توقّع القديم ٥٦٤ (−٨٪)
+    // تشغيلتين ١٠٠٠ عند يوم١/٢ وμ=σ=١٠٠٠: الحقيقي ~٥٢٢ بزيادات
+    // طلب مقصوصة عند صفر (محاكاة مستقلة ٤٠٠ ألف مسار). مسار الطلب
+    // السالب القديم كان بيطلع ٦٠٧ (+١٦٪ تضخيم).
     const r = batchExpiryRisk({
       batches: [{ qtyMilli: 1000, daysToExpiry: 1 }, { qtyMilli: 1000, daysToExpiry: 2 }],
       forecastDailyQtyMilli: 1000, sigmaDailyQtyMilli: 1000 });
-    expect(r.expectedExpiredQtyMilli).toBeGreaterThan(580);
-    expect(r.expectedExpiredQtyMilli).toBeLessThan(645);
+    expect(r.expectedExpiredQtyMilli).toBeGreaterThan(495);
+    expect(r.expectedExpiredQtyMilli).toBeLessThan(555);
+    expect(r.expectedBasis).toBe("simulated");
     // تشغيلة واحدة: المحاكاة لازم توافق الصيغة التحليلية المقطوعة
     const one = batchExpiryRisk({ batches: [{ qtyMilli: 2000, daysToExpiry: 1 }],
       forecastDailyQtyMilli: 1000, sigmaDailyQtyMilli: 5000 });
@@ -844,5 +847,90 @@ describe("تدقيق OR أعمق — بقايا معلنة وفئات جديدة
     expect(Number.isFinite(nanCover.reorderQtyMilli)).toBe(true); // القديم NaN
     expect(coverDays(-5000, 1000)).toBe(0);
     expect(coverDays(1000, Number.NaN)).toBeNull();
+  });
+});
+
+describe("تدقيق OR ٩٧ — كوارث مؤكدة اتدمرت", () => {
+  it("جمعة حقيقية ٣٠٠٠ وباقي الأيام ١٠٠٠ ما تتخنقش بسقف ١٫٧٥", () => {
+    for (const n of [28, 56]) {
+      const s = wd(n, 0).map((d) => (d === 5 ? 3000 : 1000));
+      const fri = forecastTomorrow(s, wd(n, 0), 5)!;
+      const tue = forecastTomorrow(s, wd(n, 0), 2)!;
+      expect(fri.qty).toBeGreaterThan(2700); // القديم ٢٢٠٨ عند ٢٨ يوم
+      expect(fri.weekdayFactor).toBeGreaterThan(1.75);
+      expect(tue.qty).toBeGreaterThan(900);
+      expect(tue.qty).toBeLessThan(1100); // القديم ١١٤٢: النسب ما كانتش متسقة
+    }
+    // جمعة متذبذبة (مرة ٣٠٠٠ ومرة ١٠٠٠) بتنكمش أكتر من الثابتة
+    const noisy = wd(56, 0).map((d, i) => (d === 5 ? (Math.floor(i / 7) % 2 ? 3000 : 1000) : 1000));
+    const stable = wd(56, 0).map((d) => (d === 5 ? 2000 : 1000));
+    expect(forecastTomorrow(noisy, wd(56, 0), 5)!.weekdayFactor)
+      .toBeLessThan(forecastTomorrow(stable, wd(56, 0), 5)!.weekdayFactor);
+  });
+  it("economicsIncomplete صادق: من غير σ الهدف متوسط خام حتى لو السعر والتكلفة موجودين", () => {
+    const base = { forecastQtyMilli: 10000, stockQtyMilli: 0, inTransitQtyMilli: 0,
+      yieldQtyMilli: 5000, wasteBps: 0, pricePiasters: 1000, unitCostPiasters: 300 };
+    const noSigma = productionPlan(base)!;
+    expect(noSigma.targetQtyMilli).toBe(10000);
+    expect(noSigma.economicsIncomplete).toBe(true); // القديم false كاذب
+    expect(productionPlan({ ...base, sigmaQtyMilli: Number.NaN })!.economicsIncomplete).toBe(true);
+    const withSigma = productionPlan({ ...base, sigmaQtyMilli: 4000 })!;
+    expect(withSigma.economicsIncomplete).toBe(false);
+    expect(withSigma.targetQtyMilli).toBeGreaterThan(10000);
+    // مستوى خدمة من غير اقتصاديات لسه معلَّم ناقص
+    expect(productionPlan({ ...base, pricePiasters: 0, sigmaQtyMilli: 4000,
+      serviceLevel: 0.9 })!.economicsIncomplete).toBe(true);
+  });
+  it("batchExpiryRisk من غير σ سيناريو حتمي معلن، ومسار سالب ما يضخمش", () => {
+    const noSigma = batchExpiryRisk({
+      batches: [{ qtyMilli: 30000, daysToExpiry: 1 }, { qtyMilli: 10000, daysToExpiry: 10 }],
+      forecastDailyQtyMilli: 10000 });
+    expect(noSigma.expectedBasis).toBe("deterministic-no-sigma");
+    expect(noSigma.expectedExpiredQtyMilli).toBe(noSigma.atRiskQtyMilli);
+    expect(batchExpiryRisk({ batches: [{ qtyMilli: 1000, daysToExpiry: 1 }],
+      forecastDailyQtyMilli: null }).expectedBasis).toBe("expired-only-no-forecast");
+    expect(batchExpiryRisk({ batches: [{ qtyMilli: 1000, daysToExpiry: 1 }],
+      forecastDailyQtyMilli: 100, sigmaDailyQtyMilli: 0 }).expectedBasis)
+      .toBe("deterministic-sigma-zero");
+    // μ=١٠٠٠ σ=٢٠٠٠ و٣ تشغيلات: الحقيقي ~٢٥٦١، القديم ٣٢٥٣ (+٢٧٪)
+    const big = batchExpiryRisk({
+      batches: [1, 2, 3].map((d) => ({ qtyMilli: 2000, daysToExpiry: d })),
+      forecastDailyQtyMilli: 1000, sigmaDailyQtyMilli: 2000 });
+    expect(big.expectedExpiredQtyMilli).toBeGreaterThan(2400);
+    expect(big.expectedExpiredQtyMilli).toBeLessThan(2750);
+    expect(expiryRisk({ stockQtyMilli: 40000, forecastDailyQtyMilli: 10000,
+      daysToExpiry: 3 })!.expectedBasis).toBe("deterministic-no-sigma");
+  });
+  it("newsvendor صلاحية أيام: Co فعالة باحتمال موت الوحدة، ويوم واحد زي ما كان", () => {
+    const econ = { forecastQtyMilli: 10000, sigmaQtyMilli: 4000,
+      pricePiasters: 1000, unitCostPiasters: 300 };
+    const oneDay = newsvendorPlan({ ...econ, shelfLifeDays: 1 })!;
+    const noShelf = newsvendorPlan(econ)!;
+    expect(oneDay.targetQtyMilli).toBe(noShelf.targetQtyMilli); // ١٢٠٩٨
+    expect(oneDay.marginalDeathPct).toBeNull();
+    const two = newsvendorPlan({ ...econ, shelfLifeDays: 2 })!;
+    const three = newsvendorPlan({ ...econ, shelfLifeDays: 3 })!;
+    // أمثل محاكاة مستقلة: ~١٦٠٠٠ ليومين و~١٩٠٠٠ لتلاتة
+    expect(two.targetQtyMilli).toBeGreaterThan(14500);
+    expect(two.targetQtyMilli).toBeLessThan(17000);
+    expect(three.targetQtyMilli).toBeGreaterThan(two.targetQtyMilli);
+    expect(three.targetQtyMilli).toBeLessThan(20000);
+    expect(two.marginalDeathPct!).toBeGreaterThan(10);
+    expect(three.marginalDeathPct!).toBeLessThan(two.marginalDeathPct!);
+    expect(two.effectiveOveragePiasters!).toBeLessThan(300);
+    expect(three.expectedExpiredQtyMilli!).toBeLessThan(three.expectedLeftoverQtyMilli);
+    // مستوى خدمة صريح ما بيتلعبش فيه بالصلاحية
+    expect(newsvendorPlan({ forecastQtyMilli: 10000, sigmaQtyMilli: 4000,
+      serviceLevel: 0.9, shelfLifeDays: 3 })!.targetQtyMilli)
+      .toBe(newsvendorPlan({ forecastQtyMilli: 10000, sigmaQtyMilli: 4000,
+        serviceLevel: 0.9 })!.targetQtyMilli);
+    // خطة الإنتاج بتمرر الصلاحية وبتعلن احتمال الموت
+    const plan = productionPlan({ forecastQtyMilli: 10000, stockQtyMilli: 0,
+      inTransitQtyMilli: 0, yieldQtyMilli: 1000, wasteBps: 0,
+      sigmaQtyMilli: 4000, pricePiasters: 1000, unitCostPiasters: 300,
+      shelfLifeDays: 3 })!;
+    expect(plan.targetQtyMilli).toBe(three.targetQtyMilli);
+    expect(plan.marginalDeathPct).toBe(three.marginalDeathPct);
+    expect(plan.batches).toBeGreaterThan(13); // فترة واحدة كانت ١٣
   });
 });

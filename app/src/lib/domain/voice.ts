@@ -7,7 +7,8 @@ export type VoiceTopic =
   | "messages" | "forecast" | "price" | "transfers" | "reorder"
   | "best-branch" | "target" | "decisions" | "briefing" | "expenses"
   | "weakest-branch" | "yesterday" | "suppliers" | "branch-needs"
-  | "held" | "discount" | "returns" | "net-profit" | "month-sales" | "next-action";
+  | "held" | "discount" | "returns" | "net-profit" | "month-sales" | "next-action"
+  | "scenarios" | "plan-status" | "regret" | "delivery" | "eta" | "offline";
 export interface VoiceItem { productQuery: string; qtyMilli: number; unit: "kg" | "g" | "piece" | "box" | null; explicitQty: boolean }
 export type VoiceIntent =
   | { kind: "navigate"; screen: string; readback: string }
@@ -27,6 +28,13 @@ export type VoiceIntent =
   | { kind: "pos-remove"; productQuery: string; readback: string }
   | { kind: "pos-discount"; pct: number; readback: string }
   | { kind: "control"; action: "cancel" | "undo" | "repeat" | "help" | "confirm" | "customer-on" | "customer-off"; readback: string }
+  | { kind: "ops-action"; action: "decision-approve" | "purchase-order" | "purchase-receive"
+      | "stockout" | "count-start" | "count-line" | "count-approve" | "override"
+      | "message-ack" | "message-done" | "attendance" | "delivery-advance" | "expense"
+      | "markdown" | "plan-execute";
+      productQuery?: string; qtyMilli?: number; unit?: VoiceItem["unit"];
+      reason?: string; scenario?: string; nameQuery?: string;
+      amountPiasters?: number; pct?: number; needsPin: boolean; readback: string }
   | { kind: "clarify"; code: "missing-product" | "bare-product" | "large-qty" | "large-batches" | "zero-qty" | "missing-target"; options: string[]; readback: string }
   | { kind: "unknown"; readback: string };
 
@@ -185,6 +193,7 @@ const SCREENS: [string, string[]][] = [
   ["growth", ["ناس وتوصيل", "مرتبات", "توصيل", "people and delivery", "payroll", "delivery screen"]],
   ["settings", ["اعدادات", "مستخدمين", "settings", "users"]],
   ["today", ["حاله اليوم", "الرئيسيه", "today", "home", "dashboard"]],
+  ["simple", ["البسيط", "الشاشه البسيطه", "simple"]],
 ];
 
 const EN_PRODUCT: [RegExp, string][] = [
@@ -363,6 +372,102 @@ export function parseVoice(rawInput: string, ctx: VoiceContext = {}): VoiceInten
         return { kind: "navigate", screen, readback: `فتح ${words[0]}` };
   }
 
+
+  /* ---- ١٠١: قرار/شراء/نفاد/جرد/تجاوز — شغل إيدين مشغولة ---- */
+  if (/(اعتمد|approve)/.test(body) && /(قرار|خطه بكره|decision|plan)/.test(body)) {
+    const scenario = /هامش|margin/.test(body) ? "margin"
+      : /خدمه|سيوله|service/.test(body) ? "service-cash"
+      : /اوزان|وزني|owner/.test(body) ? "owner" : "balanced";
+    return { kind: "ops-action", action: "decision-approve", scenario, needsPin: true,
+      readback: "اعتماد قرار بكرة؟ هراجع معاك التشغيلات والتحويلات وطلبات الشراء والنقد قبل الرقم السري." };
+  }
+  if (/قارن سيناريوهات|سيناريوهات بكره|ليه .*اتقص|سبب القص|compare scenarios|why.*cut/.test(body))
+    return { kind: "query", topic: "scenarios", productQuery: body, readback: "سيناريوهات بكرة وسبب القص" };
+  if (/خطه النهاردة المعتمده|الخطه المعتمده وصلت|نقص لسه ما اتطلبش|approved plan/.test(body))
+    return { kind: "query", topic: "plan-status", readback: "حالة الخطة المعتمدة" };
+  if (/ندم|backtest|تجاوزات الخطة/.test(body))
+    return { kind: "query", topic: "regret", readback: "ندم الخطط والتجاوزات" };
+  if (/توصيلات مفتوحه|طلبات التوصيل|delivery orders/.test(body))
+    return { kind: "query", topic: "delivery", readback: "طلبات التوصيل المفتوحة" };
+  if (/فاتوره الكترونيه|الكترونيه|eta/.test(body) && /حاله|كام|فين|status/.test(body))
+    return { kind: "query", topic: "eta", readback: "حالة الفاتورة الإلكترونية" };
+  if (/ما اتزامنتش|اوفلاين|offline|sync/.test(body))
+    return { kind: "query", topic: "offline", readback: "فواتير لسه ما اتزامنتش" };
+  if (/(اعمل|انشئ|create)/.test(body) && /(طلب شراء|purchase order)/.test(body))
+    return { kind: "ops-action", action: "purchase-order", needsPin: true,
+      nameQuery: body.replace(/.*?(?:من مورد|from supplier)\s*/, "").trim() || undefined,
+      readback: "عمل طلب شراء بنقص المخصص؟ هراجع المورد والسطور والتكلفة قبل الرقم السري." };
+  if (/(استلمت|استلام|receive)/.test(body) && /(طلب شراء|purchase order)/.test(body))
+    return { kind: "ops-action", action: "purchase-receive", needsPin: true,
+      nameQuery: body, readback: "استلام طلب شراء؟ هراجع الكود والسطور قبل الرقم السري." };
+  if (/(سجل|record)/.test(body) && /(نفاد|stockout)/.test(body)) {
+    const item = parseItem(body.replace(/^(سجل|record)\s*/, "").replace(/^(نفاد|stockout)\s*/, ""));
+    if (!item.productQuery) return { kind: "clarify", code: "missing-product", options: [], readback: "نفاد إيه؟ قول: سجل نفاد الكنافة." };
+    return { kind: "ops-action", action: "stockout", productQuery: item.productQuery,
+      qtyMilli: item.explicitQty ? item.qtyMilli : undefined, unit: item.unit, needsPin: false,
+      readback: `تسجيل نفاد ${item.productQuery} في فرعك؟` };
+  }
+  if (/(ابدأ|ابدا|start)/.test(body) && /(جرد|count)/.test(body))
+    return { kind: "ops-action", action: "count-start", needsPin: true,
+      readback: "بدء جرد أعمى لفرعك؟ المتوقع مش هيظهر للعادّ." };
+  if (/(اعتمد|approve)/.test(body) && /(جرد|count)/.test(body))
+    return { kind: "ops-action", action: "count-approve", needsPin: true,
+      readback: "اعتماد الجرد وترحيل التسويات؟ هراجع عددها قبل الرقم السري." };
+  if (/^(عديت|عدّيت|اعاده عد|counted|recount)(\s|$)/.test(body)) {
+    const recount = /اعاده|recount/.test(body);
+    const item = parseItem(body.replace(/^(عديت|عدّيت|اعاده عد|counted|recount)\s*/, ""));
+    if (!item.productQuery || !item.explicitQty)
+      return { kind: "clarify", code: "missing-product", options: [], readback: "عدّيت إيه وكام؟ قول: عديت البسبوسة ١٢ كيلو." };
+    return { kind: "ops-action", action: "count-line", productQuery: item.productQuery,
+      qtyMilli: item.qtyMilli, unit: item.unit, reason: recount ? "recount" : undefined,
+      needsPin: false, readback: `${recount ? "إعادة عدّ" : "عدّ"} ${itemLabel(item)}؟` };
+  }
+  if (/(سجل|record)/.test(body) && /(تجاوز|override)/.test(body)) {
+    const reason = body.split(/\s+(?:عشان|بسبب|because)\s+/)[1]?.trim();
+    if (!reason) return { kind: "clarify", code: "missing-target", options: [],
+      readback: "سبب التجاوز إيه؟ قول: سجل تجاوز عشان الفرن عطل." };
+    return { kind: "ops-action", action: "override", reason, nameQuery: body, needsPin: false,
+      readback: `تسجيل تجاوز خطة — السبب: ${reason}؟` };
+  }
+  if (/(نفذ|execute)/.test(body) && /(مهمه|خطة|خطه|plan)/.test(body)) {
+    const item = parseItem(body.replace(/^(نفذ|execute)\s*/, "").replace(/مهمه|من خطة النهاردة|من الخطه|plan/g, " "));
+    return { kind: "ops-action", action: "plan-execute", productQuery: item.productQuery || undefined,
+      needsPin: true, readback: "تنفيذ مهمة من الخطة المعتمدة؟ هراجع المهمة والفعلي قبل الرقم السري." };
+  }
+  if (/^(شفت|شوفت|seen|ack)(\s|$)/.test(body) && /(رساله|message)/.test(body))
+    return { kind: "ops-action", action: "message-ack", nameQuery: body, needsPin: false,
+      readback: "تأكيد إنك شفت الرسالة؟" };
+  if (/^(خلصت|انهيت|done|finished)(\s|$)/.test(body) && /(مهمه|رساله|task|message)/.test(body))
+    return { kind: "ops-action", action: "message-done", nameQuery: body, needsPin: false,
+      readback: "إنهاء المهمة؟" };
+  if (/(سجل|record)/.test(body) && /(حاضر|غايب|حضور|present|absent)/.test(body)) {
+    const absent = /غايب|absent/.test(body);
+    const nameQuery = body.replace(/^(سجل|record)\s*/, "").replace(/حاضر|غايب|حضور|present|absent/g, "").trim();
+    if (!nameQuery) return { kind: "clarify", code: "missing-target", options: [], readback: "حضور مين؟" };
+    return { kind: "ops-action", action: "attendance", nameQuery,
+      reason: absent ? "ABSENT" : "PRESENT", needsPin: false,
+      readback: `تسجيل ${nameQuery} ${absent ? "غايب" : "حاضر"} النهاردة؟` };
+  }
+  if (/(طلع|قدم|advance|dispatch)/.test(body) && /(توصيل|delivery)/.test(body))
+    return { kind: "ops-action", action: "delivery-advance", nameQuery: body, needsPin: false,
+      readback: "تقديم طلب توصيل للخطوة اللي بعدها؟" };
+  if (/(سجل|record)/.test(body) && /(مصروف|expense)/.test(body) && !/درج|drawer/.test(body)) {
+    const n = parseMasriNumber(body);
+    if (!n || n <= 0) return { kind: "clarify", code: "missing-target", options: [],
+      readback: "مصروف كام وإيه؟ قول: سجل مصروف كهربا ٥٠٠." };
+    return { kind: "ops-action", action: "expense", amountPiasters: Math.round(n * 100),
+      nameQuery: body, needsPin: true, readback: `تسجيل مصروف ${arNum(n)} جنيه؟` };
+  }
+  if (/(تخفيض اخر يوم|markdown)/.test(body)) {
+    const n = parseMasriNumber(body.replace(/[٪%]/g, " "));
+    const reason = body.split(/\s+(?:عشان|بسبب|because)\s+/)[1]?.trim();
+    if (!n || n <= 0 || n > 90 || !reason)
+      return { kind: "clarify", code: "missing-target", options: [],
+        readback: "تخفيض كام في المية وعشان إيه؟ قول: تخفيض آخر يوم ٢٠٪ عشان الصلاحية." };
+    return { kind: "ops-action", action: "markdown", pct: n, reason, needsPin: false,
+      readback: `تخفيض آخر يوم ${arNum(n)}٪ على الفاتورة — السبب: ${reason}؟` };
+  }
+
   /* ---- احتياج الفروع: سؤال المصنع الأول قبل ما ينتج أو يحوّل ---- */
   if (/(فروع|فرع|branches?)/.test(body) && /(ناقص|محتاج|احتياج|needs?|short)/.test(body) && !/^(حول|ابعت|transfer|send)/.test(body))
     return { kind: "query", topic: "branch-needs", readback: "احتياج الفروع" };
@@ -532,6 +637,7 @@ export function roleCan(role: string, intent: VoiceIntent): boolean {
         pos: ["OWNER", "ADMIN", "CASHIER"], shifts: ["OWNER", "ADMIN", "CASHIER"],
         production: ["OWNER", "ADMIN", "FACTORY"],
         owner: ["OWNER", "ADMIN"], accounting: ["OWNER", "ADMIN"], settings: ["OWNER", "ADMIN"],
+        catalog: ["OWNER", "ADMIN"], growth: ["OWNER", "ADMIN", "CASHIER"], simple: ["OWNER", "ADMIN"],
       };
       if (!(intent.screen in screens)) return false;
       const roles = screens[intent.screen];
@@ -544,10 +650,18 @@ export function roleCan(role: string, intent: VoiceIntent): boolean {
     case "transfer-approve": return owner;
     case "transfer-create": case "cake-advance": case "waste-record": return true;
     case "message-send": return intent.scope === "all" ? owner : true;
+    case "ops-action": {
+      if (intent.action === "decision-approve" || intent.action === "purchase-order"
+        || intent.action === "purchase-receive" || intent.action === "plan-execute"
+        || intent.action === "count-approve" || intent.action === "override")
+        return owner || role === "FACTORY";
+      if (intent.action === "attendance" || intent.action === "expense") return owner;
+      return true;
+    }
     case "query": {
       if (owner) return true;
-      if (role === "FACTORY") return ["waste", "stock", "cakes", "expiry", "messages", "forecast", "transfers", "reorder", "price", "branch-needs", "briefing", "decisions", "next-action"].includes(intent.topic);
-      if (role === "CASHIER") return ["sales", "waste", "stock", "cakes", "shift", "expiry", "messages", "forecast", "price", "transfers", "branch-needs", "briefing", "decisions", "next-action", "target", "yesterday", "held", "discount", "returns"].includes(intent.topic);
+      if (role === "FACTORY") return ["waste", "stock", "cakes", "expiry", "messages", "forecast", "transfers", "reorder", "price", "branch-needs", "briefing", "decisions", "next-action", "scenarios", "plan-status", "delivery"].includes(intent.topic);
+      if (role === "CASHIER") return ["sales", "waste", "stock", "cakes", "shift", "expiry", "messages", "forecast", "price", "transfers", "branch-needs", "briefing", "decisions", "next-action", "target", "yesterday", "held", "discount", "returns", "delivery", "offline"].includes(intent.topic);
       return false;
     }
     default: return false;

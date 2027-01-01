@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { erxActions, erxExcellence } from "./erx";
+import { erxActions, erxExcellence, erxQueueSummary } from "./erx";
 import type { Snapshot } from "../types";
 
 const base = (): Snapshot => ({
@@ -28,9 +28,10 @@ const base = (): Snapshot => ({
 } as Snapshot);
 
 describe("ERX execution engine", () => {
-  it("clean shop = no actions, excellence 100", () => {
+  it("clean shop = no actions, no invented excellence score", () => {
     expect(erxActions(base())).toEqual([]);
-    expect(erxExcellence(base()).score).toBe(100);
+    expect(erxExcellence(base()).score).toBeNull();
+    expect(erxQueueSummary(base())).toMatchObject({ total: 0, measuredImpactPiasters: 0 });
   });
   it("late cake outranks supplier due; money actions are human tier", () => {
     const d = base(); const now = Date.now();
@@ -43,7 +44,8 @@ describe("ERX execution engine", () => {
     const a = erxActions(d, now);
     expect(a[0].id).toBe("cakes-late");
     expect(a.find(x => x.id === "supplier-due")?.tier).toBe("human");
-    expect(erxExcellence(d, now).score).toBeLessThan(100);
+    expect(erxExcellence(d, now).score).toBeNull();
+    expect(erxQueueSummary(d, now).total).toBeGreaterThan(0);
     expect(erxExcellence(d, now).drivers.length).toBeGreaterThan(0);
   });
   it("cashier never sees payroll/supplier/waste actions", () => {
@@ -158,7 +160,7 @@ describe("تدقيق ERX+OR ٢٠٢٦-١٢-٣٠ — فجوات اتقفلت", () 
       expiresAt: null, producedAt: new Date().toISOString(),
     })) as Snapshot["inventory"];
     const low = ea(d).find(a => a.id === "low-stock");
-    expect(low?.text).toContain("1 صنف"); // الكنافة الصفر بس، مش ١٠ تشغيلات
+    expect(low?.text).toMatch(/[1١] صنف/); // الكنافة الصفر بس، مش ١٠ تشغيلات
     expect(low?.meta).toContain("كنافة");
   });
   it("خطة بكرة ما تظهرش قبل جاهزية البيانات، وسببها بيظهر بدلها", async () => {
@@ -173,18 +175,21 @@ describe("تدقيق ERX+OR ٢٠٢٦-١٢-٣٠ — فجوات اتقفلت", () 
     expect(ids).not.toContain("plan");
     expect(ids).toContain("forecast-thin");
   });
-  it("drivers التميّز مجموعها = الرقم، والمكافأة ما تعديش ١٠٠", async () => {
-    const { erxExcellence: ex } = await import("./erx");
+  it("مفيش رقم تميّز: ملخص طابور صادق بدل أوزان مخترعة", async () => {
+    const { erxExcellence: ex, erxQueueSummary: qs } = await import("./erx");
     const d = base(); const now = Date.now();
     d.ops.wapePct = 5;
-    expect(ex(d, now).score).toBe(100);
+    expect(ex(d, now).score).toBeNull();
     expect(ex(d, now).drivers).toEqual([]);
+    expect(qs(d, now).total).toBe(0);
     d.deadLetters = [{ id: "d1", error: "x", attempts: 1, userName: "ك",
       branchName: "المطافي", firstSeenAt: new Date(now).toISOString(), totalPiasters: 50000 }];
     d.growth.payroll.totalDuePiasters = 500000;
     d.growth.eta.failed = 2;
     const r = ex(d, now);
-    expect(100 + r.drivers.reduce((a, x) => a + x.delta, 0)).toBe(r.score);
+    expect(r.score).toBeNull();
+    expect(r.drivers.every((x) => x.delta === 0)).toBe(true);
+    expect(r.summary.measuredImpactPiasters).toBe(550000); // dead ٥٠٠ + مرتبات ٥٠٠٠، ETA غير مقاس
   });
   it("كاشير من غير وردية ومصنع بهالك عالي بيبانوا في الطابور", async () => {
     const { erxActions: ea } = await import("./erx");
@@ -290,7 +295,7 @@ describe("تدقيق ERX عدائي ٢٠٢٦-١٢-٣٠ (٢) — نطاق وعد�
       nearestExpiryByBranch: {} }] as Snapshot["products"];
     expect(ea(d2, now).map(a => a.id)).not.toContain("low-stock");
     d2.products[0].stockByBranch = { b1: 0, b2: 0 };
-    expect(ea(d2, now).find(a => a.id === "low-stock")?.text).toContain("1 صنف");
+    expect(ea(d2, now).find(a => a.id === "low-stock")?.text).toMatch(/[1١] صنف/);
   });
 
   it("فرع من غير هدف مش ضعيف، ومرتجعات الأسوأ هي اللي تتسمى", async () => {
@@ -334,18 +339,18 @@ describe("تدقيق ERX عدائي ٢٠٢٦-١٢-٣٠ (٢) — نطاق وعد�
     expect(ea(d, now).map(a => a.id)).toEqual(["tr-zzz-old", "tr-aaa-new"]);
   });
 
-  it("دور مش معروف/كاشير من غير فرع: تميّز صفر وملخص مش «الدنيا نضيفة»", async () => {
+  it("دور مش معروف/كاشير من غير فرع: ملخص مقفول ومش «الدنيا نضيفة»", async () => {
     const { erxExcellence: ex, erxBrief } = await import("./erx");
     for (const user of [{ id: "x", name: "x", role: "HACKER", branchId: null },
                         { id: "x", name: "x", role: "CASHIER", branchId: null }]) {
       const d = base(); d.user = user;
-      expect(ex(d).score).toBe(0);
-      expect(100 + ex(d).drivers.reduce((a, x) => a + x.delta, 0)).toBe(0);
+      expect(ex(d).score).toBeNull();
+      expect(ex(d).summary.blocked).toBe(true);
       expect(erxBrief(d).headline).not.toContain("نضيفة");
     }
   });
 
-  it("مجموع أسباب التميّز = الرقم حتى لو الطابور طويل وقفل عند صفر", async () => {
+  it("طابور طويل: الملخص بيعدّ الفعلات من غير رقم مخترع", async () => {
     const { erxExcellence: ex } = await import("./erx");
     const d = base(); const now = Date.now(); d.branches = branches;
     d.transfers = Array.from({ length: 120 }, (_, i) => ({ id: `t${i}`, code: `T${i}`,
@@ -354,8 +359,9 @@ describe("تدقيق ERX عدائي ٢٠٢٦-١٢-٣٠ (٢) — نطاق وعد�
       createdAt: new Date(now).toISOString(),
       lines: [{ id: "l", productName: "x", sellBy: "WEIGHT", qtyMilli: 1, receivedQtyMilli: null }] })) as Snapshot["transfers"];
     const r = ex(d, now);
-    expect(r.score).toBe(0);
-    expect(100 + r.drivers.reduce((a, x) => a + x.delta, 0)).toBe(r.score);
+    expect(r.score).toBeNull();
+    expect(r.summary.total).toBe(120);
+    expect(r.summary.unmeasuredCount).toBe(120); // سطور تحويل من غير سعر معروف
   });
 
   it("تورتة جاهزة مدفوعة كلها أثرها صفر، وETA جاهزة واقفة بتظهر، وفرق درج مستقبلي لا", async () => {
@@ -437,7 +443,7 @@ describe("تدقيق ERX عدائي ٢٠٢٦-١٢-٣٠ (٣) — قفل نطاق 
     g.ops.supplierBalances = [{ supplierId: "s1", name: "مورد", purchasedPiasters: 9,
       paidPiasters: 0, duePiasters: 900_000 }];
     expect(ea(g, now)).toEqual([]);
-    expect(ex(g, now).score).toBe(0);
+    expect(ex(g, now).summary.blocked).toBe(true);
   });
 
   it("إشارات الشركة العامة ما توصلش لمدير مربوط بفرع", async () => {
@@ -452,8 +458,12 @@ describe("تدقيق ERX عدائي ٢٠٢٦-١٢-٣٠ (٣) — قفل نطاق 
     d.ops.ready = false; d.ops.activeDays = 2;
     expect(ea(d)).toEqual([]);
     d.user = { id: "u1", name: "مالك", role: "OWNER", branchId: null };
-    expect(ea(d).map(a => a.id)).toEqual(expect.arrayContaining(
+    const ownerActions = ea(d);
+    // نفس الجذر اتجمع: مرتبات+حضور فعل واحد، وهالك+صافي سالب فعل واحد
+    const allIds = ownerActions.flatMap((a) => [a.id, ...a.mergedIds]);
+    expect(allIds).toEqual(expect.arrayContaining(
       ["payroll", "attendance", "eta-failed", "net-negative", "waste", "forecast-thin"]));
+    expect(ownerActions).toHaveLength(4);
   });
 
   it("تكرار السجل ما يضاعفش عدّ ولا يغطي نقص خامة", async () => {
@@ -462,7 +472,7 @@ describe("تدقيق ERX عدائي ٢٠٢٦-١٢-٣٠ (٣) — قفل نطاق 
     const c = cake(now);
     d.cakes = [c, { ...c }] as Snapshot["cakes"];
     const late = ea(d, now).find(a => a.id === "cakes-late");
-    expect(late?.text).toContain("1 طلب");
+    expect(late?.text).toMatch(/[1١] طلب/);
     expect(late?.impactPiasters).toBe(100_000);
     const inv = { id: "i1", branchId: "fac", branchName: "المصنع", itemName: "سمنة",
       isIngredient: true, productId: null, sellBy: "WEIGHT", baseUnit: "kg",
@@ -531,9 +541,9 @@ describe("تدقيق ERX عدائي ٢٠٢٦-١٢-٣٠ (٣) — قفل نطاق 
       { ingredientId: "i2", name: "دقيق", baseUnit: "kg", stockQtyMilli: 0,
         dailyUseQtyMilli: 1, coverDays: 4.9, reorderQtyMilli: 1, costPiasters: 1000 }];
     const reorder = ea(r).find(a => a.id === "reorder");
-    expect(reorder?.text).toContain("يكفي 4 أيام");
-    expect(reorder?.why).toContain("100٪");
-    expect(reorder?.why).toContain("ولسه 1 خامة");
+    expect(reorder?.text).toMatch(/يكفي [4٤] أيام/);
+    expect(reorder?.why).toMatch(/[1١][0٠][0٠]٪/);
+    expect(reorder?.why).toMatch(/ولسه [1١] خامة/);
     expect(reorder?.dueAt).toBeTruthy();
     const e = base(); e.branches = branches; e.ops.wapePct = -50;
     e.deadLetters = [{ id: "d1", error: "x", attempts: 1, userName: "ك",
@@ -554,7 +564,7 @@ describe("تدقيق ERX عدائي ٢٠٢٦-١٢-٣٠ (٣) — قفل نطاق 
     d.ops.supplierBalances = [
       { supplierId: "s1", name: "أ", purchasedPiasters: 0, paidPiasters: 0, duePiasters: 9_000_000 },
       { supplierId: "s2", name: "ب", purchasedPiasters: 0, paidPiasters: 0, duePiasters: 8_000_000 }];
-    expect(ea(d).find(a => a.id === "supplier-due")?.why).toContain("ولسه 1 مورد");
+    expect(ea(d).find(a => a.id === "supplier-due")?.why).toMatch(/ولسه [1١] مورد/);
   });
 
   it("وردية فرع تاني/مستقبلية/قديمة مش وردية كاشير شغالة", async () => {
@@ -590,7 +600,7 @@ describe("تدقيق ERX عدائي ٢٠٢٦-١٢-٣٠ (٣) — قفل نطاق 
     const u = base(); u.branches = branches;
     u.cakes = [cake(now, { pickupAt: "not-a-date" })] as Snapshot["cakes"];
     expect(ea(u, now).map(a => a.id)).toContain("undated");
-    expect(ex(u, now).score).toBeLessThan(100);
+    expect(ex(u, now).summary.total).toBeGreaterThan(0);
   });
 
   it("تحويل فارغ حوكمة بشرية من غير زر تنفيذ، والملخص بيحترم الأفق", async () => {
@@ -626,5 +636,104 @@ describe("تدقيق ERX عدائي ٢٠٢٦-١٢-٣٠ (٣) — قفل نطاق 
     const fixed = new Date("2026-12-30T12:00:00Z").getTime();
     expect(ea(d, fixed).find(a => a.id === "urgent-msg")?.meta)
       .toContain("الأقدم فعليًا");
+  });
+});
+
+describe("تدقيق ERX ٩٧ — أثر مخترع وlane وعدّ مزدوج وتميّز", () => {
+  const H = 3600_000;
+  const branches = [
+    { id: "b1", code: "b1", name: "المطافي", kind: "SHOP", targetPiasters: 100_000 },
+    { id: "fac", code: "fac", name: "المصنع", kind: "FACTORY", targetPiasters: 0 },
+  ] as Snapshot["branches"];
+
+  it("أثر ثابت مخترع اتشال: من غير قيمة في البيانات تقديري بصفر جنيهات", () => {
+    const d = base(); const now = Date.now(); d.branches = branches;
+    d.transfers = [{ id: "t1", code: "T1", fromBranchId: "fac", toBranchId: "b1",
+      fromName: "المصنع", toName: "المطافي", status: "PENDING", note: null,
+      sentAt: null, createdAt: new Date(now).toISOString(),
+      lines: [{ id: "l", productName: "صنف مجهول", sellBy: "WEIGHT", qtyMilli: 5000, receivedQtyMilli: null }] }] as Snapshot["transfers"];
+    d.messages = [{ id: "m1", channel: "ALL", kind: "TASK", priority: "URGENT",
+      status: "OPEN", title: "عاجلة", body: "", branchId: null, branchName: null,
+      createdById: "u9", createdByName: "x", assigneeId: null, assigneeName: null,
+      ackedByName: null, createdAt: new Date(now).toISOString() }] as Snapshot["messages"];
+    const a = erxActions(d, now);
+    // القديم: تحويل ٢٠٠٠ج ورسالة ٤٠٠ج مخترعين
+    for (const x of a) {
+      expect(x.impactBasis).toBe("estimated");
+      expect(x.impactPiasters).toBe(0);
+    }
+    expect(erxQueueSummary(d, now).measuredImpactPiasters).toBe(0);
+    expect(erxQueueSummary(d, now).unmeasuredCount).toBe(a.length);
+  });
+
+  it("الأثر من بيانات الفعل: تحويل بسعر الصنف وخطر انتهاء بتكلفته", () => {
+    const d = base(); const now = Date.now(); d.branches = branches;
+    d.products = [{ id: "p1", code: "p1", name: "بسبوسة", category: "x", sellBy: "WEIGHT",
+      pricePiasters: 20000, shelfLifeDays: 3, minStockQtyMilli: 0, active: true,
+      stockByBranch: {}, nearestExpiryByBranch: {} }] as Snapshot["products"];
+    d.transfers = [{ id: "t1", code: "T1", fromBranchId: "fac", toBranchId: "b1",
+      fromName: "المصنع", toName: "المطافي", status: "PENDING", note: null,
+      sentAt: null, createdAt: new Date(now).toISOString(),
+      lines: [{ id: "l", productName: "بسبوسة", sellBy: "WEIGHT", qtyMilli: 10000, receivedQtyMilli: null }] }] as Snapshot["transfers"];
+    const tr = erxActions(d, now).find((x) => x.id === "tr-t1")!;
+    expect(tr.impactBasis).toBe("measured");
+    expect(tr.impactPiasters).toBe(200_000); // ١٠ وحدات × ٢٠٠ج من البيانات
+    const d2 = base(); d2.branches = branches;
+    d2.inventory = [{ id: "i1", branchId: "b1", branchName: "المطافي", itemName: "كنافة",
+      isIngredient: false, productId: "p2", sellBy: "WEIGHT", baseUnit: null,
+      qtyMilli: 20000, minStockQtyMilli: 0, unitCostPiasters: 5000,
+      expiresAt: new Date(now + 72 * H).toISOString(), producedAt: new Date(now).toISOString() }] as Snapshot["inventory"];
+    d2.ops.expiryRisk = [{ productName: "كنافة", branchName: "المطافي", qtyMilli: 20000,
+      sellBy: "WEIGHT", coverDays: 9, shelfLifeDays: 3, expectedExpiredQtyMilli: 10000 }];
+    const risk = erxActions(d2, now).find((x) => x.id === "expiry-risk")!;
+    expect(risk.impactBasis).toBe("measured");
+    expect(risk.impactPiasters).toBe(50_000); // ١٠ وحدات هالك متوقع × ٥٠ج تكلفة، مش ٩٠٠ج ثابتة
+  });
+
+  it("lane ما بيدوسش فرق أثر مرتبتين", () => {
+    const d = base(); const now = Date.now(); d.branches = branches;
+    // منتهي صغير دلوقتي (١٠٠ج) مقابل مستحق مورد ضخم في الخطة (١٠٠ ألف ج)
+    d.inventory = [{ id: "i1", branchId: "b1", branchName: "المطافي", itemName: "كنافة",
+      isIngredient: false, productId: null, sellBy: "WEIGHT", baseUnit: null,
+      qtyMilli: 1000, minStockQtyMilli: 0, unitCostPiasters: 10000,
+      expiresAt: new Date(now - H).toISOString(), producedAt: new Date(now).toISOString() }] as Snapshot["inventory"];
+    d.ops.supplierBalances = [{ supplierId: "s1", name: "مورد", purchasedPiasters: 0,
+      paidPiasters: 0, duePiasters: 10_000_000 }];
+    const a = erxActions(d, now);
+    expect(a[0].id).toBe("supplier-due"); // القديم: lane now بيكسب دايمًا
+    expect(a.find((x) => x.id === "expired")?.lane).toBe("now");
+  });
+
+  it("نفس جذر الانتهاء فعل واحد بأثر الأكبر مش مجموع التلاتة", () => {
+    const d = base(); const now = Date.now(); d.branches = branches;
+    const inv = (id: string, expiresInH: number) => ({
+      id, branchId: "b1", branchName: "المطافي", itemName: "كنافة",
+      isIngredient: false, productId: null, sellBy: "WEIGHT", baseUnit: null,
+      qtyMilli: 10000, minStockQtyMilli: 0, unitCostPiasters: 5000,
+      expiresAt: new Date(now + expiresInH * H).toISOString(),
+      producedAt: new Date(now).toISOString() });
+    d.inventory = [inv("i1", -1), inv("i2", 5)] as Snapshot["inventory"];
+    d.ops.expiryRisk = [{ productName: "كنافة", branchName: "المطافي", qtyMilli: 20000,
+      sellBy: "WEIGHT", coverDays: 9, shelfLifeDays: 3, expectedExpiredQtyMilli: 10000 }];
+    const a = erxActions(d, now);
+    const expiry = a.filter((x) => x.rootCause === "expiry-stock");
+    expect(expiry).toHaveLength(1);
+    expect(expiry[0].id).toBe("expired");
+    expect(expiry[0].mergedIds).toEqual(expect.arrayContaining(["exp-soon", "expiry-risk"]));
+    // كل إشارة ٥٠٠ج: المجموع القديم ١٥٠٠ج لنفس المخزون، دلوقتي ٥٠٠
+    expect(expiry[0].impactPiasters).toBe(50_000);
+    expect(erxQueueSummary(d, now).measuredImpactPiasters).toBe(50_000);
+  });
+
+  it("رقم التميّز اتشال والبديل ملخص بأرقام حقيقية", async () => {
+    const { erxBrief } = await import("./erx");
+    const d = base(); const now = Date.now(); d.branches = branches;
+    d.ops.supplierBalances = [{ supplierId: "s1", name: "مورد", purchasedPiasters: 0,
+      paidPiasters: 0, duePiasters: 123_456 }];
+    const brief = erxBrief(d, now);
+    expect(brief.excellence).toBeNull();
+    expect(brief.summary).toMatchObject({ total: 1, measuredCount: 1,
+      unmeasuredCount: 0, measuredImpactPiasters: 123_456 });
+    expect(erxExcellence(d, now).score).toBeNull();
   });
 });

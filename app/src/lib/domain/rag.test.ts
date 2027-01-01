@@ -743,3 +743,186 @@ describe("RAG adversarial round: نفي/معرّف/حدث مكرر/قائمة/ل
     expect(r.answer).not.toContain("ملحوظة عامة");
   });
 });
+
+describe("روابط قرار قابلة للسؤال (٩٩): تنشيط داعم محدود", () => {
+  const linked: RagDoc[] = [
+    doc({ id: "ingredient:sugar", kind: "ingredient", title: "سكر",
+      sensitivity: "cost",
+      factAr: "خامة سكر: باقي منها ١ كجم في نطاقك، وتحت الحد الأدنى.",
+      factEn: "Ingredient sugar: 1 kg remaining, below minimum.",
+      searchText: "خامه خامات تكلفه مخزون باقي ناقص نواقص ingredient sugar" }),
+    doc({ id: "ingredient:semolina", kind: "ingredient", title: "سميد",
+      sensitivity: "cost",
+      factAr: "خامة سميد: باقي منها ٥٠ كجم.",
+      factEn: "Ingredient semolina: 50 kg remaining.",
+      searchText: "خامه مخزون باقي ingredient semolina" }),
+    doc({ id: "recipe:bas", kind: "recipe", title: "وصفة بسبوسة",
+      sensitivity: "cost",
+      factAr: "وصفة بسبوسة مكوناتها: سميد ٤ كجم، سكر ٣ كجم.",
+      factEn: "Basbousa recipe: semolina 4 kg, sugar 3 kg.",
+      searchText: "وصفه مكونات مقادير بسبوسه سميد سكر recipe basbousa",
+      links: [{ toId: "ingredient:semolina", kind: "uses-ingredient" },
+        { toId: "ingredient:sugar", kind: "uses-ingredient" }] }),
+    doc({ id: "purchase:p1", kind: "purchase", title: "شراء PUR-1 من شركة النور",
+      sensitivity: "cost", volatile: true, updatedAt: "2026-12-29T10:00:00Z",
+      factAr: "فاتورة شراء PUR-1 من شركة النور: سكر ٢٥ كجم.",
+      factEn: "Purchase PUR-1 from Nour: sugar 25 kg.",
+      searchText: "شراء مشتريات فاتوره مورد خامات purchase supplier PUR-1 شركة النور سكر",
+      links: [{ toId: "supplier:nour", kind: "supplied-by" },
+        { toId: "ingredient:sugar", kind: "purchased-ingredient" },
+        { toId: "branch:bf", kind: "for-branch" }] }),
+    doc({ id: "supplier:nour", kind: "supplier", title: "شركة النور",
+      sensitivity: "money",
+      factAr: "علينا لشركة النور ٦٠٠ ج.",
+      factEn: "We owe Nour 600 EGP.",
+      searchText: "مورد موردين حساب دين مستحق supplier balance" }),
+    doc({ id: "product:bas", kind: "product", title: "بسبوسة",
+      sensitivity: "public", customerSafe: true,
+      factAr: "بسبوسة سعرها ٢٠٠ ج الكيلو، وباقي ٨ كجم.",
+      factEn: "Basbousa is 200 EGP per kg.",
+      searchText: "صنف سعر باقي مخزون بسبوسه product price stock" }),
+    doc({ id: "decision-line:l1", kind: "decision-line",
+      title: "سطر خطة بسبوسة 2027-01-02", sensitivity: "money",
+      scopeBranchId: "bf", branchScopeExemptRoles: ["FACTORY", "OWNER"],
+      volatile: true, updatedAt: "2027-01-01T10:00:00Z",
+      factAr: "بسبوسة في خطة 2027-01-02: مرغوب ٣ ومخصص ٢ تشغيلة، واتقصت لأن خامة سكر خلصت.",
+      factEn: "Basbousa in the 2027-01-02 plan: 3 desired, 2 allocated, cut because sugar ran out.",
+      searchText: "خطة قرار بكرة سطر تشغيلات مخصص مرغوب اتقصت قص سبب القص بسبوسه سكر decision line cut",
+      links: [{ toId: "product:bas", kind: "line-product" },
+        { toId: "recipe:bas", kind: "from-recipe" },
+        { toId: "ingredient:sugar", kind: "cut-by-ingredient" },
+        { toId: "purchase:p1", kind: "ordered-in" }] }),
+    doc({ id: "branch:bf", kind: "branch", title: "المصنع",
+      sensitivity: "internal", branchScopeExemptRoles: ["FACTORY"],
+      factAr: "المصنع هو المصنع.", factEn: "The factory.",
+      searchText: "فرع مصنع branch factory" }),
+    ...RAG_HELP_DOCS,
+  ];
+
+  it("جسر قفزتين بمسار: مورد خامة الوصفة عبر الشراء، وداعم معلن سجلين max", () => {
+    const r = answerRag(linked, "مين مورد خامة وصفة البسبوسة؟", owner, { now: NOW });
+    expect(r.status).toBe("answered");
+    expect(r.answer).toContain("داعم مرتبط");
+    const support = r.citations.filter((c) => c.path);
+    expect(support.length).toBeGreaterThan(0);
+    expect(support.length).toBeLessThanOrEqual(2);
+    // قفزتين: وصفة → سكر → شراء (الشراء بيقول المورد باسمه)
+    const twoHop = support.find((c) => c.path!.length === 3);
+    expect(twoHop?.kind).toBe("purchase");
+    expect(twoHop?.path?.[0]).toContain("بسبوسة");
+    expect(r.answer).toContain("شركة النور");
+    const direct = answerRag(linked, "مين مورد السكر؟", owner, { now: NOW });
+    expect(direct.status).toBe("answered");
+    expect(direct.citations.some((c) => c.kind === "supplier" && c.path)).toBe(true);
+    expect(direct.answer).toContain("شركة النور");
+  });
+
+  it("أي أصناف تتأثر وليه اتقص: داعم من الروابط بدل رفض", () => {
+    const affected = answerRag(linked, "أي أصناف تتأثر بنقص السكر؟", owner, { now: NOW });
+    expect(affected.status).toBe("answered");
+    expect(affected.citations.some((c) => c.path
+      && ["recipe", "decision-line"].includes(c.kind))).toBe(true);
+    const cut = answerRag(linked, "ليه اتقصت البسبوسة في خطة بكرة؟", owner, { now: NOW });
+    expect(cut.status).toBe("answered");
+    expect(cut.answer).toContain("اتقصت لأن خامة سكر خلصت");
+    expect(cut.citations.some((c) => c.path)).toBe(true);
+  });
+
+  it("سؤال عادي من غير جسر: الأساسي بس، الداعم ما يتلزقش", () => {
+    const r = answerRag(linked, "سعر البسبوسة كام؟", owner, { now: NOW });
+    expect(r.status).toBe("answered");
+    expect(r.citations).toHaveLength(1);
+    expect(r.answer).not.toContain("داعم مرتبط");
+  });
+
+  it("سؤال وصفة نية جسر (١٠٠): داعم معلن بمسار، مش أساسي بس", () => {
+    const r = answerRag(linked, "وصفة البسبوسة فيها إيه؟", owner, { now: NOW });
+    expect(r.status).toBe("answered");
+    expect(r.answer).toContain("داعم مرتبط");
+    const support = r.citations.filter((c) => c.path);
+    expect(support.length).toBeGreaterThan(0);
+    expect(support.length).toBeLessThanOrEqual(2);
+  });
+
+  it("عدم تسريب: كاشير وزبون واقف ومدير مربوط بره النطاق", async () => {
+    const sup = answerRag(linked, "مين مورد السكر؟", cashier, { now: NOW });
+    expect(sup.status).toBe("refused");
+    expect(sup.answer).not.toContain("النور");
+    const cust = answerRag(linked, "مين مورد السكر؟", owner,
+      { now: NOW, }).status;
+    expect(cust).toBe("answered"); // من غير وضع زبون — الضابط تحت
+    const custPresent = answerRag(linked, "مين مورد السكر؟",
+      { ...owner, customerPresent: true }, { now: NOW });
+    expect(custPresent.status).toBe("refused");
+    expect(custPresent.answer).not.toContain("النور");
+    expect(custPresent.citations).toHaveLength(0);
+    const cashierCut = answerRag(linked, "ليه اتقصت البسبوسة في خطة بكرة؟",
+      cashier, { now: NOW });
+    expect(cashierCut.answer).not.toContain("اتقصت لأن");
+    expect(cashierCut.citations.map((c) => c.kind))
+      .not.toContain("decision-line");
+    const boundAdmin: RagScope = { role: "ADMIN", branchId: "b1" };
+    const adminCut = answerRag(linked, "ليه اتقصت البسبوسة في خطة بكرة؟",
+      boundAdmin, { now: NOW });
+    expect(adminCut.answer).not.toContain("اتقصت لأن");
+    expect(adminCut.citations.map((c) => c.kind))
+      .not.toContain("decision-line");
+    // عبور عبر عقدة محظورة ما يعدّيش للي وراها: كاشير من صنف لوصفة لمورد
+    const { ragSupportDocs } = await import("./rag");
+    const seed = { doc: { ...linked.find((d) => d.id === "product:bas")!,
+        links: [{ toId: "recipe:bas", kind: "from-recipe" as const }] },
+      score: 5, matched: ["بسبوسه"], matchedTitle: true };
+    expect(ragSupportDocs(linked, [seed], "مين مورد البسبوسة؟",
+      cashier, "supplier")).toEqual([]);
+    expect(ragSupportDocs(linked, [seed], "مين مورد البسبوسة؟",
+      { ...owner, customerPresent: true }, "supplier")).toEqual([]);
+  });
+
+  it("مصنع بلا ربح: مستند قرار بحساسية فلوس مقفول، وبتكلفة يعدي", () => {
+    const moneyCut = answerRag(linked, "ليه اتقصت البسبوسة في خطة بكرة؟",
+      factory, { now: NOW });
+    expect(moneyCut.answer).not.toContain("اتقصت لأن");
+    const costDocs = linked.map((d) => d.id === "decision-line:l1"
+      ? { ...d, sensitivity: "cost" as const } : d);
+    const costCut = answerRag(costDocs, "ليه اتقصت البسبوسة في خطة بكرة؟",
+      factory, { now: NOW });
+    expect(costCut.status).toBe("answered");
+    expect(costCut.answer).toContain("اتقصت لأن خامة سكر خلصت");
+  });
+
+  it("عقدة محورية مش جسر: خامة بدرجة روابط ضخمة ما تعبّرش لشراء", () => {
+    const fillers = Array.from({ length: 25 }, (_, i) =>
+      doc({ id: `recipe:f${i}`, kind: "recipe", title: `وصفة حشو ${i}`,
+        sensitivity: "cost",
+        factAr: `وصفة حشو ${i} فيها سكر.`, factEn: `Filler recipe ${i}.`,
+        searchText: `وصفه حشو${i} سكر recipe filler`,
+        links: [{ toId: "ingredient:sugar", kind: "uses-ingredient" }] }));
+    const r = answerRag([...linked.filter((d) => d.kind !== "decision-line"), ...fillers],
+      "مين مورد خامة وصفة البسبوسة؟", owner, { now: NOW });
+    expect(r.status).toBe("answered");
+    expect(r.citations.map((c) => c.id)).not.toContain("purchase:p1");
+    expect(r.answer).not.toContain("فاتورة شراء PUR-1");
+  });
+
+  it("غموض ما يتحلش بالتنشيط: اسم مكرر يرجع سؤال، من غير داعم", () => {
+    const dupes: RagDoc[] = [
+      doc({ id: "product:k1", kind: "product", title: "كنافة بالقشطة",
+        sensitivity: "public", customerSafe: true,
+        disambiguatorAr: "كنافة", disambiguatorEn: "kunafa",
+        factAr: "كنافة بالقشطة سعرها ٢٤٠ ج.", factEn: "Kunafa 240 EGP.",
+        searchText: "صنف سعر كنافه قشطه product kunafa",
+        links: [{ toId: "supplier:nour", kind: "supplied-by" }] }),
+      doc({ id: "product:k2", kind: "product", title: "كنافة بالقشطة",
+        sensitivity: "public", customerSafe: true,
+        disambiguatorAr: "موسمي", disambiguatorEn: "seasonal",
+        factAr: "كنافة بالقشطة الموسمية سعرها ٢٦٠ ج.", factEn: "Seasonal kunafa 260 EGP.",
+        searchText: "صنف سعر كنافه قشطه موسمي product kunafa",
+        links: [{ toId: "supplier:nour", kind: "supplied-by" }] }),
+      linked.find((d) => d.id === "supplier:nour")!,
+    ];
+    const r = answerRag(dupes, "مين مورد الكنافة بالقشطة؟", owner, { now: NOW });
+    expect(r.status).toBe("ambiguous");
+    expect(r.citations).toHaveLength(0);
+    expect(r.answer).not.toContain("النور");
+  });
+});

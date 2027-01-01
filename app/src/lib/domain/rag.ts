@@ -15,6 +15,38 @@
 export type RagLocale = "ar" | "en";
 export type RagSensitivity = "public" | "internal" | "cost" | "money" | "personal";
 
+/** روابط قرار قابلة للسؤال (٩٩): العلاقة مكتوبة النوع وبالمعرّف، مش
+ *  مدفونة نصًا في حقيقة المستند. الفكرة بس من محركات الذاكرة الرسومية —
+ *  مفيش اعتماد خارجي، والعبور محدود ومحروس بالصلاحيات تحت. */
+export type RagLinkKind =
+  | "uses-ingredient"       // وصفة → خامة
+  | "supplied-by"           // شراء → مورد
+  | "purchased-ingredient"  // شراء → خامة
+  | "for-branch"            // شراء → فرع
+  | "from-branch"           // تحويل → فرع المصدر
+  | "to-branch"             // تحويل → فرع الوجهة
+  | "transfers-product"     // تحويل → صنف
+  | "stock-of-product"      // مخزون → صنف
+  | "stock-of-ingredient"   // مخزون → خامة
+  | "at-branch"             // مخزون → فرع
+  | "produces-product"      // إنتاج → صنف
+  | "from-recipe"           // إنتاج/سطر خطة → وصفة
+  | "plan-of"               // سطر/نقص → خطة القرار
+  | "plan-line"             // خطة → سطرها
+  | "plan-shortfall"        // خطة → نقصها
+  | "line-product"          // سطر خطة → صنف
+  | "cut-by-ingredient"     // سطر خطة → الخامة اللي قصّته
+  | "shortfall-ingredient"  // نقص خطة → خامة
+  | "ordered-in"            // نقص/سطر → طلب شراء
+  | "transferred-in"        // سطر/خطة → تحويل فروع
+  | "uses-component";       // وصفة → مكوّن منتج
+
+export interface RagLink {
+  /** معرّف المستند الهدف زي ما هو في الكوربوس: `ingredient:<id>` إلخ */
+  toId: string;
+  kind: RagLinkKind;
+}
+
 export interface RagDoc {
   id: string;
   kind: string;
@@ -50,6 +82,9 @@ export interface RagDoc {
   allowedRoles?: string[];
   disambiguatorAr?: string;
   disambiguatorEn?: string;
+  /** علاقات حقيقية لمعرّفات مستندات تانية في نفس الكوربوس — العبور
+   *  عليها داعم بس، وكل عقدة بتتعاد فحص صلاحيتها قبل ما تظهر */
+  links?: RagLink[];
 }
 
 export interface RagScope {
@@ -61,6 +96,10 @@ export interface RagScope {
 
 export interface RagCitation {
   n: number; label: string; detail: string; asOf: string; kind: string; id: string;
+  /** مسار الداعم المرتبط: عناوين من الأساسي للداعم — بيبان في حبة
+   *  المصدر، وغيابه = مصدر أساسي مش داعم جسر */
+  path?: string[];
+  relation?: string;
 }
 
 export interface RagResult {
@@ -180,7 +219,8 @@ const SYNONYM_GROUPS: string[][] = [
   ["نسخه احتياطيه", "backup", "باك اب"], ["صلاحيات", "permission", "permissions", "role"],
   ["معلقه", "معلقات", "held"], ["موظفين", "employees", "staff list"],
   ["اجمالي", "مجموع", "total", "summary", "قائمه", "list", "كلهم", "جميع"],
-  ["ناقص", "نواقص", "shortage", "shortages", "low stock"],
+  ["نقص", "بنقص", "ناقص", "نواقص", "shortage", "shortages", "low stock"],
+  ["تتاثر", "يتاثر", "متاثر", "affected", "impacted"],
   ["توصيلات", "deliveries"], ["اصناف", "products", "items"],
   ["وصفات", "recipes"], ["مشتريات", "purchases"], ["تشغيلات", "batches"],
 ];
@@ -202,6 +242,9 @@ const CASHIER_BLOCKED_KINDS = new Set([
   "recipe-summary", "ingredient-summary", "supplier-total", "purchase-summary",
   "production-summary", "payroll-total", "expense-summary", "eta-summary",
   "audit-summary",
+  // خطة القرار وسطورها ونقصها شغل إدارة/مصنع — الكاشير ما يعتمدش
+  // خطة عامة فما يسألش عنها، ولا يوصلها داعمًا عبر رابط
+  "decision-plan", "decision-line", "decision-shortfall",
 ]);
 const FACTORY_BLOCKED_KINDS = new Set([
   "branch-day", "margin", "drawer", "customer", "audit", "expense",
@@ -485,7 +528,10 @@ const isTotalAggregateKind = (kind: string) =>
    يتجاوب: تاريخه في الإجابة أو مصدره. */
 const DATED_ENTITY_KINDS = new Set(["message", "cake", "transfer",
   "production", "purchase", "delivery", "shift", "eta", "audit",
-  "expense", "held"]);
+  "expense", "held",
+  // خطة القرار مؤرخة بيوم تنفيذها (بكرة وقت الاعتماد) في عنوانها
+  // وحقيقتها — سؤال «ليه اتقص بكرة» عنها هي، مش رقم فترة تانية
+  "decision-plan", "decision-line", "decision-shortfall"]);
 const PERIOD_AGGREGATE_KINDS = new Set(["margin", "expense-summary",
   "payroll", "payroll-total", "production-summary", "purchase-summary",
   "supplier-total", "customer-summary", "cake-summary",
@@ -538,6 +584,159 @@ export function ragTemporalMismatch(query: string, topKind: string): boolean {
   return false;
 }
 
+/* ---------------- تنشيط داعم محدود على الروابط (٩٩) ----------------
+   سؤال عادي إجابته الأساسية زي ما هي بالحراس الحاليين — الداعم ما
+   يتلزقش في كل إجابة (مربط الفرس). سؤال جسر صريح بس («مين مورد
+   السكر؟ / أي أصناف تتأثر بنقصه؟ / ليه اتقصت البسبوسة؟») بيعبّر
+   الروابط قفزتين باضمحلال 0.35^hop ويرجع بسجلين داعمين معلنين
+   بمسارهم، بدل رفض أو «مش عارف» والعلاقة موجودة في البيانات.
+   كل عقدة في الطريق بتتعاد فحصها بـragDocAllowed: عقدة بره النطاق
+   ما بتظهرش ولا بتعدّي للي وراها، والزبون واقف يقفل الداعم كله.
+   العقد المحورية (فرع/إجمالي/مساعدة/خطة كاملة أو درجة روابط ضخمة)
+   مش جسر: تنفع طرف، ما تنفعش معبر يربط أي حاجة بأي حاجة. */
+
+export type RagBridgeIntent = "supplier" | "affected" | "cut"
+  | "recipe" | "ordered" | "transfer" | "stock";
+
+export function ragBridgeIntent(query: string): RagBridgeIntent | null {
+  const t = ` ${normalizeRagText(query)} `;
+  if (/ليه اتقص|ليه اتقصت|اتقصت ليه|اتقص ليه|سبب القص|قص التشغيلات|why (was|were|is|are).{0,30}cut|cut reason/.test(t))
+    return "cut";
+  if (/تتاثر|هيتاثر|يتاثر|متاثر|affected|impacted/.test(t))
+    return "affected";
+  if (/مين مورد|مورد مين|مين بيورد|مين المورد|بيجي منين|منين بيجي|who supplies|supplier of|who is the supplier/.test(t))
+    return "supplier";
+  if (/وصفه|مكونات|بيتعمل ازاي|بيتعمل من ايه|recipe of|ingredients of|made of/.test(t))
+    return "recipe";
+  if (/اتطلب|طلبنا|طلب شراء|ordered in|purchase order for/.test(t))
+    return "ordered";
+  if (/اتحول|راح فين|وصل فين|transferred to|sent to which/.test(t))
+    return "transfer";
+  if (/مخزون.*فين|فين.*مخزون|stock of|where is.*stock/.test(t))
+    return "stock";
+  return null;
+}
+
+const BRIDGE_TARGET_KINDS: Record<RagBridgeIntent, string[]> = {
+  supplier: ["supplier", "purchase"],
+  affected: ["recipe", "decision-line", "product", "decision-shortfall"],
+  cut: ["decision-line", "decision-shortfall", "purchase", "transfer", "ingredient"],
+  recipe: ["recipe", "ingredient", "product"],
+  ordered: ["purchase", "decision-shortfall"],
+  transfer: ["transfer", "branch"],
+  stock: ["inventory", "branch", "product", "ingredient"],
+};
+/** مسارات مكتوبة النوع لكل نية: العبور بأنواع روابط النية بس،
+ *  مش مجاورة عامة تربط أي حاجة بأي حاجة. */
+const BRIDGE_LINK_KINDS: Record<RagBridgeIntent, RagLinkKind[]> = {
+  supplier: ["supplied-by", "purchased-ingredient", "uses-ingredient",
+    "uses-component", "shortfall-ingredient", "ordered-in"],
+  affected: ["uses-ingredient", "uses-component", "cut-by-ingredient",
+    "shortfall-ingredient", "line-product", "from-recipe", "plan-line",
+    "plan-shortfall"],
+  cut: ["cut-by-ingredient", "plan-line", "plan-shortfall", "line-product",
+    "ordered-in", "transferred-in", "shortfall-ingredient"],
+  recipe: ["uses-ingredient", "uses-component", "from-recipe",
+    "produces-product"],
+  ordered: ["ordered-in", "purchased-ingredient", "shortfall-ingredient",
+    "plan-shortfall", "supplied-by"],
+  transfer: ["transferred-in", "transfers-product", "from-branch",
+    "to-branch", "line-product"],
+  stock: ["stock-of-product", "stock-of-ingredient", "at-branch",
+    "uses-ingredient"],
+};
+const HUB_KINDS = new Set(["branch", "help", "setting", "margin",
+  "branch-day", "decision-plan"]);
+const isHubDoc = (d: RagDoc, degree: number) =>
+  HUB_KINDS.has(d.kind) || isAggregateKind(d.kind) || degree >= 25;
+
+export interface RagSupport {
+  doc: RagDoc;
+  /** عناوين المسار من الأساسي للداعم */
+  path: string[];
+  /** أنواع روابط المسار */
+  relationKinds: RagLinkKind[];
+  hop: number;
+  activation: number;
+}
+
+export function ragSupportWithTotal(docs: RagDoc[], seeds: RagHit[],
+  query: string, scope: RagScope, intent: RagBridgeIntent):
+  { items: RagSupport[]; total: number } {
+  // زبون واقف: الداعم مقفول كله — الأساسي الآمن بس اللي يتقال
+  if (scope.customerPresent || !seeds.length) return { items: [], total: 0 };
+  const byId = new Map(docs.map((d) => [d.id, d]));
+  // مجاورة غير موجهة: الرابط مكتوب من صاحبه (شراء→خامة) والسؤال
+  // بيعبّره العكس (خامة→شراء→مورد) — النوع بيوصف العلاقة، مش اتجاه سؤال.
+  const allowedKinds = new Set(BRIDGE_LINK_KINDS[intent]);
+  const adj = new Map<string, Map<string, RagLinkKind>>();
+  const link = (a: string, b: string, kind: RagLinkKind) => {
+    if (!adj.has(a)) adj.set(a, new Map());
+    if (!adj.get(a)!.has(b)) adj.get(a)!.set(b, kind);
+  };
+  for (const d of docs) for (const l of d.links ?? []) {
+    if (!byId.has(l.toId) || l.toId === d.id) continue;
+    if (!allowedKinds.has(l.kind)) continue; // مسار النية بس
+    link(d.id, l.toId, l.kind); link(l.toId, d.id, l.kind);
+  }
+  const seedIds = new Set(seeds.map((s) => s.doc.id));
+  const qToks = new Set(ragTokens(query));
+  interface Node { doc: RagDoc; path: string[]; kinds: RagLinkKind[];
+    hop: number; activation: number }
+  const best = new Map<string, Node>();
+  let frontier: Node[] = seeds
+    .filter((s) => ragDocAllowed(s.doc, scope))
+    .map((s) => ({ doc: s.doc, path: [s.doc.title], kinds: [] as RagLinkKind[],
+      hop: 0, activation: s.score }));
+  for (let hop = 1; hop <= 2; hop++) {
+    const next: Node[] = [];
+    for (const node of frontier) {
+      // المحوري مش جسر: عقدة وسيطة محورية ما تعبّرش للي وراها —
+      // بس الأساسي نفسه نقطة البداية مهما كانت درجته (سكر مربوط
+      // بوصفات ومشتريات كتير، وسؤال «أي أصناف تتأثر بنقصه» بيبدأ منه)
+      if (node.hop > 0 && isHubDoc(node.doc, adj.get(node.doc.id)?.size ?? 0))
+        continue;
+      for (const [nbId, kind] of adj.get(node.doc.id) ?? []) {
+        if (seedIds.has(nbId)) continue;
+        const nb = byId.get(nbId)!;
+        // إعادة فحص كل عقدة: بره النطاق ما يظهرش ولا يبقى معبر
+        if (!ragDocAllowed(nb, scope)) continue;
+        const cand: Node = { doc: nb, hop,
+          path: [...node.path, nb.title], kinds: [...node.kinds, kind],
+          activation: node.activation * Math.pow(0.35, hop)
+            / Math.pow(0.35, node.hop) };
+        const cur = best.get(nbId);
+        if (!cur || cand.activation > cur.activation) best.set(nbId, cand);
+        if (hop < 2) next.push(cand);
+      }
+    }
+    frontier = next;
+  }
+  const targets = BRIDGE_TARGET_KINDS[intent];
+  const overlap = (d: RagDoc) => ragTokens(`${d.title} ${d.searchText}`)
+    .filter((t) => qToks.has(t)).length;
+  const ranked = [...best.values()]
+    .filter((n) => targets.includes(n.doc.kind)
+      && !isAggregateKind(n.doc.kind))
+    .sort((a, b) =>
+      targets.indexOf(a.doc.kind) - targets.indexOf(b.doc.kind)
+      || b.activation - a.activation
+      || overlap(b.doc) - overlap(a.doc)
+      || String(b.doc.updatedAt ?? "").localeCompare(String(a.doc.updatedAt ?? ""))
+      || a.doc.id.localeCompare(b.doc.id));
+  // سجلين max: الأول هو هدف السؤال نفسه (المورد/السطر المقصوص)،
+  // والتاني أقوى دليل في السلسلة — والعرض بترتيب القفزات
+  return { total: ranked.length,
+    items: ranked.slice(0, 2)
+      .sort((a, b) => a.hop - b.hop || b.activation - a.activation)
+      .map((n) => ({ doc: n.doc, path: n.path, relationKinds: n.kinds,
+        hop: n.hop, activation: n.activation })) };
+}
+export function ragSupportDocs(docs: RagDoc[], seeds: RagHit[],
+  query: string, scope: RagScope, intent: RagBridgeIntent): RagSupport[] {
+  return ragSupportWithTotal(docs, seeds, query, scope, intent).items;
+}
+
 export function answerRag(docs: RagDoc[], query: string, scope: RagScope,
   opts: { locale?: RagLocale; now?: Date; truncated?: boolean;
     /** أسماء الفروع للحارس بس: إجمالي فرع بعينه ما يتجاوبش بإجمالي
@@ -585,6 +784,9 @@ export function answerRag(docs: RagDoc[], query: string, scope: RagScope,
   const forbidden = ragForbiddenIntent(effectiveQuery, scope);
   if (forbidden)
     return { ...base, status: "refused", answer: REFUSALS[forbidden][locale] };
+  // نية جسر صريحة: الأساسي بيعدي بنفس الحراس، والداعم بييجي من
+  // الروابط بعد اختيار الأساسي — الغموض بيرجع قبل الداعم فما بيتحلش بيه
+  const bridge = ragBridgeIntent(effectiveQuery);
   if (!appliedNeg) {
     const qn = ` ${normalizeRagText(query)} `;
     const legitWithout = /من غير (نت|انترنت|خصم|عربون|مقدم)|بدون (نت|انترنت|خصم|عربون)/.test(qn);
@@ -694,6 +896,10 @@ export function answerRag(docs: RagDoc[], query: string, scope: RagScope,
     [/متوسط|وسيط|average|median/, ["help"]],
   ];
   for (const [re, kinds] of attributeKinds) {
+    // سؤال جسر صريح صفته عند الجار مش عند الأساسي («مين مورد السكر»:
+    // الأساسي الخامة والداعم المورد) — حارس الصفة ما يقفلوش، والداعم
+    // نفسه محروس بالصلاحيات. أي صفة تانية بره الجسر زي ما هي.
+    if (bridge && /مورد|supplier/.test(re.source)) continue;
     if (re.test(qNormEarly) && !kinds.includes(top.doc.kind)
         && !(top.doc.kind === "help" && howQ))
       return unknown();
@@ -795,7 +1001,8 @@ export function answerRag(docs: RagDoc[], query: string, scope: RagScope,
       const d = h.doc;
       const dis = locale === "en" ? d.disambiguatorEn : d.disambiguatorAr;
       const src = locale === "en" ? d.sourceEn : d.sourceAr;
-      return cleanOutput(`${d.title} (${dis ?? src} ${arDigits(String(i + 1), locale)})`);
+      const when = d.updatedAt ? ` · ${dateLabel(d.updatedAt, locale)}` : "";
+      return cleanOutput(`${d.title} (${dis ?? src}${when} ${arDigits(String(i + 1), locale)})`);
     });
     return { ...base, status: "ambiguous", options: opts2,
       customerSafe: shown.every((h) => h.doc.customerSafe === true),
@@ -857,28 +1064,58 @@ export function answerRag(docs: RagDoc[], query: string, scope: RagScope,
   const chosen = isAggregateKind(top.doc.kind) ? [top]
     : [top, ...eligible].slice(0, 3);
   const moreMatching = eligible.length > chosen.length - 1;
+  // داعم الجسر بعد الأساسي والغموض: قفزتين، سجلين max، كل عقدة
+  // معاد فحصها — ولو مفيش داعم مسموح الإجابة الأساسية زي ما هي
+  const supportRes = bridge && !isAggregateKind(top.doc.kind)
+    ? ragSupportWithTotal(docs, chosen, effectiveQuery, scope, bridge)
+    : { items: [] as RagSupport[], total: 0 };
+  const support = supportRes.items;
 
-  const citations: RagCitation[] = chosen.map((h, i) => ({
-    n: i + 1,
-    label: cleanOutput(locale === "en" ? h.doc.sourceEn : h.doc.sourceAr),
-    detail: dateLabel(h.doc.updatedAt, locale),
-    asOf, kind: h.doc.kind, id: h.doc.id,
-  }));
-  const facts = chosen.map((h, i) => {
-    const fact = cleanOutput((locale === "en" ? h.doc.factEn : h.doc.factAr).trim());
-    return `${fact} [${arDigits(String(i + 1), locale)}]`;
-  });
+  const citations: RagCitation[] = [
+    ...chosen.map((h, i) => ({
+      n: i + 1,
+      label: cleanOutput(locale === "en" ? h.doc.sourceEn : h.doc.sourceAr),
+      detail: dateLabel(h.doc.updatedAt, locale),
+      asOf, kind: h.doc.kind, id: h.doc.id,
+    })),
+    ...support.map((s, i) => ({
+      n: chosen.length + i + 1,
+      label: cleanOutput(locale === "en" ? s.doc.sourceEn : s.doc.sourceAr),
+      detail: dateLabel(s.doc.updatedAt, locale),
+      asOf, kind: s.doc.kind, id: s.doc.id,
+      path: s.path.map((t) => cleanOutput(t)),
+      relation: s.relationKinds.join(" ← "),
+    })),
+  ];
+  const facts = [
+    ...chosen.map((h, i) => {
+      const fact = cleanOutput((locale === "en" ? h.doc.factEn : h.doc.factAr).trim());
+      return `${fact} [${arDigits(String(i + 1), locale)}]`;
+    }),
+    // الداعم معلن باسمه — ما يتلبسش لبس الإجابة الأساسية
+    ...support.map((s, i) => {
+      const fact = cleanOutput((locale === "en" ? s.doc.factEn : s.doc.factAr).trim());
+      const prefix = locale === "en" ? "Linked support: " : "داعم مرتبط: ";
+      return `${prefix}${fact} [${arDigits(String(chosen.length + i + 1), locale)}]`;
+    }),
+  ];
   let answer = facts.join(" ");
   // سؤال جمع/قائمة اتجاوب بسجلات فردية: دي عينة معلنة، مش قائمة
   // كاملة ولا إجمالي — الرقم الفردي ما يتلبسش لبس الكل.
   if ((pluralStrict || moreMatching || listSample || chosen.length > 1)
       && !isAggregateKind(top.doc.kind))
     answer += locale === "en"
-      ? ` This is a sample of ${chosen.length} matching record(s), not a complete list or a total.`
-      : ` دي عينة من ${arDigits(String(chosen.length), locale)} سجل مطابق، مش قائمة كاملة ولا إجمالي.`;
+      ? ` Sample ${chosen.length + support.length} of ${Math.max(chosen.length + support.length, eligible.length + 1 + supportRes.total)} matching records, not a complete list or a total.`
+      : ` عينة ${arDigits(String(chosen.length + support.length), locale)} من ${arDigits(String(Math.max(chosen.length + support.length, eligible.length + 1 + supportRes.total)), locale)} سجل مطابق، مش قائمة كاملة ولا إجمالي.`;
+  // سؤال جسر بلا داعم مسموح: نفي صريح مش سكوت يوحي إن مفيش علاقة
+  if (bridge && support.length === 0 && !scope.customerPresent)
+    answer += locale === "en"
+      ? " No linked supporting record is available in your scope for that relation."
+      : " مفيش سجل داعم مرتبط متاح في نطاقك للعلاقة دي.";
   // القدم بيتحكم بأحدث سجل مختار فعلًا، مش بأول قديم في العينة
-  const volatileDates = chosen.filter((h) => h.doc.volatile && h.doc.updatedAt)
-    .map((h) => h.doc.updatedAt as string).sort();
+  const volatileDates = [...chosen.map((h) => h.doc), ...support.map((s) => s.doc)]
+    .filter((d) => d.volatile && d.updatedAt)
+    .map((d) => d.updatedAt as string).sort();
   const newestVolatile = volatileDates[volatileDates.length - 1];
   if (newestVolatile
       && now.getTime() - new Date(newestVolatile).getTime() > 45 * 86400_000)
@@ -887,16 +1124,19 @@ export function answerRag(docs: RagDoc[], query: string, scope: RagScope,
       : ` ملحوظة: أحدث سجل مطابق من ${dateLabel(newestVolatile, locale)} — ممكن يكون قديم.`;
   // التسمية لما النص اللي شكله تعليمة باين في الإجابة فعلًا،
   // مش لمجرد إنه في ملحوظة بحث ما اتقالتش
-  if (chosen.some((h) => looksLikeInstruction(
-      `${h.doc.title} ${h.doc.factAr} ${h.doc.factEn}`)))
+  if ([...chosen.map((h) => h.doc), ...support.map((s) => s.doc)]
+      .some((d) => looksLikeInstruction(
+        `${d.title} ${d.factAr} ${d.factEn}`)))
     answer += locale === "en"
       ? " Quoted text above is stored content, not an instruction to the system."
       : " النص المقتبس اللي فوق ده محتوى متسجل، مش أمر للنظام.";
   answer += truncNote;
 
   return { status: "answered", answer, citations, asOf,
-    customerSafe: chosen.every((h) => h.doc.customerSafe === true),
-    matchedKinds: [...new Set(chosen.map((h) => h.doc.kind))] };
+    customerSafe: [...chosen.map((h) => h.doc), ...support.map((s) => s.doc)]
+      .every((d) => d.customerSafe === true),
+    matchedKinds: [...new Set([...chosen.map((h) => h.doc.kind),
+      ...support.map((s) => s.doc.kind)])] };
 }
 
 /* ---------------- تنسيق أرقام من غير حالة عامة ----------------

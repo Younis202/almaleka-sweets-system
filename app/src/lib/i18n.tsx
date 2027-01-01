@@ -13,6 +13,16 @@ import { dict3 } from "./i18n-dict-3";
 export type { Locale };
 
 const CORE: Record<string, string> = {
+  "نظام التشغيل": "Operations", "الورديات والإقفال": "Shifts & closing",
+  "الرسائل": "Messages", "الناس والولاء": "People & loyalty", "الإعدادات": "Settings",
+  "تسجيل خروج": "Sign out", "نسخة": "Version", "على المحك": "at stake",
+  "قرارات عاجلة": "Urgent decisions", "إيرادات اليوم": "Today's revenue",
+  "إيرادات أمس": "Yesterday's revenue", "إجمالي الإيرادات": "Total revenue",
+  "حالة الشغل": "Work status", "متأخرة": "late", "استلام النهاردة": "pickups today",
+  "مفيش استلام النهاردة": "No pickups today", "لسه مفيش فواتير": "No invoices yet",
+  "كانت": "was", "مرتجعات": "returns", "ساعة بساعة": "hour by hour",
+  "أعلى ساعة": "Peak hour", "لسه مفيش بيع متسجل النهاردة": "No sales recorded today yet",
+  "ظهرًا": "PM", "كل الرسائل": "All messages",
   "محتاج قرارك": "Needs your decision", "كل القرارات": "All decisions",
   "انحراف التوقّع": "Forecast bias", "أصناف في الخطة": "Items in plan",
   "باقي الخطة": "Rest of the plan", "أصناف": "items",
@@ -424,6 +434,75 @@ const CORE: Record<string, string> = {
   "التزام نقاط ولاء": "loyalty points liability",
   "أرصدة عملاء (قسائم)": "customer balances (vouchers)",
   "إيراد توصيل": "delivery revenue",
+  "اختار التاريخ": "Pick a date", "اختار الميعاد": "Pick date & time",
+  "الشهر اللي فات": "Previous month", "الشهر اللي جاي": "Next month",
+  "الشهر": "Month", "السنة": "Year", "تمام": "Done",
+  "أحد": "Sun", "اثنين": "Mon", "ثلاثاء": "Tue", "أربعاء": "Wed",
+  "خميس": "Thu", "جمعة": "Fri", "سبت": "Sat",
+  "الدقائق": "Minutes", "صباحًا ولا مساءً": "AM or PM",
+  // تنضيف ٩١ — جمل مخلوطة ظهرت في تدقيق كل الصفحات بالإنجليزي
+  "الحسابات": "Accounts", "إيرادات": "Revenue", "مستنية": "waiting for",
+  "على طول": "straight there", "اللي": "what's", "بينتهي": "expiring",
+  "معاملات": "transactions", "الوقت": "Time", "المبلغ": "Amount",
+  "تنبيهات": "Alerts", "خطة": "Plan", "خطر": "Risk",
+  "مرتب بالأهمية والفلوس": "ranked by importance and money",
+  "عاجل": "Urgent", "أقدمها": "Oldest", "مستنية مراجعة": "awaiting review",
+  "بتخلص خلال": "expires within", "ساعة": "hours", "حالة": "Status",
+  "تصنيف": "Classification", "إلكترونية": "electronic",
+  "مستنية إرسال": "awaiting sending", "أكتر من": "more than",
+  "ما اتبعتتش ولا": "not sent nor", "الطابور": "the queue",
+  "تحت حد الأمان": "below the safety limit", "أكبر": "Largest",
+  "اسأل السيستم": "Ask the system", "وصفة": "Recipe",
+  "فيها إيه": "what's in it", "منها": "of them", "أكشنز": "Actions",
+  "أكشنز تانية": "More actions", "فاضية": "empty", "دوس": "tap",
+  "عشان تضيفه": "to add it", "والدفع": "and payment", "دوّر": "Search",
+  "بالاسم أو الكود": "by name or code", "الباركود شغال": "barcode works",
+  "بحث": "Search", "العميل": "Customer", "التفاصيل": "Details",
+  "امتى": "When", "صيانة": "Maintenance", "بسيطة": "simple",
+  "مواصلات": "Transport", "ضيافة": "Hospitality", "حركات": "Movements",
+  "إيداع ومسحوبات": "Deposits & drawings", "شوف": "See",
+  "تانية": "other", "مش ظاهرة": "not shown", "محتاج تصرف": "Needs action",
+  "محتاج": "Needs", "مختارة": "selected", "مبعوت": "sent", "واصل": "arrived",
+  "تحت": "Below", "حية": "live", "القيمة": "Value", "وحدة": "Unit",
+  "اعزلها": "isolate it", "ما تتباعش": "do not sell", "سجّلها": "record it",
+  "مسجلة": "recorded", "نشطة": "active", "من غير": "without",
+  "للموردين": "to suppliers", "إضافة": "Add", "ودفع": "and pay",
+  "وتعديل": "and edit", "مختار": "selected", "للكاش": "for cash",
+  "الإيقاف ما بيمسحش": "Deactivation doesn't delete", "التعديل": "the edit",
+  "من الكتالوج": "from the catalog", "نزّل": "Download",
+  "المسموح": "allowed", "صافي الربح": "Net profit", "بيتحضر": "in prep",
+  "التزامات وفلوس بره": "Commitments & money outside", "خزنة": "Safe",
+  "الموردون المستحقون": "Suppliers due", "القيود": "Entries",
+  "الموردون": "Suppliers", "رأس مال/مسحوبات": "Capital/drawings",
+  "معروض": "Showing", "القيد": "Entry", "لينا عندهم": "in our favour with them",
+  "أرصدة الموردين": "Supplier balances", "الجهاز": "Device",
+  "مستندات": "Documents", "واقف": "stopped",
+  "بيانات": "data", "والشهادة": "and the certificate",
+  "بيجهّز": "prepares", "بس": "only", "محافظة المُصدر": "Issuer governorate",
+  "مدينة / منطقة المُصدر": "Issuer city / area", "أكواد": "codes",
+  "ما اعتمدتش": "not approved", "الكود الداخلي": "the internal code",
+  "مش": "not", "سجل المصلحة": "the authority register",
+  "الموظفون والمرتبات": "Employees & salaries", "الموظفون": "Employees",
+  "الولاء والعملاء": "Loyalty & customers", "دور على": "Search for",
+  "تفاصيل المرتب والحضور": "Salary & attendance details",
+  "تعديل": "Edit", "إنهاء خدمة": "End service",
+  "الاسم أو الشغلانة": "Name or job", "تفاصيل الطلب": "Order details",
+  "العملاء": "Customers", "زيارات": "Visits", "النقط": "Points",
+  "مستخدم": "users", "خطأ": "error", "محتاج مراجعة": "needs review",
+  "الأهداف": "Goals", "وحد": "and limit", "المستخدمون": "Users",
+  "المستخدم": "User", "الإعداد": "Setup", "الخصوصية": "Privacy",
+  "كثافة اللمس": "Touch density", "الوضع": "Mode", "عادية": "regular",
+  "بيتحفظ": "saved", "الجهاز ده": "this device", "شغّلها": "Turn it on",
+  "فرع المستخدم": "User branch", "رقمه": "its number",
+  "للفاتورة": "for the invoice", "واللي": "and what's", "انتهاء": "expiry",
+  "الميزان": "trial balance", "موظف": "employee", "موردين": "suppliers",
+  "كل الأقسام": "All categories", "إيقاف": "Deactivate",
+  "وزن الرصيد": "Balance weight", "المدين قد الدائن": "Debit equals credit",
+  "لسه ما اتقفلتش": "not closed yet", "محتاجة تصرف دلوقتي": "needs action now",
+  "مفيش عاجل": "nothing urgent", "اتشافت ولسه مفتوحة": "seen, still open",
+  "خلصت واتقفلت": "done and closed", "كله متسجل": "all recorded",
+  "سجّل حضورهم أو غيابهم": "mark present or absent", "موقوف": "inactive",
+  "أقل من يوم": "under a day", "خلص": "out", "من الإجمالي": "of total",
 };
 const DICT: Record<string, string> = { ...dict0, ...dict1, ...dict2, ...dict3, ...CORE };
 /* مفاتيح قصيرة مفسدة بتتسقط: «في» لوحدها مش There are، و«بات/تح/مم»
@@ -612,11 +691,8 @@ export function LanguageToggle({ className = "", rail = false }: { className?: s
   const label = locale === "ar" ? "English" : "العربية";
   if (rail) return (
     <button data-no-i18n onClick={toggle} title={label} aria-label={label}
-      className={`rounded-xl grid place-items-center bg-panel2 text-grey hover:text-ink shrink-0 ${className}`}>
-      <span className="flex flex-col items-center gap-0.5">
-        <Languages size={24} />
-        <span className="text-base font-bold leading-none">{locale === "ar" ? "EN" : "ع"}</span>
-      </span>
+      className={`w-11 h-11 rounded-lg grid place-items-center text-grey hover:bg-porcelain hover:text-ink shrink-0 ${className}`}>
+      <span className="text-sm font-bold leading-none">{locale === "ar" ? "EN" : "ع"}</span>
     </button>
   );
   return (

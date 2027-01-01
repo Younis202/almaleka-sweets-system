@@ -2,7 +2,8 @@ import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from
 import { cookies } from "next/headers";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { redirect } from "next/navigation";
-import { db, dbReady } from "./db";
+import { assertPinPepper, db, dbReady } from "./db";
+export { assertPinPepper, pinPepperWeak } from "./db";
 import { pinGateRequired, ROLES, type Role } from "@/lib/domain/core";
 
 export interface SessionUser {
@@ -37,6 +38,7 @@ export function verifyPin(pin: string, stored: string): boolean {
  *  (oracle توقيت + حرق CPU بـscrypt على كل مستخدم). عيّن الـpepper
  *  في الإنتاج؛ من غيره قيمة محلية ثابتة (أضعف لو قاعدة البيانات اتسربت). */
 export function pinFingerprint(pin: string): string {
+  assertPinPepper();
   const pepper = process.env.ALMALEKA_PIN_PEPPER || "almaleka-local-pepper-set-env-in-prod";
   return createHmac("sha256", pepper).update(pin).digest("hex");
 }
@@ -46,8 +48,9 @@ export function pinFingerprint(pin: string): string {
 // الحد كلها قبل ما أول فشل يتسجل.
 const WINDOW_MS = 10 * 60_000;
 export const RATE_LIMIT_MAX = 5;
-/** بيحجز محاولة ويرجع true لو مسموحة. CAS على (count, windowStart). */
-export async function consumeRateLimit(key: string, max = RATE_LIMIT_MAX): Promise<boolean> {
+/** بيحجز محاولة ويرجع العدد بعد الحجز، أو null لو الحد اتعدى.
+ *  العدد بيخلي القفل تصاعدي (تأخير/تنبيه عند عتبات) مش باب مقفول. */
+export async function consumeRateLimitCount(key: string, max = RATE_LIMIT_MAX): Promise<number | null> {
   await dbReady();
   const now = new Date();
   for (let attempt = 0; attempt < 8; attempt++) {
@@ -55,23 +58,33 @@ export async function consumeRateLimit(key: string, max = RATE_LIMIT_MAX): Promi
     if (!rec) {
       try {
         await db.rateLimit.create({ data: { key, count: 1, windowStart: now } });
-        return true;
+        return 1;
       } catch { continue; } // حد سبقنا — أعد القراءة
     }
     if (now.getTime() - rec.windowStart.getTime() > WINDOW_MS) {
       const r = await db.rateLimit.updateMany({
         where: { key, windowStart: rec.windowStart, count: rec.count },
         data: { count: 1, windowStart: now } });
-      if (r.count === 1) return true;
+      if (r.count === 1) return 1;
       continue;
     }
-    if (rec.count >= max) return false;
+    if (rec.count >= max) return null;
     const r = await db.rateLimit.updateMany({
       where: { key, windowStart: rec.windowStart, count: rec.count },
       data: { count: { increment: 1 } } });
-    if (r.count === 1) return true;
+    if (r.count === 1) return rec.count + 1;
   }
-  return false; // تنافس شديد = اقفل، مش افتح
+  return null; // تنافس شديد = اقفل، مش افتح
+}
+export async function consumeRateLimit(key: string, max = RATE_LIMIT_MAX): Promise<boolean> {
+  return (await consumeRateLimitCount(key, max)) !== null;
+}
+/** تأخير تصاعدي لمحاولات دخول حساب واحد من أي مصدر: بعد ٨ محاولات
+ *  في النافذة التأخير بيضاعف لحد ١٥ ثانية — المهاجم بيتباطأ جدًا،
+ *  والمالك الصح ما بيتقفلش بره حسابه (بيستنى ثواني ويدخل). */
+export function loginDelayMs(attemptsInWindow: number): number {
+  if (attemptsInWindow < 8) return 0;
+  return Math.min(2 ** (attemptsInWindow - 8), 15) * 1000;
 }
 export async function loginRateLimited(key: string): Promise<boolean> {
   await dbReady();
@@ -304,6 +317,25 @@ export async function requireUser(): Promise<SessionUser> {
 }
 export function pinGateBlocked(user: SessionUser): boolean {
   return pinGateRequired(process.env, user.mustChangePin);
+}
+
+/** مصدر رؤية الرسايل الواحد للفعل (ack/done/escalate) — نفس قاعدة
+ *  القراءة في queries.ts: القناة هي الحكم، MANAGEMENT بفرع ما توصلش
+ *  لكاشير الفرع، والمسندة/المرسلة توصل لصاحبها أيًا كانت قناتها.
+ *  (queries.ts لسه عندها نسختها للقراءة — توحيدها هناك على فريقها.) */
+export function messageVisibleTo(
+  user: { id: string; role: string; branchId?: string | null },
+  m: { channel: string; branchId: string | null; assigneeId: string | null; createdById: string },
+): boolean {
+  const privileged = user.role === "OWNER" || user.role === "ADMIN";
+  if (privileged && !user.branchId) return true;
+  if (m.assigneeId === user.id || m.createdById === user.id) return true;
+  if (m.channel === "ALL") return true;
+  if (m.channel === "FACTORY") return user.role === "FACTORY";
+  if (m.channel === "BRANCH") return !!m.branchId && m.branchId === user.branchId;
+  if (m.channel === "MANAGEMENT")
+    return privileged && (!m.branchId || m.branchId === user.branchId);
+  return false;
 }
 
 /** رسالة خطأ آمنة للعميل: أخطاء الدومين العربية بتعدي، وأي حاجة تانية

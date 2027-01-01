@@ -118,6 +118,11 @@ export interface Forecast {
   category: DemandClass;
   /** مؤشر يوم أسبوع بكرة بعد الانكماش (١ = يوم عادي) */
   weekdayFactor: number;
+  /** بكرة يوم قفل مثبت بالنمط (≥٣ مشاهدات صفر لنفس يوم الأسبوع):
+   *  التوقّع صفر وσ/الفترة null — يقين النمط مش يقين مطلق، وσ صفر
+   *  كانت بتقول «مستحيل يتباع حاجة» وبتخلي أي حساب أمان أعمى.
+   *  null هنا بيمنع newsvendor ينتج ليوم مقفول من غير ادعاء يقين. */
+  closedDayPattern: boolean;
   /** أيام صفر متتالية في آخر السلسلة — منتج ميت بيبان هنا مش بيختفي */
   trailingZeroDays: number;
   /** لا بيع من أسبوعين+: التوقّع مضمحل ولازم يتعامل كراكد مش كطلب حي */
@@ -126,10 +131,15 @@ export interface Forecast {
 
 interface CoreForecast { qty: number; level: number; trendPerDay: number; factor: number; method: Forecast["method"]; category: DemandClass }
 
-/** مؤشرات أسبوع منكمشة: index = 1 + (raw−1)·n/(n+2)، محصورة [0.05,1.75].
- *  مشاهدتين بس لليوم ما يعملوش «الجمعة ضعف» بيقين كاذب — بس يوم أسبوع
- *  اتشاف ٣ مرات+ وكلها صفر/سالب (محل قافل الأحد) مؤشره صفر حقيقي،
- *  وسقف سفلي 0.55 كان بيخترع نص طلب في يوم مقفول. */
+/** مؤشرات أسبوع منكمشة لوغاريتميًا، محصورة [0.05,4] ومتوسطها الحسابي
+ *  على الأيام السبعة = ١ بالضبط (اتساق النسب: جمعة عالية لازم يقابلها
+ *  باقي أيام أوطى، والمستوى يفضل متوسط اليوم الحقيقي).
+ *  قوة الانكماش من اتساق نسب اليوم نفسه مش عددها بس: جمعة ثابتة
+ *  ٣٠٠٠ وباقي الأيام ١٠٠٠ كل أسبوع دليل قوي، وسقف ١٫٧٥ وانكماش
+ *  n/(n+2) الأعمى كانوا بيخنقوها لتوقّع ٢٢٠٨. نسب متذبذبة لنفس
+ *  اليوم بتنكمش بقوة (k لحد ٤)، ونسب متسقة k=0.25.
+ *  يوم أسبوع اتشاف ٣ مرات+ وكلها صفر/سالب (محل قافل الأحد) مؤشره
+ *  صفر حقيقي، وسقف سفلي 0.55 كان بيخترع نص طلب في يوم مقفول. */
 function weekdayIndices(series: number[], weekdays: number[]): number[] {
   const overall = mean(series);
   // نزع الاتجاه قبل المؤشر: نسبة خام على سلسلة نامية خطيًا من غير أي
@@ -160,19 +170,39 @@ function weekdayIndices(series: number[], weekdays: number[]): number[] {
     };
   });
   const ratioNorm = useRatios ? mean(rawByDay.map((r) => r.raw)) : 1;
-  return Array.from({ length: 7 }, (_, d) => {
+  const shrunk = Array.from({ length: 7 }, (_, d) => {
     const { same, sameRatios } = rawByDay[d];
     if (!same.length || overall <= 0) return 1;
     if (same.length >= 3 && same.every((v) => v <= 0)) return 0;
     const raw = useRatios && sameRatios.length && ratioNorm > 0
       ? rawByDay[d].raw / ratioNorm
       : rawByDay[d].raw;
-    const obs = useRatios && sameRatios.length ? sameRatios.length : same.length;
+    const obsVals = useRatios && sameRatios.length ? sameRatios
+      : same.map((v) => v / overall);
+    const obs = obsVals.length;
+    // تشتت نسب اليوم (MAD لوغاريتمي): متسقة = انكماش خفيف،
+    // متذبذبة = انكماش تقيل. أقل من ٣ مشاهدات أرضية k=1 مهما
+    // بان الاتساق — مشاهدتين متطابقتين صدفة محتملة.
+    const logs = obsVals.filter((v) => v > 0).map((v) => Math.log(v));
+    const logMed = logs.length ? median(logs) : 0;
+    const dispersion = logs.length >= 2
+      ? 1.4826 * median(logs.map((v) => Math.abs(v - logMed))) : 0.35;
+    const k = clamp((dispersion / 0.35) ** 2, obs < 3 ? 1 : 0.25, 4);
     // انكماش لوغاريتمي (المؤشر ضربي): انكماش خطي كان بيخلي يوم
     // بيبيع ١٠ مقابل ١٠٠٠ بانتظام يتوقّع ٢٩٠ — النسبة القصوى
     // المتسقة دليل قوي مش ضجيج.
-    return clamp(Math.exp((obs / (obs + 2)) * Math.log(Math.max(raw, 1e-9))), 0.05, 1.75);
+    return clamp(Math.exp((obs / (obs + k)) * Math.log(Math.max(raw, 1e-9))), 0.05, 4);
   });
+  // تطبيع: متوسط المؤشرات السبعة = ١. من غيره الانكماش/القص بيحرّك
+  // المستوى نفسه وكل الأيام بتتوقع منحازة في اتجاه واحد. الصفر
+  // المثبت (يوم مقفول) يفضل صفر، وباقي الأيام تتعادل فوق ١.
+  let idx = shrunk;
+  for (let iter = 0; iter < 3; iter++) {
+    const m = mean(idx);
+    if (!(m > 0) || Math.abs(m - 1) < 1e-9) break;
+    idx = idx.map((v) => (v === 0 ? 0 : clamp(v / m, 0.05, 4)));
+  }
+  return idx;
 }
 
 /** أصفار قبل أول بيع (محل/صنف جديد) مش طلب صفري — بتتقص قبل أي حساب،
@@ -358,10 +388,12 @@ export function forecastTomorrow(series: number[], weekdays: number[], tomorrowW
   const residuals = rollingResiduals(xs, weekdays);
   let sigmaQty: number | null = null, loQty: number | null = null, hiQty: number | null = null;
   let qty = core.qty;
-  if (core.factor === 0) {
-    // يوم مقفول مثبت: طلب بكرة صفر بيقين النمط، وσ أيام البيع لو
-    // اتطبقت عليه كانت هتخلي newsvendor ينتج ليوم مفيهوش بيع.
-    sigmaQty = 0; loQty = 0; hiQty = 0;
+  const closedDayPattern = core.factor === 0;
+  if (closedDayPattern) {
+    // يوم مقفول مثبت بالنمط: طلب بكرة صفر، وσ/فترة null بعلم صريح
+    // (closedDayPattern) — σ=0 يقين مطلق كاذب (المحل ممكن يفتح)،
+    // وσ أيام البيع كانت هتخلي newsvendor ينتج ليوم مفيهوش بيع.
+    sigmaQty = null; loQty = null; hiQty = null;
   } else if (residuals.length >= 3) {
     const scaled = scaledResiduals(residuals, core.qty);
     // بواقي كلها من نظام/حجم تاني: مفيش دليل عدم يقين لبكرة، وσ
@@ -392,6 +424,7 @@ export function forecastTomorrow(series: number[], weekdays: number[], tomorrowW
     loQty, hiQty, sigmaQty,
     method: core.method, category: core.category,
     weekdayFactor: Math.round(core.factor * 1000) / 1000,
+    closedDayPattern,
     trailingZeroDays, stale: trailingZeroDays >= 14,
   };
 }
@@ -400,7 +433,8 @@ export function forecastTomorrow(series: number[], weekdays: number[], tomorrowW
  *  Σφ^h، وσ بتكبر √h — تقريب معلن، مش ادعاء استقلال كامل. */
 export function forecastHorizon(
   series: number[], weekdays: number[], futureWeekdays: number[],
-): { qty: number; loQty: number | null; hiQty: number | null; sigmaQty: number | null }[] | null {
+): { qty: number; loQty: number | null; hiQty: number | null; sigmaQty: number | null;
+  closedDayPattern: boolean }[] | null {
   const { xs, wd } = trimLeadingZeros(series, weekdays);
   weekdays = wd;
   const first = futureWeekdays.length ? coreForecast(xs, weekdays, futureWeekdays[0]) : null;
@@ -418,10 +452,11 @@ export function forecastHorizon(
       : Math.max(0, (first.level + clamp(
           first.trendPerDay * ((1 - phi ** steps) / (1 - phi)),
           -0.15 * first.level * steps, 0.15 * first.level * steps)) * (idx[clamp(Math.round(futureWd), 0, 6)] ?? 1));
-    // يوم مقفول مثبت في الأفق صفر بيقين النمط زي بكرة — σ أيام البيع
-    // عليه كانت بتفتح فترة لحد ١٩٤ في يوم مفيهوش بيع أصلًا.
+    // يوم مقفول مثبت في الأفق صفر بعلم نمط وσ null زي بكرة — σ=0
+    // يقين مطلق كاذب، وσ أيام البيع كانت بتفتح فترة لحد ١٩٤ في
+    // يوم مفيهوش بيع أصلًا.
     const closed = first.method !== "sba" && (idx[clamp(Math.round(futureWd), 0, 6)] ?? 1) === 0;
-    if (closed) return { qty: 0, loQty: 0, hiQty: 0, sigmaQty: 0 };
+    if (closed) return { qty: 0, loQty: null, hiQty: null, sigmaQty: null, closedDayPattern: true };
     const scaled = scaledResiduals(residuals, Math.max(qty, mean(xs) * 0.05));
     // نفس تصحيح انحياز بكرة مضمحلًا مع الأفق — أول يوم في الأفق
     // لازم يساوي توقّع بكرة، مش رقمين لنفس اليوم.
@@ -436,6 +471,7 @@ export function forecastHorizon(
       loQty: sigma === null ? null : Math.max(0, Math.round(qtyAdj - 1.2816 * sigma)),
       hiQty: sigma === null ? null : Math.round(qtyAdj + 1.2816 * sigma),
       sigmaQty: sigma === null ? null : Math.round(sigma),
+      closedDayPattern: false,
     };
   });
 }
@@ -568,6 +604,14 @@ export interface NewsvendorInput {
   /** تكلفة نفاد إضافية فوق الهامش (سمعة/زبون ضايع) — اختيارية ومعلنة */
   stockoutPenaltyPiasters?: number;
   serviceLevel?: number; // 0..1
+  /** عمر صلاحية الوحدة المنتجة بالأيام. >١: الوحدة الحدية اللي ما
+   *  اتباعتش بكرة ما ماتتش — قدامها باقي عمرها تتباع فيه (FEFO)،
+   *  فتكلفة الهالك الفعالة Co×P(تموت قبل انتهائها) مش Co كاملة.
+   *  فترة واحدة على صلاحية أيام كانت بتنقص الإنتاج بنيويًا.
+   *  ≤١ أو غايب = newsvendor الفترة الواحدة زي ما كان بالضبط.
+   *  تقريب معلن: احتمال الموت على طلب عمرها التراكمي ~N(Lμ,Lσ²)
+   *  مقابل موضعها Q في المخزون، من غير تكلفة حيازة/قدم. */
+  shelfLifeDays?: number;
 }
 export interface NewsvendorPlan {
   targetQtyMilli: number;
@@ -579,6 +623,14 @@ export interface NewsvendorPlan {
   servicePct: number;
   /** سعر/تكلفة صفر أو ناقصة: الاقتصاديات مش كاملة والهدف مش مبني عليها */
   economicsIncomplete: boolean;
+  /** احتمال الوحدة الحدية تموت قبل انتهاء صلاحيتها ٪ — null لو
+   *  الصلاحية يوم واحد/غايبة أو الأساس مستوى خدمة صريح */
+  marginalDeathPct: number | null;
+  /** تكلفة الهالك الفعالة بعد احتمال الموت (قرش/وحدة) — null زي فوق */
+  effectiveOveragePiasters: number | null;
+  /** هالك انتهاء متوقع للهدف على عمر الصلاحية كله E[(Q−طلب العمر)+]
+   *  — غير فائض بكرة (expectedLeftover) اللي لسه عايش ويتباع */
+  expectedExpiredQtyMilli: number | null;
 }
 /** هدف مخزون/إنتاج لقابل للتلف: Q* = μ + z(CF)·σ حيث
  *  CF = Cu/(Cu+Co)، Cu هامش ضايع (+عقوبة نفاد)، Co تكلفة − قيمة متبقية.
@@ -590,6 +642,7 @@ export function newsvendorPlan(input: NewsvendorInput): NewsvendorPlan | null {
     || !Number.isFinite(input.sigmaQtyMilli) || input.sigmaQtyMilli < 0) return null;
   const mu = input.forecastQtyMilli, sigma = input.sigmaQtyMilli;
   let cf: number, basis: NewsvendorPlan["basis"];
+  let cuEcon = 0, coEcon = 0;
   // تكلفة صفر مش «هالك ببلاش» — دي تكلفة مش متسجلة. CF=١ كان بيضخّم
   // الهدف لآخره على اقتصاديات كاذبة؛ من غير سعر وتكلفة حقيقيين مفيش
   // أساس اقتصادي، ومستوى الخدمة الصريح بس هو اللي يمشي ومعلَّم.
@@ -599,6 +652,7 @@ export function newsvendorPlan(input: NewsvendorInput): NewsvendorPlan | null {
     const cu = Math.max(0, input.pricePiasters! - input.unitCostPiasters!) + clean(input.stockoutPenaltyPiasters ?? 0);
     const co = Math.max(0, input.unitCostPiasters! - clean(input.salvagePiasters ?? 0));
     if (cu + co <= 0) return null;
+    cuEcon = cu; coEcon = co;
     cf = cu / (cu + co); basis = "economics";
   } else if (input.serviceLevel !== undefined && input.serviceLevel > 0 && input.serviceLevel < 1) {
     cf = input.serviceLevel; basis = "service-level";
@@ -612,9 +666,40 @@ export function newsvendorPlan(input: NewsvendorInput): NewsvendorPlan | null {
       expectedLeftoverQtyMilli: 0,
       expectedShortageQtyMilli: Math.round(expectedShortage(mu, sigma, 0)),
       servicePct: round1((sigma > 0 ? normCdf(-mu / sigma) : mu > 0 ? 0 : 1) * 100),
-      economicsIncomplete: false };
+      economicsIncomplete: false,
+      marginalDeathPct: null, effectiveOveragePiasters: null,
+      expectedExpiredQtyMilli: null };
   }
-  cf = clamp(cf, 0.001, 0.97);
+  // صلاحية أيام: Co الفعالة = Co × P(الوحدة الحدية تموت). الوحدة
+  // في موضع Q وتموت بس لو طلب عمرها التراكمي (L يوم) ما وصلهاش:
+  // p = Φ((Q−Lμ)/(σ√L)). نقطة ثابتة CF↔Q بتتحل تكراريًا.
+  // محاكاة (μ=١٠٠٠٠ σ=٤٠٠٠ سعر١٠٠٠ تكلفة٣٠٠): فترة واحدة هدف
+  // ١٢٠٩٨، والأمثل فعليًا ~١٦٠٠٠ (يومين) / ~١٩٠٠٠ (٣ أيام) —
+  // الصيغة دي بتدي ~١٥٥٠٠ / ~١٧٥٠٠، قريب من الأمثل من غير ما
+  // تدّعي حل برمجة ديناميكية كامل. سقف CF هنا ٠٫٩٩٥ مش ٠٫٩٧:
+  // احتمال الموت نفسه هو اللي بيحدّ الهدف، مش قص اعتباطي.
+  const shelf = input.shelfLifeDays !== undefined
+    && Number.isFinite(input.shelfLifeDays) && input.shelfLifeDays > 1
+    ? input.shelfLifeDays : null;
+  let marginalDeathPct: number | null = null;
+  let effectiveOveragePiasters: number | null = null;
+  if (basis === "economics" && shelf !== null && coEcon > 0) {
+    let pDeath = 1;
+    for (let iter = 0; iter < 50; iter++) {
+      const q = Math.max(0, mu + normInv(clamp(cf, 0.001, 0.995)) * sigma);
+      pDeath = sigma > 0
+        ? normCdf((q - shelf * mu) / (sigma * Math.sqrt(shelf)))
+        : q > shelf * mu ? 1 : 0;
+      const next = cuEcon / (cuEcon + coEcon * Math.max(pDeath, 1e-6));
+      if (Math.abs(next - cf) < 1e-9) { cf = next; break; }
+      cf = next;
+    }
+    marginalDeathPct = Math.round(clamp(pDeath, 0, 1) * 10000) / 100;
+    effectiveOveragePiasters = Math.round(coEcon * clamp(pDeath, 0, 1));
+    cf = clamp(cf, 0.001, 0.995);
+  } else {
+    cf = clamp(cf, 0.001, 0.97);
+  }
   const target = Math.max(0, mu + normInv(cf) * sigma);
   return {
     targetQtyMilli: Math.round(target),
@@ -624,6 +709,10 @@ export function newsvendorPlan(input: NewsvendorInput): NewsvendorPlan | null {
     expectedShortageQtyMilli: Math.round(expectedShortage(mu, sigma, target)),
     servicePct: round1((sigma > 0 ? normCdf((target - mu) / sigma) : target >= mu ? 1 : 0) * 100),
     economicsIncomplete: !econComplete,
+    marginalDeathPct, effectiveOveragePiasters,
+    expectedExpiredQtyMilli: shelf !== null && basis === "economics"
+      ? Math.round(expectedLeftover(shelf * mu, sigma * Math.sqrt(shelf), target))
+      : null,
   };
 }
 
@@ -662,12 +751,22 @@ export function stockoutRisk(input: { stockQtyMilli: number; forecastQtyMilli: n
   };
 }
 
+/** أساس رقم «المتوقع» في مخاطر الانتهاء — من غير σ الرقم سيناريو
+ *  حتمي عند المتوسط مش توقّع، ولازم يبان كده مش يتلبس لبس التوقع. */
+export type ExpectedBasis =
+  | "simulated"               // σ موجودة: توقّع فعلي على توزيع الطلب
+  | "deterministic-sigma-zero" // σ=٠ معلنة: حتمي بصدق
+  | "deterministic-no-sigma"   // σ غايبة: سيناريو متوسط، مش توقّع
+  | "expired-only-no-forecast"; // مفيش توقّع: المنتهي فعلًا بس
+
 /** خطر انتهاء: طلب أفق الصلاحية μ·d وσ·√d مقابل المخزون — كمية متوقع
- *  تفضل وتموت، واحتمال أي هالك انتهاء. من غير σ: حتمي واحتمال null. */
+ *  تفضل وتموت، واحتمال أي هالك انتهاء. من غير σ: حتمي واحتمال null
+ *  وexpectedBasis بيقول إنه سيناريو مش توقّع. */
 export function expiryRisk(input: {
   stockQtyMilli: number; forecastDailyQtyMilli: number | null;
   sigmaDailyQtyMilli?: number; daysToExpiry: number;
-}): { atRiskQtyMilli: number; expectedExpiredQtyMilli: number; expiryWastePct: number | null; coverDays: number | null } | null {
+}): { atRiskQtyMilli: number; expectedExpiredQtyMilli: number; expiryWastePct: number | null; coverDays: number | null;
+  expectedBasis: ExpectedBasis } | null {
   if (input.forecastDailyQtyMilli === null
     || !Number.isFinite(input.forecastDailyQtyMilli) || input.forecastDailyQtyMilli <= 0
     || !Number.isFinite(input.stockQtyMilli) || input.stockQtyMilli < 0
@@ -681,6 +780,10 @@ export function expiryRisk(input: {
     expiryWastePct: input.sigmaDailyQtyMilli !== undefined
       && Number.isFinite(input.sigmaDailyQtyMilli) ? 0 : null,
     coverDays: round1(stock / mu),
+    expectedBasis: input.sigmaDailyQtyMilli !== undefined
+      && Number.isFinite(input.sigmaDailyQtyMilli) && input.sigmaDailyQtyMilli > 0
+      ? "simulated" : input.sigmaDailyQtyMilli === 0
+        ? "deterministic-sigma-zero" : "deterministic-no-sigma",
   };
   const muH = mu * d;
   const sigmaH = input.sigmaDailyQtyMilli !== undefined
@@ -691,6 +794,8 @@ export function expiryRisk(input: {
     expectedExpiredQtyMilli: Math.round(sigmaH === null ? Math.max(0, stock - muH) : expectedLeftover(muH, sigmaH, stock)),
     expiryWastePct: sigmaH === null || sigmaH <= 0 ? null : round1(normCdf((stock - muH) / sigmaH) * 100),
     coverDays: round1(stock / mu),
+    expectedBasis: sigmaH === null ? "deterministic-no-sigma"
+      : sigmaH <= 0 ? "deterministic-sigma-zero" : "simulated",
   };
 }
 
@@ -705,7 +810,11 @@ export function batchExpiryRisk(input: {
   /** null = مفيش توقّع، مش طلب صفر: المنتهي فعلًا بس هو المؤكد،
    *  والمستقبلي ما يتحسبش كله هالك لمجرد غياب التوقّع */
   forecastDailyQtyMilli: number | null; sigmaDailyQtyMilli?: number;
-}): { expiredQtyMilli: number; expectedExpiredQtyMilli: number; atRiskQtyMilli: number; nearestDaysToExpiry: number | null } {
+}): { expiredQtyMilli: number; expectedExpiredQtyMilli: number; atRiskQtyMilli: number; nearestDaysToExpiry: number | null;
+  /** من غير σ: expectedExpired سيناريو حتمي عند المتوسط (= atRisk)
+   *  مش توقّع — الحقل باقي لتوافق API والأساس بيعلن حقيقته،
+   *  والعرض لازم يفرّق بينهم. */
+  expectedBasis: ExpectedBasis } {
   const mu = input.forecastDailyQtyMilli !== null
     && Number.isFinite(input.forecastDailyQtyMilli) && input.forecastDailyQtyMilli >= 0
     ? input.forecastDailyQtyMilli : null;
@@ -727,9 +836,11 @@ export function batchExpiryRisk(input: {
   }
   let expected = atRisk;
   if (mu !== null && sigma !== null && sigma > 0 && horizons.length) {
-    // مسارات طلب تراكمي بزيادات مستقلة بين آفاق الانتهاء، طلب
-    // تراكمي ما ينزلش تحت صفر، وبذرة ثابتة + أزواج مضادة (z و−z)
-    // عشان النتيجة حتمية وخطأ المحاكاة ~١٪ من الانحراف مش انحياز.
+    // مسارات طلب تراكمي بزيادات مستقلة بين آفاق الانتهاء، وكل زيادة
+    // مقصوصة عند صفر والتراكمي رتيب ما بينزلش: مسار طلب سالب كان
+    // بيخصم من طلب الأيام اللي بعده وبيضخّم الهالك المتوقع ٨–١٦٪
+    // (تشغيلتين ١٠٠٠/يوم١+٢ μ=σ=١٠٠٠: ٦٠٧ مقابل ٥٢٢ حقيقي).
+    // بذرة ثابتة + أزواج مضادة (z و−z) عشان النتيجة حتمية.
     const pairs = Math.max(512, Math.min(8192, Math.floor(65536 / horizons.length)));
     let seed = 0x9e3779b9;
     const rnd = () => {
@@ -747,8 +858,8 @@ export function batchExpiryRisk(input: {
         horizons.forEach((h, i) => {
           const dt = Math.max(0, h.days - prevDays);
           prevDays = h.days;
-          demand += mu * dt + sign * zs[i] * sigma * Math.sqrt(dt);
-          worst = Math.max(worst, h.cumQty - Math.max(0, demand));
+          demand += Math.max(0, mu * dt + sign * zs[i] * sigma * Math.sqrt(dt));
+          worst = Math.max(worst, h.cumQty - demand);
         });
         total += Math.max(0, worst);
       }
@@ -760,6 +871,9 @@ export function batchExpiryRisk(input: {
     expectedExpiredQtyMilli: Math.round(expired + expected),
     atRiskQtyMilli: Math.round(expired + atRisk),
     nearestDaysToExpiry: live.length ? Math.min(...live.map((b) => b.daysToExpiry)) : null,
+    expectedBasis: mu === null ? "expired-only-no-forecast"
+      : sigma === null ? "deterministic-no-sigma"
+        : sigma <= 0 ? "deterministic-sigma-zero" : "simulated",
   };
 }
 
@@ -791,8 +905,12 @@ export interface ProductionPlan {
   raisedToMinBatch: boolean;
   /** الحد الأدنى نفسه بيعدي سقف الصلاحية — تعارض لازم يتشاف مش يتخفي */
   minBatchExceedsShelfCap: boolean;
-  /** سعر/تكلفة ناقصة: الهدف متوسط خام مش newsvendor اقتصادي */
+  /** الهدف مش newsvendor اقتصادي: سعر/تكلفة ناقصة، أو σ غايبة/
+   *  فاسدة فالهدف متوسط خام رغم وجود السعر والتكلفة */
   economicsIncomplete: boolean;
+  /** احتمال موت الوحدة الحدية قبل انتهائها ٪ لو الصلاحية > يوم
+   *  والهدف اقتصادي — أساس Co الفعالة، معلن مش مخفي */
+  marginalDeathPct: number | null;
 }
 export function productionPlan(input: ProductionPlanInput): ProductionPlan | null {
   const mu = clean(input.forecastQtyMilli);
@@ -808,15 +926,22 @@ export function productionPlan(input: ProductionPlanInput): ProductionPlan | nul
 
   let target = mu;
   let nvCf: number | null = null;
-  let economicsIncomplete = !((input.pricePiasters ?? 0) > 0 && (input.unitCostPiasters ?? 0) > 0);
+  let marginalDeathPct: number | null = null;
+  // من غير σ الهدف متوسط خام حتى لو السعر والتكلفة موجودين —
+  // economicsIncomplete كان بيبقى false وبيكذب إن الهدف اقتصادي.
+  // بيبقى false بس لما newsvendor اقتصادي يشتغل فعلًا.
+  let economicsIncomplete = true;
   if (input.sigmaQtyMilli !== undefined) {
     const nv = newsvendorPlan({
       forecastQtyMilli: mu, sigmaQtyMilli: input.sigmaQtyMilli,
       pricePiasters: input.pricePiasters, unitCostPiasters: input.unitCostPiasters,
       salvagePiasters: input.salvagePiasters, stockoutPenaltyPiasters: input.stockoutPenaltyPiasters,
-      serviceLevel: input.serviceLevel,
+      serviceLevel: input.serviceLevel, shelfLifeDays: input.shelfLifeDays,
     });
-    if (nv) { target = nv.targetQtyMilli; economicsIncomplete = nv.economicsIncomplete; nvCf = nv.criticalFractile; }
+    if (nv) {
+      target = nv.targetQtyMilli; economicsIncomplete = nv.economicsIncomplete;
+      nvCf = nv.criticalFractile; marginalDeathPct = nv.marginalDeathPct;
+    }
   }
   if (input.minTargetQtyMilli !== undefined && Number.isFinite(input.minTargetQtyMilli))
     target = Math.max(target, Math.max(0, input.minTargetQtyMilli));
@@ -881,6 +1006,7 @@ export function productionPlan(input: ProductionPlanInput): ProductionPlan | nul
     raisedToMinBatch: raised,
     minBatchExceedsShelfCap: conflict,
     economicsIncomplete,
+    marginalDeathPct,
   };
 }
 
@@ -891,7 +1017,7 @@ export function suggestedBatches(input: ProductionPlanInput): ProductionPlan {
     batches: 0, targetQtyMilli: Math.round(clean(input.forecastQtyMilli)), producedNetQtyMilli: 0,
     expectedLeftoverQtyMilli: null, expectedShortageQtyMilli: null,
     cappedByShelfLife: false, raisedToMinBatch: false, minBatchExceedsShelfCap: false,
-    economicsIncomplete: true,
+    economicsIncomplete: true, marginalDeathPct: null,
   };
 }
 
@@ -1279,4 +1405,79 @@ export function coverDays(stockQtyMilli: number, forecastQtyMilli: number,
   const cover = Math.max(0, stockQtyMilli) / forecastQtyMilli;
   return round1(shelfLifeDays !== undefined && Number.isFinite(shelfLifeDays) && shelfLifeDays > 0
     ? Math.min(cover, shelfLifeDays) : cover);
+}
+
+/* ================= ١٠٠: تقويم/إنقاذ/مكوّنات/تارة ================= */
+/** حدث تقويم على توقّع بكرة: عامل مالك صريح يضرب μ وσ، وغيابه
+ *  (غير مقاس) بيوسّع σ بتباين إضافي مساوٍ (σ√٢) معلن — مش عامل مخترع. */
+export function calendarAdjust(muQtyMilli: number, sigmaQtyMilli: number | null,
+  event: { factorBps?: number | null } | null | undefined) {
+  if (!event) return { muQtyMilli, sigmaQtyMilli, measured: true, widened: false };
+  if (event.factorBps != null && Number.isFinite(event.factorBps) && event.factorBps >= 0) {
+    const f = event.factorBps / 10000;
+    return { muQtyMilli: Math.round(muQtyMilli * f),
+      sigmaQtyMilli: sigmaQtyMilli === null ? null : Math.round(sigmaQtyMilli * f),
+      measured: true, widened: false };
+  }
+  return { muQtyMilli,
+    sigmaQtyMilli: sigmaQtyMilli === null ? null
+      : Math.round(sigmaQtyMilli * Math.SQRT2),
+    measured: false, widened: true };
+}
+
+/** قيمة إنقاذ متعلمة من بيع تخفيض آخر يوم فعلي: إيراد التخفيض على
+ *  قيمة الكمية بسعرها الكامل. عينة صغيرة = null معلن، مش رقم. */
+export function learnedSalvageBps(rows: { qtyMilli: number;
+  unitPricePiasters: number; revenuePiasters: number }[],
+  opts: { minRows?: number } = {}): { bps: number; rows: number } | null {
+  const usable = rows.filter((r) => r.qtyMilli > 0 && r.unitPricePiasters > 0
+    && r.revenuePiasters >= 0);
+  if (usable.length < (opts.minRows ?? 3)) return null;
+  const full = usable.reduce((a, r) =>
+    a + r.qtyMilli / 1000 * r.unitPricePiasters, 0);
+  if (full <= 0) return null;
+  const got = usable.reduce((a, r) => a + r.revenuePiasters, 0);
+  return { bps: Math.round(clamp(got / full, 0, 1) * 10000), rows: usable.length };
+}
+
+/** تفجير احتياج مكوّن منتج في وصفة لخاماته (ومكوّنات مكوّناته)
+ *  مع منع دورات صريح — دورة = خطأ بالاسم، مش لف لا نهائي. */
+export function explodeComponentNeed(input: {
+  productId: string; qtyMilli: number;
+  recipes: Map<string, { yieldQtyMilli: number; lines: {
+    ingredientId?: string | null; componentProductId?: string | null;
+    qtyMilli: number }[] }>;
+}): { ingredients: Map<string, number>; components: Map<string, number> } {
+  const ingredients = new Map<string, number>();
+  const components = new Map<string, number>();
+  const seenQty = new Map<string, number>();
+  const walk = (pid: string, qty: number, path: string[]) => {
+    if (path.length > 12) throw new Error("عمق مكوّنات الوصفة أكبر من الحد");
+    if (path.includes(pid))
+      throw new Error(`دورة مكوّنات في الوصفة: ${[...path, pid].join(" ← ")}`);
+    const recipe = input.recipes.get(pid);
+    if (!recipe || recipe.yieldQtyMilli <= 0)
+      throw new Error("مكوّن منتج من غير وصفة — الاحتياج ما يتفجرش");
+    const batches = qty / recipe.yieldQtyMilli;
+    for (const l of recipe.lines) {
+      const need = Math.ceil(l.qtyMilli * batches);
+      if (l.ingredientId && !l.componentProductId)
+        ingredients.set(l.ingredientId,
+          (ingredients.get(l.ingredientId) ?? 0) + need);
+      else if (l.componentProductId && !l.ingredientId) {
+        components.set(l.componentProductId,
+          (components.get(l.componentProductId) ?? 0) + need);
+        walk(l.componentProductId, need, [...path, pid]);
+      } else throw new Error("سطر وصفة لازم خامة أو مكوّن منتج واحد بس");
+    }
+  };
+  walk(input.productId, input.qtyMilli, []);
+  return { ingredients, components };
+}
+
+/** تارة: وزن العلبة بيخصم من وزن البيع — الصافي ما ينزلش تحت صفر. */
+export function netWeightAfterTare(grossQtyMilli: number, tareGrams: number) {
+  const tareMilli = Math.max(0, Math.round(tareGrams || 0)); // جرام = ملي كجم
+  return { netQtyMilli: Math.max(0, grossQtyMilli - tareMilli),
+    tareQtyMilli: Math.min(grossQtyMilli, tareMilli) };
 }

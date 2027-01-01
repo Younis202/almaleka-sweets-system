@@ -19,6 +19,26 @@ export const isPostgres = () => isPostgresUrl(process.env.DATABASE_URL);
 
 /** تحقق بيئة وقت التشغيل — نفس قواعد scripts/env-check.mjs، بس جوه
  *  التطبيق نفسه عشان أي تشغيل من غير start-prod ما يعدّيش غلط. */
+const KNOWN_WEAK_PEPPERS = new Set([
+  "almaleka-local-pepper-set-env-in-prod", "changeme", "change-me",
+  "secret", "pepper", "password", "almaleka", "default-pepper",
+]);
+/** Pepper ضعيف/افتراضي معروف: أقصر من ١٦، أو قيمة شائعة، أو حرف مكرر. */
+export function pinPepperWeak(pepper: string | undefined | null): boolean {
+  const v = pepper ?? "";
+  return v.length < 16 || KNOWN_WEAK_PEPPERS.has(v.toLowerCase())
+    || /^(.)\1+$/.test(v);
+}
+/** إنتاج (مش بناء، ومش demo محلي) بـpepper ضعيف = فشل إقلاع صريح —
+ *  التحذير القديم كان بيعدي وبصمات PIN على قيمة معروفة من الكود. */
+export function assertPinPepper(env: NodeJS.ProcessEnv = process.env): void {
+  if (env.NODE_ENV !== "production") return;
+  if (env.NEXT_PHASE === "phase-production-build") return;
+  if (env.ALMALEKA_DEMO_MODE === "1") return; // demo محلي ببيانات عرض
+  if (pinPepperWeak(env.ALMALEKA_PIN_PEPPER))
+    throw new Error("ALMALEKA_PIN_PEPPER ناقص أو ضعيف في الإنتاج — اضبط سرًا ثابتًا ١٦+ حرف قبل التشغيل (تغييره بعدين بيبطل مطابقة بصمات الأرقام القديمة)");
+}
+
 export function validateDbEnv(env: NodeJS.ProcessEnv = process.env): void {
   const url = env.DATABASE_URL ?? "";
   // وقت البناء بس مفيش قاعدة — الفشل الصريح عند التشغيل الفعلي
@@ -26,6 +46,7 @@ export function validateDbEnv(env: NodeJS.ProcessEnv = process.env): void {
     throw new Error("DATABASE_URL ناقص في الإنتاج — مفيش قاعدة افتراضية");
   if (url && !/^(file:|postgres(ql)?:\/\/)/.test(url))
     throw new Error("DATABASE_URL لازم يبدأ file: أو postgres://");
+  assertPinPepper(env);
   if (env.PG_POOL_MAX !== undefined) {
     const n = Number(env.PG_POOL_MAX);
     if (!Number.isInteger(n) || n < 1 || n > 50)
@@ -108,19 +129,9 @@ export async function backfillNormalizedNames(client: PrismaClient): Promise<num
   return filled;
 }
 
-let pepperWarned = false;
-function warnPinPepper() {
-  if (pepperWarned || process.env.NODE_ENV !== "production") return;
-  pepperWarned = true;
-  const pepper = process.env.ALMALEKA_PIN_PEPPER ?? "";
-  if (pepper.length < 16)
-    console.warn("[almaleka] ALMALEKA_PIN_PEPPER مش مضبوط (١٦+ حرف) في الإنتاج — بصمات الأرقام السرية على قيمة افتراضية معروفة. اضبطه مرة واحدة وثبّته؛ تغييره بعدين بيبطل مطابقة البصمات القديمة.");
-}
-
 export function dbReady(): Promise<void> {
   globalForPrisma.prismaReady ??= (async () => {
     validateDbEnv();
-    warnPinPepper();
     if (isPostgres()) await db.$queryRawUnsafe("SELECT 1");
     else {
       await db.$queryRawUnsafe("PRAGMA journal_mode=WAL");
