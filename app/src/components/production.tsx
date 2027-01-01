@@ -196,7 +196,7 @@ export default function Production({ data, notify, go }: { data: Snapshot; notif
       </Section>
 
       {/* الوصفات: جدول اختيار هادي */}
-      <Section title="الوصفات وتكلفتها"
+      <Section title="الوصفات وتكلفتها" className="lg:sticky lg:top-4"
         actions={<StatusBadge>{ar(activeRecipes.length)} وصفة</StatusBadge>}>
         <DataTable head={["الوصفة", "تكلفة الوحدة", ...(isFactory ? [] : ["السعر"]),
           isFactory ? "هالك متوقع" : "الهامش", ""]}>
@@ -236,7 +236,7 @@ export default function Production({ data, notify, go }: { data: Snapshot; notif
     </div>
 
     {/* ===== الهالك والتشغيلات تحت، قد بعض ===== */}
-    <div className="order-3 grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+    <div className="order-3 grid grid-cols-1 lg:grid-cols-2 gap-3 items-stretch">
       <Section title="الهالك حسب الصنف"
         actions={<StatusBadge>الحد {pct(data.wasteLimitBps / 100)}</StatusBadge>}>
         {wasteByItem.length === 0 ? <Empty>لسه مفيش هالك متسجل من تشغيلات.</Empty> : (

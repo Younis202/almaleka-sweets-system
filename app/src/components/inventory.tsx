@@ -206,7 +206,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
         { label: "تشغيلات تنتهي قريب", value: ar(expiring.length), sub: expiring.length ? "بيعها الأول" : "مفيش خطر صلاحية", tone: expiring.length ? "danger" : undefined },
       ]} />
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)] gap-3 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,2fr)_minmax(0,0.9fr)] gap-3 items-start">
         <Section title="التشغيلات">
           <div className="flex flex-wrap items-center gap-3">
             {!isCashier && (

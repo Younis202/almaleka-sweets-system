@@ -155,7 +155,7 @@ export function Today({ data, branchId, setBranchId, day, setDay, go }: {
     : shops.find((b) => b.id === branchId)?.name ?? "كل الفروع";
   const peak = Math.max(...data.hourly, 0);
   const peakHour = peak ? data.hourly.indexOf(peak) + 8 : null;
-  const hourLabel = (h: number) => h === 12 ? "١٢ ظهرًا" : h < 12 ? `${ar(h)} ص` : `${ar(h - 12)} م`;
+  const hourLabel = (h: number) => h === 0 ? "١٢ ص" : h === 12 ? "١٢ ظهرًا" : h < 12 ? `${ar(h)} ص` : `${ar(h - 12)} م`;
   const nowHour = Number(new Intl.DateTimeFormat("en-GB",
     { hour: "numeric", hour12: false, timeZone: "Africa/Cairo" }).format(new Date()));
   const stockAlerts = data.inventory
@@ -181,7 +181,7 @@ export function Today({ data, branchId, setBranchId, day, setDay, go }: {
           <p className="text-grey text-sm mt-0.5 font-medium">{data.todayLabel} · {branchName}
             {data.demoData ? " · بيانات تجريبية" : ""}</p>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap xl:me-[430px]">
         {role !== "FACTORY" ? (
           <button onClick={() => go("pos")}
             className="px-4 min-h-11 rounded-lg bg-[var(--c-active-bg)] text-[var(--c-active-fg)] text-sm font-bold shrink-0">
@@ -204,7 +204,7 @@ export function Today({ data, branchId, setBranchId, day, setDay, go }: {
           المبيعات والفواتير مرة واحدة، الارتفاعات متوازية، مفيش فدان. */}
       {role !== "FACTORY" ? (
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
-        <section className="xl:col-span-5 bg-panel border border-hairline rounded-lg shadow-[var(--shadow-card)] p-4 flex flex-col" aria-label="إيرادات اليوم">
+        <section className="xl:col-span-5 xl:row-span-2 bg-panel border border-hairline rounded-lg shadow-[var(--shadow-card)] p-4 flex flex-col" aria-label="إيرادات اليوم">
           <div className="flex items-baseline justify-between gap-3 flex-wrap">
             <h2 className="display text-lg font-bold">إيرادات {day === "today" ? "اليوم" : "أمس"}</h2>
             {branchId !== "all" ? <button onClick={() => setBranchId("all")} className="btn btn-ghost btn-sm">كل الفروع</button> : null}
@@ -251,7 +251,8 @@ export function Today({ data, branchId, setBranchId, day, setDay, go }: {
           </ul>
         </section>
 
-        <section className="xl:col-span-7 bg-panel border border-hairline rounded-lg shadow-[var(--shadow-card)] p-4 flex flex-col" aria-label="تقدم البيع">
+        <div className="xl:col-span-7 flex flex-col gap-4 min-w-0">
+        <section className="bg-panel border border-hairline rounded-lg shadow-[var(--shadow-card)] p-4 flex flex-col" aria-label="تقدم البيع">
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <h2 className="display text-lg font-bold">تقدم البيع</h2>
             <span className="badge badge-accent">
@@ -259,9 +260,9 @@ export function Today({ data, branchId, setBranchId, day, setDay, go }: {
             </span>
           </div>
           <p className="text-sm text-grey mt-0.5">النهاردة لحد دلوقتي، ساعة بساعة · دلوقتي {hourLabel(nowHour)}</p>
-          <div className="mt-2 flex-1 flex flex-col justify-center">
+          <div className="mt-1">
             <Sparkline points={data.hourly.map((v) => Math.max(0, v / 100))}
-              id="today-hourly" height={170} currentHourDot startHour={8} />
+              id="today-hourly" height={132} currentHourDot startHour={8} />
           </div>
           <div className="flex justify-between text-xs text-grey mt-1" aria-hidden>
             <span>{hourLabel(8)}</span><span>{hourLabel(10)}</span><span>{hourLabel(12)}</span>
@@ -271,9 +272,10 @@ export function Today({ data, branchId, setBranchId, day, setDay, go }: {
           {peak === 0 ? <p className="text-sm text-grey mt-2">لسه مفيش بيع متسجل النهاردة</p> : null}
         </section>
 
-        <section className="xl:col-span-5 bg-panel border border-hairline rounded-lg shadow-[var(--shadow-card)] p-4 flex flex-col" aria-label="حالة الشغل">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch flex-1">
+        <section className="bg-panel border border-hairline rounded-lg shadow-[var(--shadow-card)] p-4 flex flex-col" aria-label="حالة الشغل">
           <h2 className="display text-lg font-bold">حالة الشغل</h2>
-          <ul className="mt-1 divide-y divide-hairline flex-1 flex flex-col justify-center">
+<ul className="mt-3 grid grid-cols-2 gap-3 flex-1 content-stretch">
             {[
               { label: "الأدراج", value: `${egp(drawer)} ج`,
                 sub: `${ar(openShifts.length)} وردية مفتوحة`, screen: "shifts" as Screen },
@@ -286,21 +288,19 @@ export function Today({ data, branchId, setBranchId, day, setDay, go }: {
             ].map((r) => (
               <li key={r.label}>
                 <button onClick={() => go(r.screen)}
-                  className="w-full flex items-center justify-between gap-3 text-start min-h-11 py-2.5">
-                  <span className="min-w-0">
-                    <span className="block font-semibold truncate">{r.label}</span>
-                    
-                  </span>
-                  <b className="text-xl font-black shrink-0 whitespace-nowrap">{r.value}</b>
+                  className="w-full h-full flex flex-col items-start justify-between gap-2 text-start rounded-lg bg-porcelain border border-hairline p-3.5 hover:border-accent transition-colors">
+                  <span className="text-sm font-semibold text-grey">{r.label}</span>
+                  <b className="display text-2xl font-bold leading-none">{r.value}</b>
+                  <span className="text-sm text-grey">{r.sub}</span>
                 </button>
               </li>
             ))}
           </ul>
         </section>
 
-        <section className="xl:col-span-7 bg-panel border border-hairline rounded-lg shadow-[var(--shadow-card)] p-4 flex flex-col" aria-label="روح على طول">
+        <section className="bg-panel border border-hairline rounded-lg shadow-[var(--shadow-card)] p-4 flex flex-col" aria-label="روح على طول">
           <h2 className="display text-lg font-bold">روح على طول</h2>
-          <ul className="mt-1 grid grid-cols-1 sm:grid-cols-2 gap-x-6 flex-1 content-center">
+          <ul className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1 content-stretch">
             {[
               { label: "خطة بكرة والإنتاج", sub: `هالك الفترة ${pct(data.owner.wastePct, 1)}`, screen: "production" as Screen },
               { label: "طلبات التورت", sub: `${ar(openCakes.length)} مفتوحة${late ? ` · ${ar(late)} متأخرة` : ""}`, screen: "cakes" as Screen },
@@ -309,9 +309,9 @@ export function Today({ data, branchId, setBranchId, day, setDay, go }: {
               { label: "تقارير المالك", sub: "المبيعات والهامش والهالك", screen: "owner" as Screen },
               { label: "البسيط — اسأل", sub: "صوت أو كتابة، من أي حتة", screen: "simple" as Screen },
             ].filter((r) => role === "OWNER" || role === "ADMIN" || (r.screen !== "owner" && r.screen !== "simple")).map((r) => (
-              <li key={r.label} className="border-b border-hairline">
+              <li key={r.label}>
                 <button onClick={() => go(r.screen)}
-                  className="w-full flex items-center justify-between gap-3 text-start min-h-11 py-3">
+                  className="w-full h-full flex items-center justify-between gap-3 text-start rounded-lg bg-porcelain border border-hairline px-3.5 py-3 hover:border-accent transition-colors">
                   <span className="min-w-0">
                     <span className="block font-semibold truncate">{r.label}</span>
                     <span className="block text-sm text-grey truncate">{r.sub}</span>
@@ -322,6 +322,8 @@ export function Today({ data, branchId, setBranchId, day, setDay, go }: {
             ))}
           </ul>
         </section>
+        </div>
+        </div>
       </div>
       ) : (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -441,7 +443,7 @@ export function Owner({ data, go }: { data: Snapshot; go: (s: Screen) => void })
               tone: o.netProfitPiasters < 0 ? "danger" as const : "success" as const }] : []),
       ]} />
 
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-4 items-stretch">
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.9fr)_minmax(0,0.85fr)] gap-4 items-stretch">
         <Section title="المبيعات اليومية">
           <Sparkline points={o.daily.map((v) => Math.max(1, v / 100))}
             id="owner-daily" height={190} />
@@ -459,7 +461,7 @@ export function Owner({ data, go }: { data: Snapshot; go: (s: Screen) => void })
         </Section>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-4 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-4 items-stretch">
         <Section title="الفروع">
           <DataTable head={["الفرع", "المبيعات", "من الهدف", "الهامش", "الهالك"]}>
             {o.rows.map((r) => (

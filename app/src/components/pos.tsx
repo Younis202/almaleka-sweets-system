@@ -628,7 +628,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
             <Search size={18} className="absolute start-3 top-1/2 -translate-y-1/2 text-grey pointer-events-none" />
             <input value={search} onChange={(e) => setSearch(e.target.value)}
               placeholder="دوّر بالاسم أو الكود"
-              aria-label="بحث في الأصناف" className="w-full !py-3.5 ps-12 !rounded-xl !text-lg shadow-[var(--shadow-card)]" />
+              aria-label="بحث في الأصناف" className="w-full !py-2.5 ps-12 !rounded-xl !text-lg !bg-panel border border-hairline shadow-[var(--shadow-card)]" />
           </label>
           <StatusBadge tone={shift ? "success" : "warn"}>
             {shift ? (data.user.role === "CASHIER" ? "الوردية مفتوحة"
@@ -651,7 +651,7 @@ export default function Pos({ data, branchId, notify, refresh, voiceAdd, voiceAc
         {groups.length === 0 ? (
           <Empty>{q ? "مفيش صنف بالاسم أو الكود ده." : "مفيش أصناف في القسم ده."}</Empty>
         ) : groups.map((g) => (
-          <div key={g.cat} className="mt-5">
+          <div key={g.cat} className="mt-3">
             {cat === "الكل" && <h2 className="mb-3">{g.cat}</h2>}
             <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
               {g.items.map((p) => {

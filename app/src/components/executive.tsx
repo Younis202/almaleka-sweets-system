@@ -418,7 +418,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
     </li>);};
 
   if (mode==="simple") return (
-    <div className="flex flex-col gap-4 max-w-6xl mx-auto w-full">
+    <div className="flex flex-col gap-4 w-full">
       {/* البسيط ١٠٣ — البطل هو السؤال: اسأل صوت/نص، خيط محادثة،
           أرقام رفيعة، وبعدين القرارات والرسايل. صفر فقد. */}
       <header className="flex flex-wrap items-end justify-between gap-3">
@@ -430,7 +430,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
             {data.todayLabel}{data.demoData?" · بيانات تجريبية للعرض":""}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 xl:me-[430px]">
           {headerExtra}
           <button onClick={()=>go("today")} className="btn btn-ghost btn-sm">
             <LayoutGrid size={16}/> كل حاجة
@@ -487,7 +487,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
           ))}
         </div>
 
-        <dl className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-x-5 gap-y-3 mt-4 pt-4 border-t border-hairline">
+        <dl className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3 mt-4">
           {[
             ["مبيعات اليوم", `${egp(data.branchDay.reduce((a,b)=>a+b.salesPiasters,0))} ج`,
               `${ar(data.branchDay.filter((b) => b.salesPiasters > 0).length)} فرع باع`],
@@ -500,9 +500,9 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
             ["الأدراج", `${egp(data.owner.drawerCashPiasters)} ج`,
               `${ar(data.shifts.filter((s) => s.status === "OPEN").length)} وردية مفتوحة`],
           ].map(([l,v,sub])=>(
-            <div key={l} className="min-w-0">
+            <div key={l} className="min-w-0 rounded-lg bg-porcelain border border-hairline p-3.5">
               <dt>{l}</dt>
-              <dd className="text-xl leading-tight whitespace-nowrap">{v}</dd>
+              <dd className="display text-2xl leading-tight whitespace-nowrap mt-1">{v}</dd>
               <p className="text-xs text-grey font-medium">{sub}</p>
             </div>
           ))}
@@ -642,7 +642,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
         <div className="flex flex-wrap items-center gap-2">
           <input value={msgQ} onChange={e=>{setMsgQ(e.target.value);setMsgsShown(9);}}
             placeholder="دوّر في الرسايل…" aria-label="بحث في الرسايل"
-            className="flex-1 min-w-[min(220px,100%)]"/>
+            className="flex-1 min-w-[min(220px,100%)] !bg-panel border border-hairline shadow-[var(--shadow-card)]"/>
           <Tabs value={archive?"archive":"open"} onChange={(v)=>{setArchive(v==="archive");setMsgsShown(9);}}
             options={[{value:"open",label:"المفتوحة"},{value:"archive",label:"الأرشيف",count:doneCount||undefined}]}/>
           {privileged && <button disabled={busy} title={(busy) ? "بيتنفذ دلوقتي" : undefined} className="btn btn-ghost btn-sm"

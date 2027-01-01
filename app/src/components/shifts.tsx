@@ -105,7 +105,7 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
         { label: "مقفولة بفرق", value: ar(variances.length), sub: variances.length ? "محتاجة مراجعة" : "مفيش فروق", tone: variances.length ? "danger" : undefined },
       ]} />
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] gap-3 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,2.05fr)_minmax(0,0.85fr)] gap-3 items-start">
         <div className="flex flex-col gap-3 min-w-0">
           <Section title="الورديات">
             <DataTable
@@ -185,7 +185,7 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
           </Section>
         </div>
 
-        <Section title="حركات الدرج">
+        <Section title="حركات الدرج" className="lg:sticky lg:top-4">
           <Tabs<"close" | "open" | "expense" | "drawer"> value={actionTab} onChange={setActionTab} options={[
             { value: "close", label: "قفل الوردية" },
             { value: "open", label: "فتح وردية" },

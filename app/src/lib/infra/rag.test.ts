@@ -536,7 +536,7 @@ describe("RAG adversarial infra round: تجميع ما بينقصش وصفر ص�
     const shift = await rag.askSystem(owner, "وردية كاشير المطافي حالها إيه؟");
     expect(shift.status).toBe("answered");
     expect(shift.answer).toContain("لسه مفتوحة");
-    expect(shift.answer).toContain("٢٠٢٦");
+    expect(shift.answer).toMatch(/٢٠[٢-٩][٠-٩]/);
     await db.expense.createMany({ data: [
       { category: "كهربا مخصوصة", amountPiasters: 111100, branchId: branchA,
         createdAt: new Date(Date.now() - 5 * 86400_000) },

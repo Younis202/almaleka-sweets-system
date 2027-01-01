@@ -121,7 +121,7 @@ export default function Cakes({ data, branchId, notify }: {
         { label: "متأخر", value: ar(late), sub: late ? "عدّى ميعاده" : "كله في ميعاده", tone: late ? "danger" : undefined },
       ]} />
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)] gap-3 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,2.3fr)_minmax(0,0.8fr)] gap-3 items-start">
         <Section title="الطلبات حسب الحالة">
           <Tabs value={filter}
             onChange={(f) => { setFilter(f); setVisible(7); }}
@@ -143,7 +143,7 @@ export default function Cakes({ data, branchId, notify }: {
                     <tr>
                       <td>
                         <div className="font-bold" data-no-i18n>{o.customerName}</div>
-                        <div className="text-sm text-grey" data-no-i18n>{o.description}</div>
+                        <div className="text-sm text-grey leading-snug mt-0.5" data-no-i18n>{o.description}</div>
                       </td>
                       <td className={`whitespace-nowrap font-semibold ${lateRow ? "text-danger" : ""}`}>{pickupLabel(o.pickupAt)}</td>
                       <td className="whitespace-nowrap">{o.branchName}</td>

@@ -22,7 +22,7 @@ export function PageHeader({ title, sub, actions }: {
         <h1 className="display text-2xl font-bold leading-tight">{title}</h1>
         {sub ? <p className="text-sm text-grey mt-1 font-medium">{sub}</p> : null}
       </div>
-      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+      {actions ? <div className="flex flex-wrap items-center gap-2 xl:me-[430px]">{actions}</div> : null}
     </header>
   );
 }
@@ -349,7 +349,7 @@ function PickerShell({ label, placeholder, ariaLabel, children, footer }: {
           setFlipUp(Boolean(r && window.innerHeight - r.bottom < 460 && r.top > 460));
           setOpen((v) => !v);
         }}
-        className={`w-full min-h-11 flex items-center gap-2.5 bg-panel border rounded-lg px-3 py-2 text-start shadow-[var(--shadow-card)] ${
+        className={`w-full min-h-11 flex items-center gap-2.5 bg-panel2 border border-transparent rounded-lg px-[13px] py-2 text-start ${
           open ? "border-accent" : "border-hairline"}`}>
         <CalendarDays size={17} className="text-grey shrink-0" />
         <span className={`flex-1 min-w-0 truncate font-semibold ${label ? "" : "text-grey"}`}>

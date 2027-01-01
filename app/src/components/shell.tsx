@@ -237,7 +237,7 @@ export default function Shell({ data, screen }: { data: Snapshot; screen: Screen
   const namedLink = (n: typeof NAV[number]) => (
     <Link key={n.id} href={ROUTES[n.id]} aria-current={screen === n.id ? "page" : undefined}
       onClick={() => setMenuOpen(false)}
-      className={`flex items-center gap-3 px-3 min-h-11 py-2.5 rounded-lg text-sm transition-colors ${screen === n.id
+      className={`flex items-center gap-3 px-3 min-h-11 py-2 rounded-lg text-sm transition-colors ${screen === n.id
         ? "bg-[var(--c-active-bg)] text-[var(--c-active-fg)] font-semibold" : "text-grey hover:bg-porcelain hover:text-ink"}`}>
       <n.icon size={18} className="shrink-0" />
       <span className="flex-1 min-w-0">{n.label}</span>
@@ -268,7 +268,7 @@ export default function Shell({ data, screen }: { data: Snapshot; screen: Screen
         <Link href={ROUTES.today} className="flex items-center px-4 pt-4 pb-3" aria-label="حلواني الملكة">
           <span className="display text-xl font-bold text-accent leading-none">حلواني الملكة</span>
         </Link>
-        <div className="p-4 border-b border-hairline">
+        <div className="p-3 border-b border-hairline">
         <select aria-label="الفرع" value={branchId} onChange={(e) => setBranchId(e.target.value)}
           className="w-full bg-porcelain !border-0 !min-h-11 p-2 rounded-lg font-semibold text-sm">
           <option value="all">كل الفروع</option>
@@ -280,15 +280,15 @@ export default function Shell({ data, screen }: { data: Snapshot; screen: Screen
             const items = nav.filter((n) => n.group === g);
             if (!items.length) return null;
             return (
-              <div key={g} className="mb-3">
-                <p className="px-3 pt-2 pb-1 text-xs font-bold text-grey">{g}</p>
+              <div key={g} className="mb-2">
+                <p className="px-3 pt-1.5 pb-1 text-xs font-bold text-grey">{g}</p>
                 <div className="space-y-1">{items.map(namedLink)}</div>
               </div>
             );
           })}
         </nav>
-        <div className="p-4 border-t border-hairline">
-          <div className="flex items-center gap-3 mb-4">
+        <div className="p-3 border-t border-hairline">
+          <div className="flex items-center gap-3 mb-2">
             <span className="grid place-items-center w-10 h-10 rounded-full bg-porcelain font-bold shrink-0">
               {data.user.name.trim().charAt(0)}
             </span>
@@ -312,16 +312,16 @@ export default function Shell({ data, screen }: { data: Snapshot; screen: Screen
         </div>
       </aside>)}
 
-      <div className="flex-1 min-w-0 flex flex-col w-full">
+      <div className="flex-1 min-w-0 flex flex-col w-full relative">
         {/* شريط علوي رفيع: بحث وصوت ثابتين، العنوان بيتحرك مع الصفحة */}
-        <div className="w-full px-4 sm:px-6 pt-3.5 flex items-center gap-3 flex-wrap">
-          <Link href={ROUTES.today} className={`flex items-center shrink-0 min-h-11 ${screen === "simple" ? "" : "lg:hidden"}`} aria-label="حلواني الملكة">
+        <div className={`w-full px-4 sm:px-6 pt-3 flex items-center gap-2 sm:gap-3 ${screen === "pos" ? "" : "xl:absolute xl:inset-x-0 xl:top-0 xl:z-20 xl:pointer-events-none"}`}>
+          <Link href={ROUTES.today} className={`flex items-center shrink-0 min-h-11 ${screen === "simple" ? "xl:hidden" : "lg:hidden"}`} aria-label="حلواني الملكة">
             <span className="display text-lg font-bold leading-none text-accent">حلواني الملكة</span>
           </Link>
           <span className="sr-only">{title}</span>
-          <div className="ms-auto flex items-center gap-2">
-            <label className="hidden md:flex items-center gap-2 bg-panel border border-hairline
-              rounded-lg px-4 min-h-11 w-64 shadow-[var(--shadow-card)]">
+          <div className="ms-auto flex items-center gap-2 pointer-events-auto min-w-0">
+            <label className="flex items-center gap-2 bg-panel border border-hairline
+              rounded-lg px-3 sm:px-4 min-h-11 w-36 sm:w-64 shadow-[var(--shadow-card)]">
               <Search size={17} className="text-grey shrink-0" />
               <input value={searchQ} onChange={(e) => setSearchQ(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && goSearch()}
@@ -332,7 +332,7 @@ export default function Shell({ data, screen }: { data: Snapshot; screen: Screen
               aria-label="وضع زبون واقف" title="وضع زبون واقف"
               onClick={() => requestCustomerPresent(!customerPresent)}
               className={`min-h-11 px-3 rounded-lg text-sm font-bold ${customerPresent ? "bg-accent text-onaccent" : "bg-panel border border-hairline text-grey"}`}>
-              زبون واقف {customerPresent ? "شغّال" : "مقفول"}
+              <span className="hidden sm:inline">زبون واقف </span>{customerPresent ? "شغّال" : "مقفول"}
             </button>
             <VoiceControl data={data} dark={theme === "dark"} screen={screen}
               customerPresent={customerPresent}
@@ -346,17 +346,9 @@ export default function Shell({ data, screen }: { data: Snapshot; screen: Screen
               }}
               notify={notify} refresh={() => router.refresh()} />
           </div>
-          <label className="flex md:hidden basis-full items-center gap-2 bg-panel border border-hairline
-            rounded-lg px-4 min-h-11">
-            <Search size={17} className="text-grey shrink-0" />
-            <input value={searchQ} onChange={(e) => setSearchQ(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && goSearch()}
-              placeholder="دوّر في النظام…" aria-label="دوّر في النظام"
-              className="!border-0 !p-0 !min-h-11 bg-transparent outline-none flex-1 min-w-0 text-sm" />
-          </label>
         </div>
 
-        <main className={`flex-1 min-w-0 w-full px-4 sm:px-6 pt-3 ${screen === "simple" ? "pb-6" : "pb-28 lg:pb-6"}`}>
+        <main className={`flex-1 min-w-0 w-full px-4 sm:px-6 pt-3 ${screen === "pos" ? "" : "xl:pt-4"} ${screen === "simple" ? "pb-6" : "pb-28 lg:pb-6"}`}>
           {customerPresent && screen !== "pos" ? (
             <div className="card p-8 text-center max-w-lg mx-auto mt-10">
               <h2 className="text-xl font-bold">وضع زبون واقف شغّال</h2>

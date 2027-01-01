@@ -164,7 +164,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
                     <b>{egp(Math.abs(r.debitPiasters - r.creditPiasters))} ج</b>
                     <span className="text-sm text-grey"> {side}</span>
                   </td>
-                  <td><span className="status-bar !h-[14px] w-full min-w-24 block" aria-hidden>
+                  <td><span className="status-bar !h-[14px] w-44 block" aria-hidden>
                     <i style={{ width: `${Math.round((Math.abs(r.debitPiasters - r.creditPiasters) / Math.max(...trial.map((x) => Math.abs(x.debitPiasters - x.creditPiasters)), 1)) * 100)}%` }} />
                   </span></td>
                 </tr>
@@ -186,7 +186,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
                   {new Date(j.createdAt).toLocaleString(formatLocale() === "en" ? "en-GB" : "ar-EG",
                     { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
                 </td>
-                <td><span className="status-bar !h-[14px] w-full min-w-24 block" aria-hidden>
+                <td><span className="status-bar !h-[14px] w-44 block" aria-hidden>
                   <i style={{ width: `${Math.round((j.totalPiasters / Math.max(...data.accounting.journals.map((x) => x.totalPiasters), 1)) * 100)}%` }} />
                 </span></td>
                 <td className="whitespace-nowrap"><b>{egp(j.totalPiasters)} ج</b></td>
