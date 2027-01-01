@@ -61,19 +61,31 @@ describe("حضور ومرتبات", () => {
     const { scheduledDaysInMonth } = await import("@/lib/domain/growth");
     const scheduled = scheduledDaysInMonth(period, 5);
     const [y, m] = period.split("-").map(Number);
-    let marked = 1; // النهاردة متسجل
+    const todayKey = cairoDateKey(new Date());
+    // النهاردة متسجل LATE: بيتحسب حاضر بس لو مش يوم الراحة (الجمعة) —
+    // أول الشهر/يوم راحة كان بيوقع الفيكستشر (presentDays=0) مش المنطق.
+    let marked = new Date(`${todayKey}T12:00:00Z`).getUTCDay() === 5 ? 0 : 1;
     for (let d = 1; d <= 31 && marked < scheduled; d++) {
       const date = `${period}-${String(d).padStart(2, "0")}`;
       if (new Date(Date.UTC(y, m - 1, d)).getUTCDay() === 5) continue;
-      if (date >= cairoDateKey(new Date())) continue;
+      if (date >= todayKey) continue;
       await svc.markAttendance(db, owner, { employeeId, status: "PRESENT", date });
       marked++;
     }
-    await db.payrollAdvance.create({ data: { employeeId, periodKey: period, amountPiasters: 200000 } });
+    // السلفة على قد المستحق الفعلي لحد النهاردة (أول الشهر المستحق
+    // صغير) — تلت الصافي بسقف ٢٠٠٠ ج، عشان الصافي يفضل موجب أي يوم.
+    const before = await svc.payrollSummary(db as never,
+      { id: employeeId, monthlyPiasters: 900000, restWeekday: 5 }, period);
+    expect(before.presentDays).toBe(marked); // المستحق لحد النهاردة، مش الشهر كله مقدمًا
+    expect(before.netPiasters).toBeGreaterThan(0);
+    const advancePiasters = Math.min(200000, Math.floor(before.netPiasters / 3));
+    expect(advancePiasters).toBeGreaterThan(0);
+    await db.payrollAdvance.create({ data: { employeeId, periodKey: period, amountPiasters: advancePiasters } });
     const summary = await svc.payrollSummary(db as never,
       { id: employeeId, monthlyPiasters: 900000, restWeekday: 5 }, period);
-    expect(summary.presentDays).toBe(marked); // المستحق لحد النهاردة، مش الشهر كله مقدمًا
-    expect(summary.netPiasters).toBeGreaterThan(600000);
+    expect(summary.presentDays).toBe(marked);
+    expect(summary.netPiasters).toBe(before.netPiasters - advancePiasters);
+    expect(summary.netPiasters).toBeGreaterThan(0);
     await expect(svc.payPayroll(db, owner,
       { employeeId, amountPiasters: summary.netPiasters + 1 })).rejects.toThrow("أكبر من الباقي");
     const half = Math.floor(summary.netPiasters / 2);
@@ -84,7 +96,7 @@ describe("حضور ومرتبات", () => {
     await expect(svc.payPayroll(db, owner, { employeeId })).rejects.toThrow("اتدفع كله");
     const payments = await db.payrollPayment.findMany({ where: { employeeId, periodKey: period } });
     expect(payments.reduce((a, p) => a + p.amountPiasters, 0)).toBe(summary.netPiasters);
-    expect(payments.reduce((a, p) => a + p.advanceClearPiasters, 0)).toBe(200000);
+    expect(payments.reduce((a, p) => a + p.advanceClearPiasters, 0)).toBe(advancePiasters);
     const journals = await db.journalEntry.findMany({ where: { source: "payroll-pay" }, include: { lines: true } });
     for (const j of journals)
       expect(j.lines.reduce((a, l) => a + l.debitPiasters - l.creditPiasters, 0)).toBe(0);

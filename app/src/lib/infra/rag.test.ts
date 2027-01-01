@@ -74,7 +74,7 @@ beforeAll(async () => {
 
   const supplier = await db.supplier.create({ data: { name: "شركة النور للسكر",
     phone: "01099999999" } });
-  await db.purchase.create({ data: { code: "PUR-1", supplierId: supplier.id,
+  const purchase1 = await db.purchase.create({ data: { code: "PUR-1", supplierId: supplier.id,
     branchId: factoryId, totalPiasters: 100000, status: "RECEIVED",
     lines: { create: [{ ingredientId: sugar.id, qtyMilli: 25000,
       unitCostPiasters: 3800, lineTotalPiasters: 95000 }] } } });
@@ -127,6 +127,31 @@ beforeAll(async () => {
     action: "PRICE_CHANGE", entity: "Product", summary: "اتغير سعر البسبوسة",
     prevHash: "GENESIS", hash: "rag-hash-1", createdAt: new Date() } });
   await db.setting.create({ data: { key: "wasteLimitBps", value: "300" } });
+  // خطة قرار معتمدة (٩٩): سطر مقصوص بالسكر ونقص مربوط بطلب الشراء،
+  // وinputsJson علامة سرية — لو ظهرت في أي إجابة يبقى تسريب
+  const plan = await db.decisionPlan.create({ data: {
+    code: "خطة-٩٩", planDate: "2027-01-02", scenario: "balanced",
+    branchId: factoryId, approvedById: owner.id,
+    desiredBatches: 3, committedBatches: 1, allocatedBatches: 2,
+    expectedRevenuePiasters: 180000, expectedProfitPiasters: 90000,
+    cashOutPiasters: 30000, capacitySet: false, cashLimitSet: false,
+    bindingJson: JSON.stringify([{ kind: "ingredient", ingredientName: "سكر" }]),
+    sourceHash: "hash-99", inputsJson: "INPUTS-SECRET-99",
+    lines: { create: [{ productId: basbousa.id, recipeId: recipe.id,
+      branchId: factoryId, desiredBatches: 3, committedBatches: 1,
+      allocatedBatches: 2, cutReasonKind: "ingredient",
+      cutReasonIngredientName: "سكر", expectedShortageQtyMilli: 500,
+      expectedLeftoverQtyMilli: 200, status: "PLANNED" }] },
+    shortfalls: { create: [{ ingredientId: sugar.id, stockQtyMilli: 1800,
+      usedQtyMilli: 1800, shortfallQtyMilli: 900, orderedQtyMilli: 900,
+      unitCostPiasters: 3800 }] },
+  } });
+  await db.purchase.update({ where: { id: purchase1.id },
+    data: { decisionPlanId: plan.id } });
+  await db.transfer.create({ data: { code: "TR-99", fromBranchId: factoryId,
+    toBranchId: branchA, status: "PENDING", source: "DECISION_PLAN",
+    decisionPlanId: plan.id,
+    lines: { create: [{ productId: basbousa.id, qtyMilli: 8000 }] } } });
 });
 afterAll(async () => { await db.$disconnect(); for (const suf of ["", "-wal", "-shm"]) rmSync(DB_PATH + suf, { force: true }); });
 
@@ -533,5 +558,52 @@ describe("RAG adversarial infra round: تجميع ما بينقصش وصفر ص�
     const cost = await rag.askSystem(cashier, "البسبوسة تكلفتها كام؟");
     expect(cost.status).toBe("refused");
     expect(cost.citations).toHaveLength(0);
+  });
+});
+
+describe("روابط قرار قابلة للسؤال على كوربوس حقيقي (٩٩)", () => {
+  it("مالك: مين مورد السكر وليه اتقصت — داعم بمسار، وinputsJson ما يطلعش", async () => {
+    const sup = await rag.askSystem(owner, "مين مورد السكر؟");
+    expect(sup.status).toBe("answered");
+    expect(sup.answer).toContain("شركة النور للسكر");
+    expect(sup.citations.some((c) => c.path && c.path.length >= 2)).toBe(true);
+    expect(sup.answer).not.toContain("INPUTS-SECRET-99");
+    const cut = await rag.askSystem(owner, "ليه اتقصت البسبوسة في خطة بكرة؟");
+    expect(cut.status).toBe("answered");
+    expect(cut.answer).toContain("اتقصت لأن خامة سكر خلصت");
+    expect(cut.citations.some((c) => c.path)).toBe(true);
+    expect(cut.answer).not.toContain("INPUTS-SECRET-99");
+    const affected = await rag.askSystem(owner, "أي أصناف تتأثر بنقص السكر؟");
+    expect(affected.status).toBe("answered");
+    expect(affected.citations.some((c) => c.path)).toBe(true);
+    expect(affected.answer).not.toContain("INPUTS-SECRET-99");
+  });
+
+  it("مصنع: قص الخطة من غير ربح ولا inputsJson", async () => {
+    const cut = await rag.askSystem(factoryUser, "ليه اتقصت البسبوسة في خطة بكرة؟");
+    expect(cut.status).toBe("answered");
+    expect(cut.answer).toContain("اتقصت لأن خامة سكر خلصت");
+    expect(cut.answer).not.toContain("ربح");
+    expect(cut.answer).not.toContain("٩٠٠");
+    expect(cut.answer).not.toContain("INPUTS-SECRET-99");
+  });
+
+  it("كاشير وزبون واقف ومدير مربوط: لا خطة ولا مورد ولا inputsJson", async () => {
+    const cashierCut = await rag.askSystem(cashier, "ليه اتقصت البسبوسة في خطة بكرة؟");
+    expect(cashierCut.answer).not.toContain("اتقصت لأن");
+    expect(cashierCut.answer).not.toContain("INPUTS-SECRET-99");
+    expect(cashierCut.citations.map((c) => c.kind)).not.toContain("decision-line");
+    const cashierSup = await rag.askSystem(cashier, "مين مورد السكر؟");
+    expect(cashierSup.status).toBe("refused");
+    expect(cashierSup.answer).not.toContain("النور");
+    const cust = await rag.askSystem(owner, "مين مورد السكر؟",
+      { customerPresent: true });
+    expect(cust.status).toBe("refused");
+    expect(cust.answer).not.toContain("النور");
+    expect(cust.citations).toHaveLength(0);
+    const boundCut = await rag.askSystem(boundAdmin, "ليه اتقصت البسبوسة في خطة بكرة؟");
+    expect(boundCut.answer).not.toContain("اتقصت لأن");
+    expect(boundCut.answer).not.toContain("INPUTS-SECRET-99");
+    expect(boundCut.citations.map((c) => c.kind)).not.toContain("decision-line");
   });
 });
