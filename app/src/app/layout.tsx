@@ -23,7 +23,7 @@ import { APP_BUILD } from "@/lib/version";
  * الحالية من الشبكة غصب عن الكاش (cache:"reload" بيحدّث نسخة الكاش)،
  * يمسح Cache Storage ويلغي service workers، ويعيد التحميل مرة واحدة
  * بس لكل نسخة. بروفايل نضيف: بيختم النسخة ويمشي من غير أي إعادة. */
-const HEAL_STALE_BUILD = `(function(){try{
+const HEAL_STALE_BUILD = `(function(){try{var th=localStorage.getItem("almaleka-theme");if(th==="dark"||th==="light"){document.documentElement.dataset.theme=th;document.cookie="almaleka-theme="+th+";path=/;max-age=31536000;samesite=lax";}
 var V=${JSON.stringify(APP_BUILD)};
 var b=localStorage.getItem("almaleka-build");
 var prior=b||localStorage.getItem("almaleka-locale")||localStorage.getItem("almaleka-theme")||localStorage.getItem("almaleka-login-code");
@@ -66,12 +66,15 @@ export const viewport: Viewport = {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   // اللغة من الكوكي على السيرفر: أول رسم يطلع بنفس لغة العميل —
   // مفيش قلبة اتجاه ولا أرقام عربية بتتفلش قبل الإنجليزي.
-  const locale = (await cookies()).get("almaleka-locale")?.value === "en" ? "en" : "ar";
+  const jar = await cookies();
+  const locale = jar.get("almaleka-locale")?.value === "en" ? "en" : "ar";
+  // الثيم من الكوكي على السيرفر: أول رسم غامق لو اختاره قبل كده — صفر وميض.
+  const theme = jar.get("almaleka-theme")?.value === "dark" ? "dark" : "light";
   setFormatLocale(locale);
   return (
-    <html lang={locale} dir={locale === "en" ? "ltr" : "rtl"}>
+    <html lang={locale} dir={locale === "en" ? "ltr" : "rtl"} data-theme={theme} suppressHydrationWarning>
+      <head><script dangerouslySetInnerHTML={{ __html: HEAL_STALE_BUILD }} /></head>
       <body>
-        <script dangerouslySetInnerHTML={{ __html: HEAL_STALE_BUILD }} />
         <I18nProvider initialLocale={locale}>{children}</I18nProvider>
       </body>
     </html>

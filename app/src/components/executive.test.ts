@@ -76,8 +76,8 @@ describe("answerQuestion — أولوية موضوع/فرع/صنف/تاريخ", 
   it("صافي ربح ومورد بعينه ورصيد دائن", () => {
     expect(answerQuestion(data, "صافي الربح كام؟")).toContain("صافي حقيقي آخر ٢٥ يوم");
     expect(answerQuestion(data, "علينا كام لشركة النور؟")).toContain("علينا لـشركة النور");
-    expect(answerQuestion(data, "رصيد مورد السكر كام؟")).toContain("رصيد دائن");
-    expect(answerQuestion(data, "علينا كام للموردين؟")).toContain("رصيد دائن");
+    expect(answerQuestion(data, "رصيد مورد السكر كام؟")).toContain("قابلة للاسترداد");
+    expect(answerQuestion(data, "علينا كام للموردين؟")).toContain("قابلة للاسترداد");
   });
   it("سعر وباقي صنف مكرر الاسم يتعرض كله، وبفرع", () => {
     const price = answerQuestion(data, "سعر الكنافة بالقشطة كام؟");
@@ -95,6 +95,18 @@ describe("answerQuestion — أولوية موضوع/فرع/صنف/تاريخ", 
     expect(msgs).toContain("أحدثهم: «رسالة جديدة»");
     expect(msgs).toContain("وأقدمهم: «رسالة قديمة عن الكنافة»");
     expect(answerQuestion(data, "رسايل عن الكنافة")).toContain("لقيت");
+  });
+  it("دفعة مقدمة مورد مش رصيد للاسترداد، ومفيش رقم تميّز تشغيل", () => {
+    const withAdvance = { ...data, ops: { ...data.ops, supplierBalances: [
+      { supplierId: "s3", name: "مورد الدقيق", purchasedPiasters: 0, paidPiasters: 80000,
+        duePiasters: 0, advancePiasters: 80000, orderedPiasters: 100000 },
+    ] } } as unknown as Snapshot;
+    const a = answerQuestion(withAdvance, "علينا كام للموردين؟");
+    expect(a).toContain("دفعات مقدمة");
+    expect(a).toContain("مش رصيد للاسترداد");
+    const next = answerQuestion(data, "أهم حاجة دلوقتي إيه؟");
+    expect(next).not.toContain("تميّز التشغيل");
+    expect(next).toContain("طابور التنفيذ");
   });
   it("مركّب ما يكسرش اسم صنف", () => {
     const a = answerQuestion(data, "بيعنا كام النهاردة والهامش كام؟");

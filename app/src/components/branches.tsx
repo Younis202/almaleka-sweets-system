@@ -45,12 +45,14 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
   const [formOpen, setFormOpen] = useState(false);
   const [approveId, setApproveId] = useState<string | null>(null);
   const [receiveId, setReceiveId] = useState<string | null>(null);
+  const [resolveDiffId, setResolveDiffId] = useState<string | null>(null);
   const [allTransfers, setAllTransfers] = useState(false);
   const [allStock, setAllStock] = useState(false);
   const [from, setFrom] = useState(factory?.id ?? "");
   const [to, setTo] = useState(data.user.role === "CASHIER" && data.user.branchId ? data.user.branchId : shops[0]?.id ?? "");
-  const [productId, setProductId] = useState(data.products.find((x) => x.active)?.id ?? "");
-  const [qty, setQty] = useState("");
+  // إرسال صباحي متعدد السطور: تحويل واحد بأصناف كتير لفرع واحد
+  const [lines, setLines] = useState<{ productId: string; qty: string }[]>(
+    [{ productId: data.products.find((x) => x.active)?.id ?? "", qty: "" }]);
   const { pending, run } = useAction(notify);
   const transferKey = useIdempotencyKey();
 
@@ -81,14 +83,32 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
     ? data.products.filter((p) => p.active && (p.stockByBranch[data.user.branchId!] ?? 0) < p.minStockQtyMilli).length
     : data.products.filter((p) => p.active).reduce((a, p) =>
       a + shops.filter((b) => (p.stockByBranch[b.id] ?? 0) < p.minStockQtyMilli).length, 0);
-  const product = data.products.find((p) => p.id === productId);
+  const linesValid = lines.length > 0 && lines.every((l) =>
+    l.productId && qtyOk(l.qty) && milliOf(l.qty) > 0)
+    && new Set(lines.map((l) => l.productId)).size === lines.length;
+  /** تجهيز إرسال الصباح من اقتراحات التحويل: سطور فرع الوصول الأول. */
+  const prepareMorning = () => {
+    const sugg = data.ops.transferSuggestions;
+    if (!sugg.length || !factory) return;
+    const destName = sugg[0].toBranchName;
+    const dest = shops.find((b) => b.name === destName);
+    const rows = sugg.filter((x) => x.toBranchName === destName).flatMap((x) => {
+      const prod = data.products.find((pr) => pr.name === x.productName && pr.active);
+      return prod ? [{ productId: prod.id, qty: String(x.qtyMilli / 1000) }] : [];
+    });
+    if (!rows.length) return;
+    setFrom(factory.id);
+    if (dest) setTo(isCashier && data.user.branchId ? data.user.branchId : dest.id);
+    setLines(rows);
+    setFormOpen(true);
+  };
 
   const requestTransfer = (branchId: string, pid: string | null) => {
     if (factory) setFrom(factory.id);
     // الكاشير يطلب لفرعه بس؛ ومخزون المصنع بيتحوّل لفرع، مش لنفسه
     setTo(isCashier && data.user.branchId ? data.user.branchId
       : branchId === factory?.id ? (shops[0]?.id ?? branchId) : branchId);
-    if (pid) setProductId(pid);
+    if (pid) setLines([{ productId: pid, qty: "" }]);
     setFormOpen(true);
     document.getElementById("transfers")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
@@ -145,18 +165,15 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
             const below = data.products.filter((prod) => prod.active && (prod.stockByBranch[b.id] ?? 0) < prod.minStockQtyMilli).length;
             const openCakes = data.cakes.filter((c) => c.branchId === b.id && c.status !== "DELIVERED" && c.status !== "CANCELLED").length;
             const arriving = data.transfers.filter((t) => t.toBranchId === b.id && t.status === "IN_TRANSIT").length;
-            const wasteOver = (d?.wastePct ?? 0) > data.wasteLimitBps / 100;
+
             return (
             <Section key={b.id} title={b.name}>
               <div className="facts">
                 <Fact label="صنف تحت الحد" value={ar(below)} danger={below > 0} />
-                <Fact label="هالك الفرع" value={pct(d?.wastePct ?? 0, 1)} danger={wasteOver} />
+                <Fact label="تكلفة هالك الأسبوع" value={`${egp(d?.wasteCostPiasters ?? 0)} ج`} />
                 <Fact label="طلب تورتة مفتوح" value={ar(openCakes)} />
                 <Fact label="تحويل في الطريق للفرع" value={arriving ? ar(arriving) : "صفر"} />
               </div>
-              <TargetBar label={`هالك الفرع من حد ${pct(data.wasteLimitBps / 100)}`}
-                value={((d?.wastePct ?? 0) / Math.max(0.1, data.wasteLimitBps / 100)) * 100}
-                over={wasteOver} />
               <p className="text-sm text-grey mt-3">
                 {below ? "اللي تحت الحد محتاج تحويل من المصنع" : "مفيش صنف تحت الحد في الفرع ده دلوقتي"}
                 {arriving ? " · تحويلات معتمدة لسه ما اتستلمتش" : " · مفيش تحويلات في الطريق"}
@@ -194,35 +211,67 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
             <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-3">
               <label className="block min-w-0">
                 <span className={fieldLabel}>من</span>
-                <select value={from} onChange={(e) => setFrom(e.target.value)} disabled={isFactory || isCashier} className="w-full">
+                <select value={from} onChange={(e) => setFrom(e.target.value)} disabled={isFactory || isCashier} title={(isFactory || isCashier) ? "كمّل البيانات المطلوبة الأول" : undefined} className="w-full">
                   {((isFactory || isCashier) && factory ? [factory] : data.branches).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                 </select>
               </label>
               <label className="block min-w-0">
                 <span className={fieldLabel}>إلى</span>
-                <select value={to} onChange={(e) => setTo(e.target.value)} disabled={isCashier} className="w-full">
+                <select value={to} onChange={(e) => setTo(e.target.value)} disabled={isCashier} title={(isCashier) ? "كمّل البيانات المطلوبة الأول" : undefined} className="w-full">
                   {(isCashier && myBranch ? [myBranch] : isFactory ? shops : data.branches).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                 </select>
               </label>
-              <label className="block min-w-0">
-                <span className={fieldLabel}>الصنف</span>
-                <select value={productId} onChange={(e) => setProductId(e.target.value)} className="w-full">
-                  {data.products.filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.name} — باقي عند المصدر {qtyLabel(p.stockByBranch[from] ?? 0, p.sellBy)}</option>)}
-                </select>
-              </label>
-              <label className="block min-w-0">
-                <span className={fieldLabel}>الكمية ({product?.sellBy === "WEIGHT" ? "كجم" : "عدد"})</span>
-                <input value={qty} onChange={(e) => setQty(e.target.value)} inputMode="decimal" placeholder="٠" className="w-full" />
-              </label>
+            </div>
+            <div className="flex flex-col gap-3 mt-3">
+              {lines.map((l, i) => {
+                const prod = data.products.find((x) => x.id === l.productId);
+                return (
+                <div key={i} className="grid grid-cols-1 min-[480px]:grid-cols-[1fr_160px_auto] gap-3 items-end">
+                  <label className="block min-w-0">
+                    <span className={fieldLabel}>الصنف {ar(i + 1)}</span>
+                    <select value={l.productId} className="w-full"
+                      onChange={(e) => setLines(lines.map((x, j) =>
+                        j === i ? { ...x, productId: e.target.value } : x))}>
+                      {data.products.filter((pr) => pr.active).map((pr) => <option key={pr.id} value={pr.id}>{pr.name} — باقي عند المصدر {qtyLabel(pr.stockByBranch[from] ?? 0, pr.sellBy)}</option>)}
+                    </select>
+                  </label>
+                  <label className="block min-w-0">
+                    <span className={fieldLabel}>الكمية ({prod?.sellBy === "WEIGHT" ? "كجم" : "عدد"})</span>
+                    <input value={l.qty} inputMode="decimal" placeholder="٠" className="w-full"
+                      onChange={(e) => setLines(lines.map((x, j) =>
+                        j === i ? { ...x, qty: e.target.value } : x))} />
+                  </label>
+                  {lines.length > 1 && (
+                    <button className="btn btn-ghost btn-sm"
+                      onClick={() => setLines(lines.filter((_, j) => j !== i))}>شيل السطر</button>)}
+                </div>);
+              })}
+              <div className="flex flex-wrap gap-2">
+                <button className="btn btn-ghost btn-sm"
+                  onClick={() => setLines([...lines,
+                    { productId: data.products.find((x) => x.active
+                      && !lines.some((l) => l.productId === x.id))?.id ?? "", qty: "" }])}>
+                  زوّد صنف
+                </button>
+                {data.ops.transferSuggestions.length > 0 && (
+                  <button className="btn btn-ghost btn-sm" onClick={prepareMorning}>
+                    جهّز إرسال الصباح من الاقتراحات ({ar(data.ops.transferSuggestions.length)})
+                  </button>)}
+              </div>
             </div>
             <div className="flex gap-3 pt-4">
-              <button disabled={pending || !qtyOk(qty) || milliOf(qty) <= 0}
+              <button disabled={pending || !linesValid} title={(pending || !linesValid) ? "كمّل البيانات المطلوبة الأول" : undefined}
                 onClick={() => run(
+                  // الخدمة تدعم سطور متعددة أصلًا (transferCreateAction
+                  // هو الاسم الحالي؛ createTransferAction لسه مش موجود)
                   () => transferCreateAction({
                     fromBranchId: from, toBranchId: to,
-                    lines: [{ productId, qtyMilli: milliOf(qty) }], idempotencyKey: transferKey.key,
+                    lines: lines.map((l) => ({ productId: l.productId, qtyMilli: milliOf(l.qty) })),
+                    idempotencyKey: transferKey.key,
                   }),
-                  () => { setFormOpen(false); setQty(""); transferKey.rotate(); },
+                  () => { setFormOpen(false);
+                    setLines([{ productId: lines[0]?.productId ?? "", qty: "" }]);
+                    transferKey.rotate(); },
                 )}
                 className="btn btn-primary btn-lg flex-1">
                 {pending ? "بيعمل…" : isCashier ? "ابعت الطلب للمدير" : "إنشاء التحويل"}
@@ -241,21 +290,21 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
               const st = t.status === "PENDING" && !privileged
                 ? { ...base, label: "مستني اعتماد المدير" } : base;
               return (
-                <article key={t.id} className="border border-hairline rounded-[3px] p-5">
+                <article key={t.id} className="border border-hairline rounded-lg p-5">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mb-3">
                     <b>{ar(t.code)}</b>
                     <span className="text-sm text-grey" data-no-i18n>{t.fromName} ← {t.toName}</span>
-                    {t.note && <span className="text-sm text-grey" data-no-i18n>{t.note}</span>}
+                    {t.note && <span className="text-sm text-grey" data-no-i18n>{ar(t.note)}</span>}
                     <span className="ms-auto flex items-center gap-2">
                       <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
                       {st.action && canAct(t) ? (
-                        <button disabled={pending}
+                        <button disabled={pending} title={(pending) ? "بيتنفذ دلوقتي" : undefined}
                           onClick={() => t.status === "PENDING" ? setApproveId(t.id) : setReceiveId(t.id)}
                           className="btn btn-primary btn-sm">
                           {st.action}
                         </button>
                       ) : t.status === "RECEIVED_DIFF" && privileged ? (
-                        <button disabled={pending} onClick={() => run(() => transferResolveDiffAction(t.id))}
+                        <button disabled={pending} title={(pending) ? "بيتنفذ دلوقتي" : undefined} onClick={() => setResolveDiffId(t.id)}
                           className="btn btn-primary btn-sm">
                           اقبل الفرق واقفل
                         </button>
@@ -349,6 +398,9 @@ export default function Branches({ data, notify }: { data: Snapshot; notify: Not
       {receiveId && <PinGate title="تأكيد استلام التحويل" action="transfer-receive" binding={{ entityId: receiveId }}
           onClose={() => setReceiveId(null)}
           onToken={(tok) => { const id = receiveId; setReceiveId(null); run(() => transferReceiveAction(id, undefined, tok)); }} />}
+      {resolveDiffId && <PinGate title="قبول فرق التحويل وقفله كهالك" action="transfer-resolve-diff" binding={{ entityId: resolveDiffId }}
+          onClose={() => setResolveDiffId(null)}
+          onToken={(tok) => { const id = resolveDiffId; setResolveDiffId(null); run(() => transferResolveDiffAction(id, tok)); }} />}
     </div>
   );
 }

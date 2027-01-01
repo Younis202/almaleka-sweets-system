@@ -5,10 +5,11 @@ import { useMemo, useState, type ReactNode } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, qtyLabel } from "@/lib/format";
 import { PinGate, daysLabel, useIdempotencyKey } from "./shared";
-import { PageHeader, Section, StatStrip, StatusBadge, DataTable, Tabs, Empty } from "./ui";
+import { PageHeader, Section, StatStrip, StatusBadge, DataTable, Tabs, Empty, DatePicker } from "./ui";
 import { milliOf, moneyOk, piastersOf, qtyOk, qtyOkOrEmpty } from "./money-input";
 import { adjustAction, expenseAction, purchaseAction, purchaseCancelAction,
-  purchaseReturnAction, wasteAction } from "@/app/actions";
+  purchaseReturnAction, wasteAction, countStartAction, countLineAction,
+  countApproveAction, receivePurchaseOrderAction } from "@/app/actions";
 import { managerApprovalHash, roleCap } from "@/lib/domain/core";
 import { useAction, type Notify } from "./use-action";
 
@@ -42,6 +43,9 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
   const [branchFilter, setBranchFilter] = useState(isFactory ? factory.id : isCashier && data.user.branchId ? data.user.branchId : "all");
   const [kind, setKind] = useState<"products" | "ingredients">(isFactory ? "ingredients" : "products");
   const [form, setForm] = useState<"waste" | "adjust">("waste");
+  const [target, setTarget] = useState<"product" | "ingredient">(isFactory ? "ingredient" : "product");
+  const [buyExpiry, setBuyExpiry] = useState("");
+  const [buyLines, setBuyLines] = useState<{ingredientId:string;name:string;qtyMilli:number;unitCostPiasters:number;expiresAt?:string}[]>([]);
   const [visible, setVisible] = useState(9);
   const [showReturn, setShowReturn] = useState(false);
   const [showExp, setShowExp] = useState(false);
@@ -66,6 +70,9 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
   const [wasteBusy, setWasteBusy] = useState(false);
   const returnKey = useIdempotencyKey();
   const [purchaseId, setPurchaseId] = useState("");
+  const [countQty, setCountQty] = useState<Record<string, string>>({});
+  const [countShown, setCountShown] = useState(40);
+  const [countBusy, setCountBusy] = useState(false);
   const [returnQty, setReturnQty] = useState<Record<string, string>>({});
   const [returnReason, setReturnReason] = useState("");
   const purchase = data.purchases.find((x) => x.id === purchaseId) ?? data.purchases[0];
@@ -92,10 +99,12 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
   const ingredients = data.ingredients.filter((x) => x.active);
   const product = data.products.find((p) => p.id === productId);
   const ingredient = ingredients.find((l) => l.id === ingredientId) ?? ingredients[0];
-  const buyTotal = Math.round((milliOf(buyQty) * piastersOf(unitCost)) / 1000);
+  const buyTotal = Math.round((milliOf(buyQty) * piastersOf(unitCost)) / 1000)
+    + buyLines.reduce((a, l) => a + Math.round((l.qtyMilli * l.unitCostPiasters) / 1000), 0);
 
+  const entityId = target === "ingredient" ? ingredientId : productId;
   const submitWasteAdjust = () => {
-    const binding = { entityId: productId };
+    const binding = { entityId };
     if (form === "waste") {
       setGate({ title: "تسجيل الهالك", action: "waste-record", binding,
         exec: (tok) => void doWaste(tok) });
@@ -109,24 +118,25 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
   const doWaste = async (stepUpToken: string, managerToken?: string) => {
     const qtyMilli = milliOf(qty);
     setWasteBusy(true);
-    const r = await wasteAction({ branchId, productId, qtyMilli, reason, stepUpToken, managerToken, idempotencyKey: wasteKey.key });
+    const r = await wasteAction({ branchId, ...(target === "ingredient" ? { ingredientId } : { productId }), qtyMilli, reason, stepUpToken, managerToken, idempotencyKey: wasteKey.key });
     setWasteBusy(false);
     if (r.ok) {
       notify(r.message ?? "اتسجل الهالك");
       setQty(""); setReason(""); wasteKey.rotate(); refresh();
     } else if (!managerToken && r.error.includes("فوق حد"))
       setGate({ title: "موافقة مدير على الهالك", action: "manager-approve", manager: true,
-        binding: { entityId: productId, payloadHash: managerApprovalHash("inventory.waste", {
-          branchId, productId, ingredientId: null, qtyMilli, reason }) },
+        binding: { entityId, payloadHash: managerApprovalHash("inventory.waste", {
+          branchId, productId: target === "ingredient" ? null : productId,
+          ingredientId: target === "ingredient" ? ingredientId : null, qtyMilli, reason }) },
         exec: (mt) => setGate({ title: "تسجيل الهالك", action: "waste-record",
-          binding: { entityId: productId }, exec: (tok) => void doWaste(tok, mt) }) });
+          binding: { entityId }, exec: (tok) => void doWaste(tok, mt) }) });
     else notify(r.error, true);
   };
   const doAdjust = async (stepUpToken: string, managerToken?: string) => {
     const sign = /^\s*[-−]/.test(qty) ? -1 : 1;
     const qtyMilli = sign * milliOf(qty.replace(/^\s*[-−]/, ""));
     setWasteBusy(true);
-    const r = await adjustAction({ branchId, productId, deltaQtyMilli: qtyMilli, reason,
+    const r = await adjustAction({ branchId, ...(target === "ingredient" ? { ingredientId } : { productId }), deltaQtyMilli: qtyMilli, reason,
       stepUpToken, managerToken, idempotencyKey: wasteKey.key });
     setWasteBusy(false);
     if (r.ok) {
@@ -134,11 +144,12 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
       setQty(""); setReason(""); wasteKey.rotate(); refresh();
     } else if (!managerToken && r.error.includes("فوق حد"))
       setGate({ title: "موافقة مدير على التسوية", action: "manager-approve", manager: true,
-        binding: { entityId: productId, payloadHash: managerApprovalHash("inventory.adjust", {
-          branchId, productId, ingredientId: null, deltaQtyMilli: qtyMilli, reason,
+        binding: { entityId, payloadHash: managerApprovalHash("inventory.adjust", {
+          branchId, productId: target === "ingredient" ? null : productId,
+          ingredientId: target === "ingredient" ? ingredientId : null, deltaQtyMilli: qtyMilli, reason,
           unitCostPiasters: null, expiresAt: null }) },
         exec: (mt) => setGate({ title: "تنفيذ تسوية الجرد", action: "adjust",
-          binding: { entityId: productId }, exec: (tok) => void doAdjust(tok, mt) }) });
+          binding: { entityId }, exec: (tok) => void doAdjust(tok, mt) }) });
     else notify(r.error, true);
   };
   const moneyGate = (title: string, action: string,
@@ -153,6 +164,30 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
     else stepGate();
   };
 
+  // اعتماد الجرد: التسوية فوق حد الدور الخادم بيردها، فبنفتح بوابة
+  // المدير ونعيد بنفس الجلسة (تسويات اترحلت قبلها بمفتاح عدم تكرار).
+  const doCountApprove = async (managerToken?: string, stepUpToken?: string) => {
+    const sessionId = data.countSession?.id;
+    if (!sessionId) return;
+    if (!stepUpToken) {
+      setGate({ title: "اعتماد الجرد وترحيل التسويات", action: "count",
+        binding: { entityId: sessionId },
+        exec: (tok) => void doCountApprove(managerToken, tok) });
+      return;
+    }
+    setCountBusy(true);
+    const r = await countApproveAction({ sessionId, managerToken, stepUpToken });
+    setCountBusy(false);
+    if (r.ok) { notify(r.message ?? "اتعتمد الجرد"); refresh(); }
+    else if (!managerToken && r.error.includes("فوق حد"))
+      setGate({ title: "موافقة مدير على اعتماد الجرد", action: "manager-approve",
+        manager: true,
+        binding: { entityId: sessionId,
+          payloadHash: managerApprovalHash("count.approve", { sessionId }) },
+        exec: (mt) => void doCountApprove(mt, stepUpToken) });
+    else notify(r.error, true);
+  };
+
   const cols = isCashier
     ? ["الصنف", "الفرع", "باقي", "الحد الأدنى", "الصلاحية", "الحالة"]
     : ["الصنف", "الفرع", "باقي", "الحد الأدنى", "الصلاحية", "القيمة", "الحالة"];
@@ -161,18 +196,18 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
     <div className="flex flex-col gap-3 pb-2">
       <PageHeader title="المخزون والصلاحية" sub={isCashier ? myBranch?.name : undefined} />
       <StatStrip items={isCashier ? [
-        { label: "تشغيلات حية في فرعك", value: ar(data.inventory.length) },
-        { label: "أصناف تحت الحد الأدنى", value: ar(belowMin), tone: belowMin ? "warn" : undefined },
-        { label: "تشغيلات تنتهي قريب", value: ar(expiring.length), tone: expiring.length ? "danger" : undefined },
+        { label: "تشغيلات حية في فرعك", value: ar(data.inventory.length), sub: "على الرف دلوقتي" },
+        { label: "أصناف تحت الحد الأدنى", value: ar(belowMin), sub: belowMin ? "محتاجة تحويل أو إنتاج" : "كله فوق الحد", tone: belowMin ? "warn" : undefined },
+        { label: "تشغيلات تنتهي قريب", value: ar(expiring.length), sub: expiring.length ? "بيعها الأول" : "مفيش خطر صلاحية", tone: expiring.length ? "danger" : undefined },
       ] : [
-        { label: "قيمة المخزون", value: `${egp(stockValue)} ج` },
-        { label: "تشغيلات حية", value: ar(data.inventory.length) },
-        { label: "أصناف تحت الحد في الفروع", value: ar(belowMin), tone: belowMin ? "warn" : undefined },
-        { label: "تشغيلات تنتهي قريب", value: ar(expiring.length), tone: expiring.length ? "danger" : undefined },
+        { label: "قيمة المخزون", value: `${egp(stockValue)} ج`, sub: "بسعر التكلفة" },
+        { label: "تشغيلات حية", value: ar(data.inventory.length), sub: "في كل الفروع والمصنع" },
+        { label: "أصناف تحت الحد في الفروع", value: ar(belowMin), sub: belowMin ? "محتاجة تحويل أو إنتاج" : "كله فوق الحد", tone: belowMin ? "warn" : undefined },
+        { label: "تشغيلات تنتهي قريب", value: ar(expiring.length), sub: expiring.length ? "بيعها الأول" : "مفيش خطر صلاحية", tone: expiring.length ? "danger" : undefined },
       ]} />
 
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-3 items-start">
-        <Section title="التشغيلات" sub="الأقرب انتهاءً الأول — بيتباع أو يتحوّل قبل اللي بعده">
+        <Section title="التشغيلات" sub="الأقرب انتهاءً الأول">
           <div className="flex flex-wrap items-center gap-3">
             {!isCashier && (
               <Tabs<"products" | "ingredients"> value={kind}
@@ -249,6 +284,10 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
                     <input value={unitCost} onChange={(e) => setUnitCost(e.target.value)} inputMode="decimal" placeholder="٠" className={moneyInp} />
                   </F>
                 </div>
+                <F label="صلاحية الخامة (اختياري)">
+                  <DatePicker value={buyExpiry} onChange={setBuyExpiry} allowEmpty
+                    ariaLabel="صلاحية الخامة" />
+                </F>
                 <F label="المورّد">
                   <select value={supplierId} onChange={(e) => setSupplierId(e.target.value)} className={inp}>
                     {data.suppliers.filter((s) => s.active).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -260,32 +299,56 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
                     {buyTotal > 0 && <div className="fact"><span>إجمالي الشراء</span><b>{egp(buyTotal)} ج</b></div>}
                   </div>
                 )}
-                <button disabled={pending || !qtyOk(buyQty) || milliOf(buyQty) <= 0 || !moneyOk(unitCost) || piastersOf(unitCost) <= 0 || !supplierId || !ingredient}
+                {buyLines.length > 0 && (
+                  <ul className="flex flex-col divide-y divide-hairline">
+                    {buyLines.map((l, i) => (
+                      <li key={i} className="flex items-center gap-2 py-2">
+                        <span className="flex-1 min-w-0 font-semibold">{l.name}</span>
+                        <span className="whitespace-nowrap">{qtyLabel(l.qtyMilli, "WEIGHT")}</span>
+                        <span className="whitespace-nowrap font-bold">{egp(Math.round((l.qtyMilli * l.unitCostPiasters) / 1000))} ج</span>
+                        <button className="btn btn-quiet btn-sm" aria-label={`شيل ${l.name}`}
+                          onClick={() => setBuyLines(buyLines.filter((_, x) => x !== i))}>شيل</button>
+                      </li>))}
+                  </ul>)}
+                <button disabled={!qtyOk(buyQty) || milliOf(buyQty) <= 0 || !moneyOk(unitCost) || piastersOf(unitCost) <= 0 || !ingredient} title={(!qtyOk(buyQty) || milliOf(buyQty) <= 0 || !moneyOk(unitCost) || piastersOf(unitCost) <= 0 || !ingredient) ? "كمّل البيانات المطلوبة الأول" : undefined}
+                  className="btn btn-ghost btn-lg w-full"
+                  onClick={() => {
+                    setBuyLines([...buyLines, { ingredientId: ingredient!.id, name: ingredient!.name,
+                      qtyMilli: milliOf(buyQty), unitCostPiasters: piastersOf(unitCost),
+                      expiresAt: buyExpiry || undefined }]);
+                    setBuyQty(""); setUnitCost(""); setBuyExpiry("");
+                  }}>
+                  ضيف خامة تانية لنفس الشراء
+                </button>
+                <button disabled={pending || !supplierId || (buyLines.length === 0 && (!qtyOk(buyQty) || milliOf(buyQty) <= 0 || !moneyOk(unitCost) || piastersOf(unitCost) <= 0 || !ingredient))} title={(pending || !supplierId || (buyLines.length === 0 && (!qtyOk(buyQty) || milliOf(buyQty) <= 0 || !moneyOk(unitCost) || piastersOf(unitCost) <= 0 || !ingredient))) ? "كمّل البيانات المطلوبة الأول" : undefined}
                   className="btn btn-primary btn-lg w-full"
                   onClick={() => {
-                    const qtyMilli = milliOf(buyQty);
-                    const unitCostPiasters = piastersOf(unitCost);
-                    const amountPiasters = Math.round((qtyMilli / 1000) * unitCostPiasters);
+                    const lines = [...buyLines.map(({ name: _n, ...l }) => l),
+                      ...(milliOf(buyQty) > 0 && ingredient ? [{ ingredientId: ingredient.id,
+                        qtyMilli: milliOf(buyQty), unitCostPiasters: piastersOf(unitCost),
+                        expiresAt: buyExpiry || undefined }] : [])];
+                    const amountPiasters = lines.reduce((a, l) =>
+                      a + Math.round((l.qtyMilli * l.unitCostPiasters) / 1000), 0);
                     moneyGate("تسجيل شراء خامات", "purchase",
                       { entityId: supplierId, amountPiasters,
                         payloadHash: managerApprovalHash("purchase.create", {
                           supplierId, branchId: factory.id,
-                          lines: [{ ingredientId: ingredient!.id, qtyMilli,
-                            unitCostPiasters, expiresAt: null }] }) }, "purchaseTotalPiasters",
+                          lines: lines.map((l) => ({ ...l, expiresAt: l.expiresAt ?? null }))
+                            .sort((x, y) => x.ingredientId.localeCompare(y.ingredientId) || x.qtyMilli - y.qtyMilli) }) },
+                      "purchaseTotalPiasters",
                       (stepToken, managerToken) => run(
-                        () => purchaseAction({ supplierId, branchId: factory.id,
-                          lines: [{ ingredientId: ingredient!.id, qtyMilli, unitCostPiasters }],
+                        () => purchaseAction({ supplierId, branchId: factory.id, lines,
                           idempotencyKey: buyKey.key, stepUpToken: stepToken, managerToken }),
-                        () => { setBuyQty(""); setUnitCost(""); buyKey.rotate(); }));
+                        () => { setBuyQty(""); setUnitCost(""); setBuyExpiry(""); setBuyLines([]); buyKey.rotate(); }));
                   }}>
-                  {pending ? "بيسجّل…" : "سجّل الشراء"}
+                  {pending ? "بيسجّل…" : `سجّل الشراء${buyTotal > 0 ? ` — ${egp(buyTotal)} ج` : ""}`}
                 </button>
               </div>
             </Section>
           )}
 
           <Section title={isCashier ? "تسجيل هالك" : "هالك وتسوية"}
-            sub={isCashier ? "الهالك لازم سبب، وبيتسجل في التدقيق" : "الهالك والتسوية لازم سبب، وبيتسجلوا في التدقيق"}>
+>
             <div className="flex flex-col gap-4">
               {!isCashier && (
                 <Tabs<"waste" | "adjust"> value={form}
@@ -299,13 +362,26 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
                     : data.branches).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                 </select>
               </F>
-              <F label="الصنف">
-                <select value={productId} onChange={(e) => setProductId(e.target.value)} className={inp}>
-                  {data.products.filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.name} — باقي {qtyLabel(p.stockByBranch[branchId] ?? 0, p.sellBy)}</option>)}
-                </select>
-              </F>
+              {!isCashier && (
+                <Tabs<"product" | "ingredient"> value={target}
+                  onChange={(k) => { setTarget(k); setQty(""); }}
+                  options={[{ value: "product", label: "صنف جاهز" }, { value: "ingredient", label: "خامة واحدة" }]} />
+              )}
+              {target === "ingredient" && !isCashier ? (
+                <F label="الخامة">
+                  <select value={ingredientId} onChange={(e) => setIngredientId(e.target.value)} className={inp}>
+                    {ingredients.map((l) => <option key={l.id} value={l.id}>{l.name} — باقي {qtyLabel(data.inventory.filter((i) => i.ingredientId === l.id && i.branchId === branchId).reduce((a, i) => a + i.qtyMilli, 0), "WEIGHT")}</option>)}
+                  </select>
+                </F>
+              ) : (
+                <F label="الصنف">
+                  <select value={productId} onChange={(e) => setProductId(e.target.value)} className={inp}>
+                    {data.products.filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.name} — باقي {qtyLabel(p.stockByBranch[branchId] ?? 0, p.sellBy)}</option>)}
+                  </select>
+                </F>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <F label={`الكمية (${product?.sellBy === "WEIGHT" ? "كجم" : "عدد"})${form === "adjust" ? " — موجب زيادة، سالب نقص" : ""}`}>
+                <F label={`الكمية (${target === "ingredient" ? (ingredient?.baseUnit === "LITER" ? "لتر" : ingredient?.baseUnit === "PIECE" ? "عدد" : "كجم") : product?.sellBy === "WEIGHT" ? "كجم" : "عدد"})${form === "adjust" ? " — موجب زيادة، سالب نقص" : ""}`}>
                   <input value={qty} onChange={(e) => setQty(e.target.value)} inputMode="decimal" placeholder="٠" className={moneyInp} />
                 </F>
                 <F label="السبب (إلزامي)">
@@ -313,7 +389,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
                 </F>
               </div>
               <button onClick={submitWasteAdjust}
-                disabled={pending || wasteBusy || !(form === "adjust" ? qtyOk(qty.replace(/^\s*[-−]/, "")) : qtyOk(qty)) || milliOf(qty.replace(/^\s*[-−]/, "")) <= 0 || !reason}
+                disabled={pending || wasteBusy || !(form === "adjust" ? qtyOk(qty.replace(/^\s*[-−]/, "")) : qtyOk(qty)) || milliOf(qty.replace(/^\s*[-−]/, "")) <= 0 || !reason} title={(pending || wasteBusy || !(form === "adjust" ? qtyOk(qty.replace(/^\s*[-−]/, "")) : qtyOk(qty)) || milliOf(qty.replace(/^\s*[-−]/, "")) <= 0 || !reason) ? "كمّل البيانات المطلوبة الأول" : undefined}
                 className="btn btn-ghost btn-lg w-full">
                 {pending ? "بيسجّل…" : form === "waste" ? "تسجيل الهالك" : "تنفيذ التسوية"}
               </button>
@@ -321,7 +397,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
           </Section>
 
           {data.user.role !== "CASHIER" && data.purchases.length > 0 && (
-            <Section title="مرتجع وإلغاء شراء" sub="البضاعة ترجع للمورد والمستحق يقل"
+            <Section title="استلام ومرتجع وإلغاء شراء"
               actions={<button className="btn btn-ghost btn-sm" onClick={() => setShowReturn(!showReturn)}>{showReturn ? "اقفل" : "افتح"}</button>}>
               {!showReturn ? <Empty>أوامر شراء مسجلة: {ar(data.purchases.length)}</Empty> : (
                 <div className="flex flex-col gap-4">
@@ -337,7 +413,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
                       <div className="fact"><span>المورد</span><b data-no-i18n>{purchase.supplierName}</b></div>
                       <div className="fact"><span>الإجمالي</span><b>{egp(purchase.totalPiasters)} ج</b></div>
                       <div className="fact"><span>المرتجع قبل كده</span><b>{egp(purchase.returnedPiasters)} ج</b></div>
-                      <div className="fact"><span>الحالة</span><b>{purchase.status === "RETURNED" ? "مرتجع كامل" : "مستلم"}</b></div>
+                      <div className="fact"><span>الحالة</span><b>{purchase.status === "RETURNED" ? "مرتجع كامل" : purchase.status === "ORDERED" ? "مستني الاستلام" : purchase.status === "PARTIALLY_RECEIVED" ? "استلام جزئي" : "مستلم"}</b></div>
                     </div>
                     <DataTable head={["الخامة", "اتشرى", "اترجع", "كمية المرتجع"]}>
                       {purchase.lines.map((l) => (
@@ -358,8 +434,18 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
                       <input value={returnReason} onChange={(e) => setReturnReason(e.target.value)}
                         placeholder="جودة، زيادة، غلطة طلب…" className={inp} />
                     </F>
+                    {(purchase.status === "ORDERED" || purchase.status === "PARTIALLY_RECEIVED") && (
+                      <button disabled={pending} title={pending ? "بيتنفذ دلوقتي" : undefined}
+                        className="btn btn-primary btn-lg w-full"
+                        onClick={() => setGate({ title: "استلام طلب الشراء كله", action: "purchase",
+                          binding: { entityId: purchase.id },
+                          exec: (token) => run(() => receivePurchaseOrderAction({
+                            purchaseId: purchase.id, idempotencyKey: returnKey.key, stepUpToken: token }),
+                            () => returnKey.rotate()) })}>
+                        استلم الطلب كله
+                      </button>)}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <button disabled={pending || !Object.values(returnQty).every((v) => qtyOkOrEmpty(v)) || !Object.values(returnQty).some((v) => milliOf(v) > 0)}
+                      <button disabled={pending || !Object.values(returnQty).every((v) => qtyOkOrEmpty(v)) || !Object.values(returnQty).some((v) => milliOf(v) > 0)} title={(pending || !Object.values(returnQty).every((v) => qtyOkOrEmpty(v)) || !Object.values(returnQty).some((v) => milliOf(v) > 0)) ? "كمّل البيانات المطلوبة الأول" : undefined}
                         className="btn btn-primary btn-lg"
                         onClick={() => setGate({ title: "تسجيل مرتجع شراء", action: "purchase",
                           binding: { entityId: purchase.id },
@@ -371,7 +457,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
                             () => { returnKey.rotate(); setReturnQty({}); setReturnReason(""); }) })}>
                         سجّل المرتجع
                       </button>
-                      <button disabled={pending || purchase.status === "RETURNED"}
+                      <button disabled={pending || purchase.status === "RETURNED"} title={(pending || purchase.status === "RETURNED") ? "كمّل البيانات المطلوبة الأول" : undefined}
                         className="btn btn-danger btn-lg"
                         onClick={() => setGate({ title: "إلغاء شراء بالكامل", action: "purchase",
                           binding: { entityId: purchase.id },
@@ -405,7 +491,7 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
                   <F label="ملحوظة">
                     <input value={expNote} onChange={(e) => setExpNote(e.target.value)} placeholder="اتصرف في إيه؟" className={inp} />
                   </F>
-                  <button disabled={pending || !moneyOk(expAmount) || piastersOf(expAmount) <= 0}
+                  <button disabled={pending || !moneyOk(expAmount) || piastersOf(expAmount) <= 0} title={(pending || !moneyOk(expAmount) || piastersOf(expAmount) <= 0) ? "كمّل البيانات المطلوبة الأول" : undefined}
                     className="btn btn-ghost btn-lg w-full"
                     onClick={() => {
                       const amountPiasters = piastersOf(expAmount);
@@ -428,6 +514,59 @@ export default function Inventory({ data, notify }: { data: Snapshot; notify: No
           )}
         </div>
       </div>
+
+      <Section title="جرد أعمى"
+        actions={!data.countSession ? (
+          <button disabled={pending} title={(pending) ? "بيتنفذ دلوقتي" : undefined} className="btn btn-primary btn-sm"
+            onClick={() => setGate({ title: "بدء جلسة جرد أعمى", action: "count",
+              binding: { entityId: branchId || factory.id },
+              exec: (tok) => run(() => countStartAction({
+                branchId: branchId || factory.id, stepUpToken: tok })) })}>
+            ابدأ جلسة جرد</button>) : undefined}>
+        {!data.countSession
+          ? <Empty>مفيش جلسة جرد مفتوحة — العدّ أعمى من غير أرقام النظام.</Empty>
+          : (<div className="flex flex-col gap-2">
+              <p className="text-sm font-semibold">
+                جلسة {ar(data.countSession.code)} · {data.countSession.status === "RECOUNT" ? "إعادة عدّ" : "مفتوحة"}
+              </p>
+              {data.countSession.lines.slice(0, countShown).map((l) => (
+                <div key={l.id} className="flex flex-wrap items-center gap-2">
+                  <span data-no-i18n className="flex-1 min-w-32 font-semibold">{l.name}</span>
+                  <StatusBadge tone={l.status === "RECOUNT" ? "warn" : "muted"}>
+                    {l.status === "RECOUNT" ? "إعادة عدّ" : l.countedQtyMilli !== null ? "اتعدّ" : "لسه"}
+                  </StatusBadge>
+                  <input value={countQty[l.id] ?? ""} inputMode="decimal"
+                    aria-label={`عدّ ${l.name}`} placeholder="العدّ"
+                    className="w-28 !min-h-11 text-center font-bold"
+                    onChange={(e) => setCountQty({ ...countQty, [l.id]: e.target.value })} />
+                  <button disabled={pending || !countQty[l.id]} className="btn btn-ghost btn-sm min-h-11"
+                    title={!countQty[l.id] ? "اكتب العدّ الأول" : undefined}
+                    onClick={() => run(() => countLineAction({
+                      sessionId: data.countSession!.id, lineId: l.id,
+                      countedQtyMilli: milliOf(countQty[l.id]),
+                      recount: l.status === "RECOUNT" }))}>
+                    سجّل</button>
+                </div>))}
+              {data.countSession.lines.length > countShown && (
+                <button className="btn btn-ghost btn-sm self-start"
+                  onClick={() => setCountShown((n) => n + 40)}>
+                  شوف الباقي ({ar(data.countSession.lines.length - countShown)})</button>)}
+              {(() => {
+                const uncounted = data.countSession.lines
+                  .filter((l) => l.countedQtyMilli === null).length;
+                const recount = data.countSession.lines
+                  .filter((l) => l.status === "RECOUNT").length;
+                const blocked = recount > 0 ? `في ${ar(recount)} سطر مستني إعادة عدّ`
+                  : uncounted > 0 ? `في ${ar(uncounted)} سطر ما اتعدّش` : "";
+                return (
+                  <button disabled={pending || countBusy || !!blocked}
+                    title={blocked || undefined} className="btn btn-primary mt-2"
+                    onClick={() => void doCountApprove()}>
+                    {countBusy ? "بيعتمد…" : blocked
+                      ? `اعتماد الجرد — ${blocked}` : "اعتماد الجرد وترحيل التسويات"}</button>);
+              })()}
+            </div>)}
+      </Section>
 
       {gate && <PinGate title={gate.title} action={gate.action} manager={gate.manager}
         binding={gate.binding} onClose={() => setGate(null)}

@@ -6,7 +6,7 @@ import { Fragment, useState, type ReactNode } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, formatLocale } from "@/lib/format";
 import { PinGate, useIdempotencyKey } from "./shared";
-import { PageHeader, Section, StatStrip, StatusBadge, DataTable, RowMenu, MenuItem, Tabs, Empty } from "./ui";
+import { PageHeader, Section, StatStrip, StatusBadge, DataTable, RowMenu, MenuItem, Tabs, Empty, DateTimePicker } from "./ui";
 import { moneyOk, moneyOkOrEmpty, piastersOf } from "./money-input";
 import { cakeAdvanceAction, cakeCancelAction, cakeCollectAction, cakeCreateAction } from "@/app/actions";
 import { useAction, type Notify } from "./use-action";
@@ -66,6 +66,7 @@ export default function Cakes({ data, branchId, notify }: {
   const [advanceId, setAdvanceId] = useState<string | null>(null);
   const [collectId, setCollectId] = useState<string | null>(null);
   const collectKey = useIdempotencyKey();
+  const advanceKey = useIdempotencyKey();
   const cancelKey = useIdempotencyKey();
   const [gate, setGate] = useState<null | { title: string; action: string; manager?: boolean;
     binding?: { entityId?: string; amountPiasters?: number; payloadHash?: string };
@@ -109,15 +110,15 @@ export default function Cakes({ data, branchId, notify }: {
     <div className="flex flex-col gap-3 pb-2">
       <PageHeader title="طلبات التورت" sub={branchName} />
       <StatStrip items={isFactory ? [
-        { label: "طلبات مفتوحة", value: ar(open.length) },
-        { label: "لسه للتحضير", value: ar(open.filter((o) => o.status === "NEW" || o.status === "PREP").length) },
-        { label: "جاهز للاستلام", value: ar(open.filter((o) => o.status === "READY").length) },
-        { label: "متأخر", value: ar(late), tone: late ? "danger" : undefined },
+        { label: "طلبات مفتوحة", value: ar(open.length), sub: `${ar(open.filter((o) => o.status === "NEW").length)} جديد` },
+        { label: "لسه للتحضير", value: ar(open.filter((o) => o.status === "NEW" || o.status === "PREP").length), sub: "جديد وبيتحضّر" },
+        { label: "جاهز للاستلام", value: ar(open.filter((o) => o.status === "READY").length), sub: "مستني الزبون" },
+        { label: "متأخر", value: ar(late), sub: late ? "عدّى ميعاده" : "كله في ميعاده", tone: late ? "danger" : undefined },
       ] : [
-        { label: "طلبات مفتوحة", value: ar(open.length) },
-        { label: "عربون معانا (التزام)", value: `${egp(deposits)} ج` },
-        { label: "باقي عند التسليم", value: `${egp(balance)} ج` },
-        { label: "متأخر", value: ar(late), tone: late ? "danger" : undefined },
+        { label: "طلبات مفتوحة", value: ar(open.length), sub: `${ar(open.filter((o) => o.status === "READY").length)} جاهز للاستلام` },
+        { label: "عربون معانا (التزام)", value: `${egp(deposits)} ج`, sub: "مش مبيعات لسه" },
+        { label: "باقي عند التسليم", value: `${egp(balance)} ج`, sub: "بيتقبض مع التورتة" },
+        { label: "متأخر", value: ar(late), sub: late ? "عدّى ميعاده" : "كله في ميعاده", tone: late ? "danger" : undefined },
       ]} />
 
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-3 items-start">
@@ -159,7 +160,7 @@ export default function Cakes({ data, branchId, notify }: {
                       <td>
                         <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
                           {st.action && !(isFactory && o.status === "READY") ? (
-                            <button disabled={pending} className="btn btn-primary btn-sm"
+                            <button disabled={pending} title={(pending) ? "بيتنفذ دلوقتي" : undefined} className="btn btn-primary btn-sm"
                               onClick={() => { if (o.status === "READY") { collectKey.rotate(); setCollectId(o.id); } else setAdvanceId(o.id); }}>
                               {st.action}
                             </button>
@@ -201,7 +202,7 @@ export default function Cakes({ data, branchId, notify }: {
                                   <input value={refund} onChange={(e) => setRefund(e.target.value)} inputMode="numeric" placeholder="٠" className={moneyInp} />
                                 </F>
                                 <F label="طريقة الرد — نفس طريقة العربون">
-                                  <div className="flex items-center min-h-10 px-3 rounded-[3px] bg-panel2 font-semibold" aria-label="طريقة الرد">
+                                  <div className="flex items-center min-h-10 px-3 rounded-lg bg-panel2 font-semibold" aria-label="طريقة الرد">
                                     {{ CASH: "نقدي من الدرج", CARD: "فيزا", WALLET: "محفظة", BANK: "بنك / محفظة" }[o.depositMethod ?? "CASH"] ?? "نقدي من الدرج"}
                                   </div>
                                 </F>
@@ -210,7 +211,7 @@ export default function Cakes({ data, branchId, notify }: {
                                 </F>
                                 <div className="flex gap-2">
                                   <button className="btn btn-ghost" onClick={() => setCancelId(null)}>تراجع</button>
-                                  <button disabled={pending || !cancelReason.trim() || !moneyOkOrEmpty(refund) || piastersOf(refund) > o.depositPiasters}
+                                  <button disabled={pending || !cancelReason.trim() || !moneyOkOrEmpty(refund) || piastersOf(refund) > o.depositPiasters} title={(pending || !cancelReason.trim() || !moneyOkOrEmpty(refund) || piastersOf(refund) > o.depositPiasters) ? "كمّل البيانات المطلوبة الأول" : undefined}
                                     className="btn btn-danger"
                                     onClick={() => {
                                       const refundPiasters = piastersOf(refund);
@@ -301,13 +302,13 @@ export default function Cakes({ data, branchId, notify }: {
               </F>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <F label="فرع الاستلام">
-                  <select value={form.branchId} onChange={(e) => setForm({ ...form, branchId: e.target.value })} disabled={isCashier} className={inp}>
+                  <select value={form.branchId} onChange={(e) => setForm({ ...form, branchId: e.target.value })} disabled={isCashier} title={(isCashier) ? "كمّل البيانات المطلوبة الأول" : undefined} className={inp}>
                     {(isCashier && myBranch ? [myBranch] : shops).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                   </select>
                 </F>
                 <F label="ميعاد الاستلام">
-                  <input type="datetime-local" lang={formatLocale() === "en" ? "en-GB" : "ar-EG"} dir="auto"
-                    value={form.pickupAt} onChange={(e) => setForm({ ...form, pickupAt: e.target.value })} className={inp} />
+                  <DateTimePicker value={form.pickupAt} ariaLabel="ميعاد الاستلام"
+                    onChange={(v) => setForm({ ...form, pickupAt: v })} />
                 </F>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -319,7 +320,7 @@ export default function Cakes({ data, branchId, notify }: {
                 </F>
               </div>
               <button onClick={submit}
-                disabled={pending || !form.customerName || !form.pickupAt || !moneyOk(form.total) || piastersOf(form.total) <= 0 || !moneyOkOrEmpty(form.deposit) || piastersOf(form.deposit) > piastersOf(form.total)}
+                disabled={pending || !form.customerName || !form.pickupAt || !moneyOk(form.total) || piastersOf(form.total) <= 0 || !moneyOkOrEmpty(form.deposit) || piastersOf(form.deposit) > piastersOf(form.total)} title={(pending || !form.customerName || !form.pickupAt || !moneyOk(form.total) || piastersOf(form.total) <= 0 || !moneyOkOrEmpty(form.deposit) || piastersOf(form.deposit) > piastersOf(form.total)) ? "كمّل البيانات المطلوبة الأول" : undefined}
                 className="btn btn-primary btn-lg w-full">
                 {pending ? "بيسجّل…" : "سجّل الطلب"}
               </button>
@@ -333,7 +334,11 @@ export default function Cakes({ data, branchId, notify }: {
         onToken={(tok) => { const g = gate; setGate(null); g.exec(tok); }} />}
       {advanceId && <PinGate title="تقديم طلب التورتة خطوة" action="cake-advance" binding={{ entityId: advanceId }}
         onClose={() => setAdvanceId(null)}
-        onToken={(tok) => { const id = advanceId; setAdvanceId(null); run(() => cakeAdvanceAction(id, tok)); }} />}
+        onToken={(tok) => { const id = advanceId; setAdvanceId(null);
+          const expectedStatus = data.cakes.find((c) => c.id === id)?.status;
+          run(() => cakeAdvanceAction(id, tok,
+            { expectedStatus, idempotencyKey: advanceKey.key }),
+            () => advanceKey.rotate()); }} />}
       {collectId && <PinGate title="تسليم التورتة وقبض الباقي" action="cake-deliver" binding={{ entityId: collectId }}
         onClose={() => setCollectId(null)}
         onToken={(tok) => { const id = collectId; setCollectId(null); run(() => cakeCollectAction(id, tok, { idempotencyKey: collectKey.key }), () => collectKey.rotate()); }} />}

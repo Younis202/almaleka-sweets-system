@@ -7,7 +7,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { Snapshot } from "@/lib/types";
 import { ar, egp, formatLocale } from "@/lib/format";
 import { PinGate, useIdempotencyKey } from "./shared";
-import { Section, StatStrip, StatusBadge, DataTable, Tabs } from "./ui";
+import { PageHeader, Section, StatStrip, StatusBadge, DataTable, Tabs } from "./ui";
 import { moneyOk, piastersOf } from "./money-input";
 import { DEFAULT_DEVICES, connectSerialScale, escposReceipt } from "@/lib/domain/devices";
 import { etaStatus } from "@/lib/domain/accounting";
@@ -27,6 +27,22 @@ const DEVICE_BTN: Record<string, string> = {
   scale: "وصّل الميزان", printer: "اختبر الطباعة", drawer: "اختبر الدرج",
 };
 type BadgeTone = "muted" | "danger" | "warn" | "success" | "info" | "accent";
+const JOURNAL_SOURCE: Record<string, string> = {
+  sale: "بيع", "sale-return": "مرتجع بيع", "cake-deposit": "عربون تورتة",
+  "cake-delivery": "تسليم تورتة", "cake-cancel": "إلغاء تورتة", waste: "هالك",
+  purchase: "شراء خامات", "purchase-return": "مرتجع شراء", "purchase-cancel": "إلغاء شراء",
+  expense: "مصروف", production: "إنتاج", "inventory-adjust": "تسوية مخزون",
+  "supplier-payment": "دفع مورد", "supplier-refund": "استرداد مورد",
+  "payroll-advance": "سلفة مرتب", "payroll-pay": "مرتبات",
+  "delivery-dispatch": "خروج توصيل", "delivery-prepaid": "مقدم توصيل",
+  "delivery-delivered": "تسليم توصيل", "delivery-return": "مرتجع توصيل",
+  "delivery-cancel": "إلغاء توصيل", "delivery-prepaid-refund": "رد مقدم توصيل",
+  "loyalty-earn": "نقط ولاء", "loyalty-redeem": "استبدال نقط",
+  "loyalty-clawback": "استرجاع نقط", "shift-open": "فتح وردية",
+  "shift-close": "قفل وردية", "shift-variance": "فرق درج",
+  "drawer-deposit": "إيداع درج", "drawer-drawing": "مسحوبات مالك",
+  "conversion-settle": "سداد تكاليف إنتاج",
+};
 const ETA_DOC: Record<string, { label: string; tone: BadgeTone }> = {
   QUEUED: { label: "في الطابور", tone: "warn" },
   READY: { label: "جاهزة", tone: "info" },
@@ -89,6 +105,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
     .reduce((a, s) => a + s.duePiasters, 0);
   const supplierCredit = suppliers.filter((s) => s.duePiasters < 0)
     .reduce((a, s) => a - s.duePiasters, 0);
+  const supplierAdvance = suppliers.reduce((a, s) => a + (s.advancePiasters ?? 0), 0);
   const supplierInfo = (id: string) => data.suppliers.find((s) => s.id === id);
 
   const testPrinter = async () => {
@@ -107,7 +124,14 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
   };
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
+      <PageHeader title="الحسابات"
+        sub={`${ar(data.accounting.journalCount)} قيد مسجل · ${balanced ? "الميزان متوازن" : "الميزان فيه فرق"}${supplierDue > 0 ? ` · مستحق للموردين ${egp(supplierDue)} ج` : ""}`}
+        actions={supplierDue > 0
+          ? <button className="btn btn-primary btn-sm" onClick={() => setTab("suppliers")}>
+              الموردون المستحقون</button>
+          : <button className="btn btn-ghost btn-sm" onClick={() => setTab("eta")}>
+              الفاتورة الإلكترونية</button>} />
       <Tabs value={tab} onChange={setTab} options={[
         { value: "journals", label: "القيود", count: data.accounting.journalCount || undefined },
         { value: "suppliers", label: "الموردون",
@@ -119,14 +143,15 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
       {tab === "journals" && (<>
         <StatStrip items={[
           { label: "الحالة", value: balanced ? "متوازن ✓" : "في فرق",
+            sub: balanced ? "المدين قد الدائن" : `الفرق ${egp(Math.abs(debit - credit))} ج`,
             tone: balanced ? "success" : "danger" },
-          { label: "مدين", value: `${egp(debit)} ج` },
-          { label: "دائن", value: `${egp(credit)} ج` },
-          { label: "قيود مسجلة", value: ar(data.accounting.journalCount) },
+          { label: "مدين", value: `${egp(debit)} ج`, sub: `${ar(trial.filter((r) => r.debitPiasters > r.creditPiasters).length)} حساب مدين` },
+          { label: "دائن", value: `${egp(credit)} ج`, sub: `${ar(trial.filter((r) => r.creditPiasters > r.debitPiasters).length)} حساب دائن` },
+          { label: "قيود مسجلة", value: ar(data.accounting.journalCount), sub: `${ar(trial.length)} حساب في الميزان` },
         ]} />
 
         <Section title="ميزان المراجعة">
-          <DataTable head={["الحساب", "مدين", "دائن", "الرصيد"]}
+          <DataTable head={["الحساب", "مدين", "دائن", "الرصيد", "وزن الرصيد"]}
             empty={trial.length === 0 ? "لسه مفيش أرصدة — أول بيع هيعمل أول قيد." : undefined}>
             {trial.map((r) => {
               const side = r.debitPiasters >= r.creditPiasters ? "مدين" : "دائن";
@@ -139,6 +164,9 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
                     <b>{egp(Math.abs(r.debitPiasters - r.creditPiasters))} ج</b>
                     <span className="text-sm text-grey"> {side}</span>
                   </td>
+                  <td><span className="status-bar !h-[14px] w-full min-w-24 block" aria-hidden>
+                    <i style={{ width: `${Math.round((Math.abs(r.debitPiasters - r.creditPiasters) / Math.max(...trial.map((x) => Math.abs(x.debitPiasters - x.creditPiasters)), 1)) * 100)}%` }} />
+                  </span></td>
                 </tr>
               );
             })}
@@ -147,15 +175,20 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
 
         <Section title="آخر القيود"
           sub={`معروض آخر ${ar(Math.min(journalsShown, data.accounting.journals.length))} من ${ar(data.accounting.journals.length)}`}>
-          <DataTable head={["القيد", "التاريخ", "الإجمالي"]}
+          <DataTable head={["القيد", "المصدر", "التاريخ والوقت", "وزن القيد", "الإجمالي"]}
             empty={data.accounting.journals.length === 0
               ? "لسه مفيش قيود — أول بيع هيعمل أول قيد." : undefined}>
             {data.accounting.journals.slice(0, journalsShown).map((j) => (
               <tr key={j.id}>
-                <td><span data-no-i18n>{j.summary}</span></td>
+                <td><span data-no-i18n>{ar(j.summary)}</span></td>
+                <td><StatusBadge>{JOURNAL_SOURCE[j.source] ?? j.source}</StatusBadge></td>
                 <td className="whitespace-nowrap text-grey">
-                  {new Date(j.createdAt).toLocaleDateString(formatLocale() === "en" ? "en-GB" : "ar-EG")}
+                  {new Date(j.createdAt).toLocaleString(formatLocale() === "en" ? "en-GB" : "ar-EG",
+                    { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
                 </td>
+                <td><span className="status-bar !h-[14px] w-full min-w-24 block" aria-hidden>
+                  <i style={{ width: `${Math.round((j.totalPiasters / Math.max(...data.accounting.journals.map((x) => x.totalPiasters), 1)) * 100)}%` }} />
+                </span></td>
                 <td className="whitespace-nowrap"><b>{egp(j.totalPiasters)} ج</b></td>
               </tr>
             ))}
@@ -169,7 +202,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
         </Section>
 
         <Section title="تكاليف إنتاج مستحقة"
-          sub="عمالة وتغليف ومصروفات من تشغيلات الإنتاج">
+          >
           <p className="text-sm text-grey">المستحق دلوقتي</p>
           <p className="text-2xl font-bold mb-4">{egp(data.conversionAccrualPiasters)} ج</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
@@ -191,7 +224,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
               </select>
             </Field>
           </div>
-          <button disabled={pending || !moneyOk(settle.amount) || piastersOf(settle.amount) <= 0 || piastersOf(settle.amount) > data.conversionAccrualPiasters || data.conversionAccrualPiasters <= 0}
+          <button disabled={pending || !moneyOk(settle.amount) || piastersOf(settle.amount) <= 0 || piastersOf(settle.amount) > data.conversionAccrualPiasters || data.conversionAccrualPiasters <= 0} title={(pending || !moneyOk(settle.amount) || piastersOf(settle.amount) <= 0 || piastersOf(settle.amount) > data.conversionAccrualPiasters || data.conversionAccrualPiasters <= 0) ? "كمّل البيانات المطلوبة الأول" : undefined}
             onClick={() => {
               const amountPiasters = piastersOf(settle.amount);
               setGate({ title: "سداد تكاليف إنتاج مستحقة", action: "expense",
@@ -208,9 +241,14 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
       {tab === "suppliers" && (<>
         <StatStrip items={[
           { label: "مستحق للموردين", value: `${egp(supplierDue)} ج`,
+            sub: `${ar(suppliers.filter((s) => s.duePiasters > 0).length)} مورد ليه مستحق`,
             tone: supplierDue > 0 ? "warn" : undefined },
-          { label: "رصيد دائن لينا عندهم", value: `${egp(supplierCredit)} ج` },
-          { label: "موردون ليهم حساب", value: ar(suppliers.length) },
+          { label: "قابل للاسترداد منهم", value: `${egp(supplierCredit)} ج`,
+            sub: `${ar(suppliers.filter((s) => s.duePiasters < 0).length)} مورد مرتجعهم اتدفع` },
+          ...(supplierAdvance > 0 ? [{ label: "دفعات مقدمة على طلبات", value: `${egp(supplierAdvance)} ج`,
+            sub: "لسه ما استلمتش — مش للاسترداد" }] : []),
+          { label: "موردون ليهم حساب", value: ar(suppliers.length),
+            sub: `${ar(suppliers.filter((s) => s.duePiasters === 0).length)} حسابهم مقفول` },
         ]} />
         <Section title="أرصدة الموردين">
           <DataTable head={["المورد", "مشتريات", "اتدفع", "المستحق"]}
@@ -235,8 +273,10 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
                     {s.duePiasters > 0
                       ? <b>{egp(s.duePiasters)} ج</b>
                       : s.duePiasters < 0
-                        ? <StatusBadge tone="info">رصيد دائن {egp(-s.duePiasters)} ج</StatusBadge>
-                        : <StatusBadge tone="success">خالص</StatusBadge>}
+                        ? <StatusBadge tone="info">قابل للاسترداد {egp(-s.duePiasters)} ج</StatusBadge>
+                        : (s.advancePiasters ?? 0) > 0
+                          ? <StatusBadge tone="warn">مقدمة {egp(s.advancePiasters ?? 0)} ج على طلب</StatusBadge>
+                          : <StatusBadge tone="success">خالص</StatusBadge>}
                   </td>
                 </tr>
               );
@@ -247,7 +287,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
 
       {tab === "devices" && (
         <Section title="الأجهزة"
-          sub="من غير جهاز؟ كل حاجة ليها بديل يدوي، والشغل ما بيقفش · التوصيل الفعلي على جهاز المحل">
+          sub="التوصيل الفعلي على جهاز المحل">
           <DataTable head={["الجهاز", "الوصف", "الحالة", ""]}>
             {DEFAULT_DEVICES.map((d) => (
               <tr key={d.kind}>
@@ -279,12 +319,12 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
 
       {tab === "eta" && (<>
         <StatStrip items={[
-          { label: "الحالة", value: eta.status,
+          { label: "الحالة", value: eta.status, sub: etaReady ? "البيانات كاملة" : "ناقص تسجيل وشهادة",
             tone: eta.status === "غير مهيأة" ? "warn" : "success" },
-          { label: "في الطابور", value: ar(etaDocs.queued) },
-          { label: "جاهزة للإرسال", value: ar(etaDocs.ready) },
-          { label: "اتبعتت", value: ar(etaDocs.submitted) },
-          { label: "فشلت", value: ar(etaDocs.failed),
+          { label: "في الطابور", value: ar(etaDocs.queued), sub: "مستنية تتجهّز" },
+          { label: "جاهزة للإرسال", value: ar(etaDocs.ready), sub: "متجهّزة ومستنية" },
+          { label: "اتبعتت", value: ar(etaDocs.submitted), sub: "وصلت للمصلحة" },
+          { label: "فشلت", value: ar(etaDocs.failed), sub: etaDocs.failed ? "محتاجة محاولة تاني" : "مفيش فشل",
             tone: etaDocs.failed > 0 ? "danger" : undefined },
         ]} />
 
@@ -293,13 +333,13 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
             ? "البيانات كاملة — لسه محتاجة اختبار فعلي قبل أي إرسال"
             : "الإرسال للمصلحة واقف · الناقص بيانات التسجيل والشهادة · الطابور دلوقتي بيجهّز الفواتير بس · قبل الإرسال اختبار فعلي"}
           actions={<>
-            <button disabled={pending} className="btn btn-primary btn-sm"
+            <button disabled={pending} title={(pending) ? "بيتنفذ دلوقتي" : undefined} className="btn btn-primary btn-sm"
               onClick={() => setGate({ title: "تجهيز فواتير ETA", action: "eta",
                 exec: (token) => run(() => etaQueueAction({ stepUpToken: token })) })}>
               {pending ? "بيجهّز…" : "ضيف فواتير النهاردة"}
             </button>
             {etaDocs.queued > 0 && (
-              <button disabled={pending} className="btn btn-ghost btn-sm"
+              <button disabled={pending} title={(pending) ? "بيتنفذ دلوقتي" : undefined} className="btn btn-ghost btn-sm"
                 onClick={() => setGate({ title: "إعادة تجهيز طابور ETA", action: "eta",
                   exec: (token) => run(() => etaRetryQueueAction(50, token)) })}>
                 إعادة تجهيز الطابور
@@ -315,7 +355,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
                   <td>
                     <span className="font-semibold">فاتورة <span dir="ltr">{ar(d.code)}</span></span>
                     {(d.status === "FAILED" || d.status === "QUEUED") && d.error && (
-                      <span data-no-i18n className="block text-sm font-semibold text-danger">{d.error}</span>
+                      <span data-no-i18n className="block text-sm font-semibold text-danger">{ar(d.error)}</span>
                     )}
                   </td>
                   <td className="whitespace-nowrap text-grey">
@@ -325,7 +365,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
                   <td className="whitespace-nowrap"><b>{egp(d.totalPiasters)} ج</b></td>
                   <td className="whitespace-nowrap">
                     {(d.status === "FAILED" || d.status === "QUEUED") && (
-                      <button disabled={pending} className="btn btn-ghost btn-sm"
+                      <button disabled={pending} title={(pending) ? "بيتنفذ دلوقتي" : undefined} className="btn btn-ghost btn-sm"
                         onClick={() => setGate({ title: "إعادة تجهيز مستند ETA", action: "eta",
                           binding: { entityId: d.id },
                           exec: (token) => run(() => etaRetryAction(d.id, { stepUpToken: token })) })}>
@@ -373,7 +413,7 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-4">
             <button role="switch" aria-checked={cert} onClick={() => setCert((v) => !v)}
-              className="flex items-center gap-3 rounded-[3px] border border-hairline px-4 py-3 text-start min-h-0">
+              className="flex items-center gap-3 rounded-lg border border-hairline px-4 py-3 text-start min-h-0">
               <span className="flex-1 min-w-0">
                 <span className="block font-semibold">الشهادة الرقمية</span>
                 <span className="block text-sm text-grey">{cert ? "جاهزة ومتوصلة" : "لسه ما اتوصلتش"}</span>
@@ -381,15 +421,15 @@ export default function Accounting({ data, notify }: { data: Snapshot; notify: N
               <StatusBadge tone={cert ? "success" : "warn"}>{cert ? "جاهزة ✓" : "لسه"}</StatusBadge>
             </button>
             <button role="switch" aria-checked={itemCodes} onClick={() => setItemCodes((v) => !v)}
-              className="flex items-center gap-3 rounded-[3px] border border-hairline px-4 py-3 text-start min-h-0">
+              className="flex items-center gap-3 rounded-lg border border-hairline px-4 py-3 text-start min-h-0">
               <span className="flex-1 min-w-0">
-                <span className="block font-semibold">أكواد الأصناف EGS/GS1</span>
-                <span className="block text-sm text-grey">{itemCodes ? "معتمدة على بوابة المصلحة" : "لسه ما اعتمدتش — الكود الداخلي مش GS1"}</span>
+                <span className="block font-semibold">أكواد الأصناف <span dir="ltr">EGS/GS1</span></span>
+                <span className="block text-sm text-grey">{itemCodes ? "معتمدة على بوابة المصلحة" : <>لسه ما اعتمدتش — الكود الداخلي مش <span dir="ltr">GS1</span></>}</span>
               </span>
               <StatusBadge tone={itemCodes ? "success" : "warn"}>{itemCodes ? "معتمدة ✓" : "لسه"}</StatusBadge>
             </button>
           </div>
-          <button disabled={pending} className="btn btn-primary mt-4"
+          <button disabled={pending} title={(pending) ? "بيتنفذ دلوقتي" : undefined} className="btn btn-primary mt-4"
             onClick={() => {
               if (!taxId && !branchCode && !activityCode && !cert && !itemCodes) { notify("اكتب رقم التسجيل الضريبي الأول — مفيش حاجة تتحفظ", true); return; }
               if (taxId && !/^\d{9}$/.test(taxId)) { notify("رقم التسجيل الضريبي ٩ أرقام", true); return; }

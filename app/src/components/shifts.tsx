@@ -48,7 +48,8 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
   const drawerKey = useIdempotencyKey();
   const [drawerForm, setDrawerForm] = useState({ kind: "DEPOSIT" as "DEPOSIT" | "DRAWING",
     amount: "", note: "" });
-  const [actionTab, setActionTab] = useState<"close" | "open" | "expense" | "drawer">("close");
+  const [actionTab, setActionTab] = useState<"close" | "open" | "expense" | "drawer">(
+    data.shifts.some((s) => s.status === "OPEN") ? "close" : "open");
   const moneyGate = (title: string, action: string,
     binding: { entityId?: string; amountPiasters?: number; payloadHash?: string },
     exec: (stepToken: string, managerToken?: string) => void) => {
@@ -93,14 +94,15 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
     <div className="flex flex-col gap-3 pb-2">
       <PageHeader title="الورديات والدرج" sub={isCashier ? myBranch?.name : undefined} />
       <StatStrip items={isCashier ? [
-        { label: "ورديتك", value: open.some((s) => s.userId === data.user.id) ? "مفتوحة" : "مقفولة" },
-        { label: "ورديات مفتوحة في فرعك", value: ar(open.length) },
-        { label: "مقفولة بفرق", value: ar(variances.length), tone: variances.length ? "danger" : undefined },
+        { label: "ورديتك", value: open.some((s) => s.userId === data.user.id) ? "مفتوحة" : "مقفولة",
+          sub: open.some((s) => s.userId === data.user.id) ? "الدرج معاك" : "افتح وردية عشان تبيع" },
+        { label: "ورديات مفتوحة في فرعك", value: ar(open.length), sub: "شغالة دلوقتي" },
+        { label: "مقفولة بفرق", value: ar(variances.length), sub: variances.length ? "محتاجة مراجعة" : "مفيش فروق", tone: variances.length ? "danger" : undefined },
       ] : [
-        { label: "في الأدراج دلوقتي", value: `${egp(drawer)} ج` },
-        { label: "ورديات مفتوحة", value: ar(open.length) },
-        { label: "مبيعات نقدية في المفتوحة", value: `${egp(cashSales)} ج` },
-        { label: "مقفولة بفرق", value: ar(variances.length), tone: variances.length ? "danger" : undefined },
+        { label: "في الأدراج دلوقتي", value: `${egp(drawer)} ج`, sub: "في الورديات المفتوحة" },
+        { label: "ورديات مفتوحة", value: ar(open.length), sub: "شغالة دلوقتي" },
+        { label: "مبيعات نقدية في المفتوحة", value: `${egp(cashSales)} ج`, sub: "من أول الوردية" },
+        { label: "مقفولة بفرق", value: ar(variances.length), sub: variances.length ? "محتاجة مراجعة" : "مفيش فروق", tone: variances.length ? "danger" : undefined },
       ]} />
 
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-3 items-start">
@@ -205,7 +207,7 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
                   placeholder="٠" className="w-full h-20 text-center text-3xl font-bold" />
               </F>
               <p className="text-sm text-grey">الفرق بيبان بعد ما تأكد بس، وبيتسجل في التدقيق</p>
-              <button disabled={pending || !closing || !moneyOk(counted)}
+              <button disabled={pending || !closing || !moneyOk(counted)} title={(pending || !closing || !moneyOk(counted)) ? "كمّل البيانات المطلوبة الأول" : undefined}
                 onClick={() => closing && run(
                   () => shiftCloseAction({ shiftId: closing.id, countedCashPiasters: piastersOf(counted) }),
                   () => { setClosingId(null); setCounted(""); },
@@ -218,14 +220,14 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
             {actionTab === "open" && (<>
               <h3 className="text-lg">فتح وردية</h3>
               <F label="الفرع">
-                <select value={branchId} onChange={(e) => setBranchId(e.target.value)} disabled={isCashier} className={inp}>
+                <select value={branchId} onChange={(e) => setBranchId(e.target.value)} disabled={isCashier} title={(isCashier) ? "كمّل البيانات المطلوبة الأول" : undefined} className={inp}>
                   {(isCashier && myBranch ? [myBranch] : shops).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                 </select>
               </F>
               <F label="عهدة الدرج (ج)">
                 <input value={opening} onChange={(e) => setOpening(e.target.value)} inputMode="numeric" placeholder="٠" className={moneyInp} />
               </F>
-              <button disabled={pending || !moneyOkOrEmpty(opening)}
+              <button disabled={pending || !moneyOkOrEmpty(opening)} title={(pending || !moneyOkOrEmpty(opening)) ? "كمّل البيانات المطلوبة الأول" : undefined}
                 className="btn btn-primary btn-lg w-full"
                 onClick={() => {
                   const openingCashPiasters = piastersOf(opening);
@@ -263,7 +265,7 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
               <F label="ملحوظة">
                 <input value={expNote} onChange={(e) => setExpNote(e.target.value)} placeholder="اتصرف في إيه؟" className={inp} />
               </F>
-              <button disabled={pending || !moneyOk(expAmount) || piastersOf(expAmount) <= 0}
+              <button disabled={pending || !moneyOk(expAmount) || piastersOf(expAmount) <= 0} title={(pending || !moneyOk(expAmount) || piastersOf(expAmount) <= 0) ? "كمّل البيانات المطلوبة الأول" : undefined}
                 onClick={submitExpense} className="btn btn-primary btn-lg w-full">
                 {pending ? "بيسجّل…" : "سجّل المصروف"}
               </button>
@@ -298,7 +300,7 @@ export default function Shifts({ data, notify }: { data: Snapshot; notify: Notif
                 <div className="fact"><span>الفرع</span><b data-no-i18n>{closing?.branchName ?? myBranch?.name ?? "—"}</b></div>
                 <div className="fact"><span>الشرط</span><b>{closing ? "وردية مفتوحة" : "افتح وردية الأول"}</b></div>
               </div>
-              <button disabled={pending || !moneyOk(drawerForm.amount) || piastersOf(drawerForm.amount) <= 0 || !closing}
+              <button disabled={pending || !moneyOk(drawerForm.amount) || piastersOf(drawerForm.amount) <= 0 || !closing} title={(pending || !moneyOk(drawerForm.amount) || piastersOf(drawerForm.amount) <= 0 || !closing) ? "كمّل البيانات المطلوبة الأول" : undefined}
                 className="btn btn-primary btn-lg w-full"
                 onClick={() => {
                   if (!closing) return;

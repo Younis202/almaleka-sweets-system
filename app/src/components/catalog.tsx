@@ -79,10 +79,13 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
     <div className="flex flex-col gap-3 pb-2">
       <PageHeader title="الكتالوج والموردون" />
       <StatStrip items={[
-        { label: "أصناف نشطة", value: ar(data.products.filter((x) => x.active).length) },
-        { label: "أصناف من غير وصفة", value: ar(noRecipe.length), tone: noRecipe.length ? "warn" : undefined },
-        { label: "موردين", value: ar(data.suppliers.filter((x) => x.active).length) },
-        { label: "مستحق للموردين", value: `${egp(totalDue)} ج` },
+        { label: "أصناف نشطة", value: ar(data.products.filter((x) => x.active).length),
+          sub: `${ar(new Set(data.products.filter((x) => x.active).map((x) => x.category)).size)} قسم` },
+        { label: "أصناف من غير وصفة", value: ar(noRecipe.length),
+          sub: noRecipe.length ? "تكلفتها مش محسوبة" : "كله ليه وصفة", tone: noRecipe.length ? "warn" : undefined },
+        { label: "موردين", value: ar(data.suppliers.filter((x) => x.active).length),
+          sub: `${ar(data.ops.supplierBalances.filter((x) => x.duePiasters > 0).length)} ليهم مستحق` },
+        { label: "مستحق للموردين", value: `${egp(totalDue)} ج`, sub: totalDue ? "لسه ما اتدفعش" : "مفيش مستحق" },
       ]} />
 
       <Section title="الأصناف والأسعار"
@@ -167,7 +170,7 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
               <F label="السعر (ج)"><input aria-label="السعر (ج)" value={p.price} onChange={(e) => setP({ ...p, price: e.target.value })} inputMode="decimal" className={moneyInp} placeholder="٠" /></F>
               <F label="صلاحية (أيام)"><input aria-label="صلاحية (أيام)" value={p.shelf} onChange={(e) => setP({ ...p, shelf: e.target.value })} inputMode="numeric" className={inp} placeholder="٠" /></F>
               <F label="حد أدنى للمخزون"><input aria-label="حد أدنى للمخزون" value={p.min} onChange={(e) => setP({ ...p, min: e.target.value })} inputMode="decimal" className={inp} placeholder="٠" /></F>
-              <button disabled={pending || !p.name.trim() || !moneyOk(p.price) || piastersOf(p.price) <= 0 || !intOkOrEmpty(p.shelf) || !qtyOkOrEmpty(p.min)} className={primary}
+              <button disabled={pending || !p.name.trim() || !moneyOk(p.price) || piastersOf(p.price) <= 0 || !intOkOrEmpty(p.shelf) || !qtyOkOrEmpty(p.min)} title={(pending || !p.name.trim() || !moneyOk(p.price) || piastersOf(p.price) <= 0 || !intOkOrEmpty(p.shelf) || !qtyOkOrEmpty(p.min)) ? "كمّل البيانات المطلوبة الأول" : undefined} className={primary}
                 onClick={() => catalogGate("إنشاء صنف جديد", (token) =>
                   run(() => productCreateAction({ name: p.name, category: p.category, sellBy: p.sellBy,
                     pricePiasters: piastersOf(p.price), shelfLifeDays: parseNum(p.shelf),
@@ -210,11 +213,13 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
                           onChange={(e) => setLines(lines.map((x, j) => j === i ? { ...x, ingredientId: e.target.value } : x))}
                           className={inp}>
                           {activeIngredients.map((ing2) => <option key={ing2.id} value={ing2.id}>{ing2.name}</option>)}
+                          {data.products.filter((x) => x.active).map((x) => (
+                            <option key={`comp:${x.id}`} value={`comp:${x.id}`}>مكوّن: {x.name}</option>))}
                         </select>
                         <input aria-label={`كمية مكون ${ar(i + 1)}`} value={l.qty} inputMode="decimal" placeholder="٠"
                           onChange={(e) => setLines(lines.map((x, j) => j === i ? { ...x, qty: e.target.value } : x))}
                           className={moneyInp} />
-                        <button disabled={lines.length === 1} onClick={() => setLines(lines.filter((_, j) => j !== i))}
+                        <button disabled={lines.length === 1} title={(lines.length === 1) ? "كمّل البيانات المطلوبة الأول" : undefined} onClick={() => setLines(lines.filter((_, j) => j !== i))}
                           className="btn btn-danger">شيل</button>
                       </div>
                     ))}
@@ -222,7 +227,7 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
                   <button onClick={() => setLines([...lines, { ingredientId: activeIngredients[0]?.id ?? "", qty: "" }])}
                     className="btn btn-ghost mt-3">+ مكون</button>
                 </div>
-                <button disabled={pending || !qtyOk(r.yieldQty) || milliOf(r.yieldQty) <= 0 || !moneyOkOrEmpty(r.labour) || !moneyOkOrEmpty(r.packaging) || !moneyOkOrEmpty(r.overhead) || !pctOkOrEmpty(r.waste) || bpsOf(r.waste) > 10000 || lines.some((l) => !qtyOk(l.qty) || milliOf(l.qty) <= 0)} className={`${primary} self-start`}
+                <button disabled={pending || !qtyOk(r.yieldQty) || milliOf(r.yieldQty) <= 0 || !moneyOkOrEmpty(r.labour) || !moneyOkOrEmpty(r.packaging) || !moneyOkOrEmpty(r.overhead) || !pctOkOrEmpty(r.waste) || bpsOf(r.waste) > 10000 || lines.some((l) => !qtyOk(l.qty) || milliOf(l.qty) <= 0)} title={(pending || !qtyOk(r.yieldQty) || milliOf(r.yieldQty) <= 0 || !moneyOkOrEmpty(r.labour) || !moneyOkOrEmpty(r.packaging) || !moneyOkOrEmpty(r.overhead) || !pctOkOrEmpty(r.waste) || bpsOf(r.waste) > 10000 || lines.some((l) => !qtyOk(l.qty) || milliOf(l.qty) <= 0)) ? "كمّل البيانات المطلوبة الأول" : undefined} className={`${primary} self-start`}
                   onClick={() => catalogGate("إنشاء وصفة جديدة", (token) =>
                     run(() => recipeCreateAction({
                       productId: r.productId || noRecipe[0].id, batchLabel: r.label,
@@ -231,7 +236,9 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
                       packagingPiasters: piastersOf(r.packaging),
                       overheadPiasters: piastersOf(r.overhead),
                       expectedWasteBps: bpsOf(r.waste),
-                      lines: lines.map((l) => ({ ingredientId: l.ingredientId, qtyMilli: milliOf(l.qty) })),
+                      lines: lines.map((l) => l.ingredientId.startsWith("comp:")
+                        ? { componentProductId: l.ingredientId.slice(5), qtyMilli: milliOf(l.qty) }
+                        : { ingredientId: l.ingredientId, qtyMilli: milliOf(l.qty) }),
                       idempotencyKey: createKey.key, stepUpToken: token,
                     }), () => { createKey.rotate(); setR({ ...r, productId: "", yieldQty: "" }); setLines([{ ingredientId: activeIngredients[0]?.id ?? "", qty: "" }]); }),
                     { entityId: r.productId || noRecipe[0].id })}>
@@ -250,7 +257,7 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
               </F>
               <F label="تكلفة الوحدة (ج)"><input aria-label="تكلفة الوحدة (ج)" value={ing.cost} onChange={(e) => setIng({ ...ing, cost: e.target.value })} inputMode="decimal" className={moneyInp} placeholder="٠" /></F>
               <F label="حد أدنى للمخزون"><input aria-label="حد أدنى لمخزون الخامة" value={ing.min} onChange={(e) => setIng({ ...ing, min: e.target.value })} inputMode="decimal" className={inp} placeholder="٠" /></F>
-              <button disabled={pending || !ing.name.trim() || !moneyOk(ing.cost) || piastersOf(ing.cost) <= 0 || !qtyOkOrEmpty(ing.min)} className={primary}
+              <button disabled={pending || !ing.name.trim() || !moneyOk(ing.cost) || piastersOf(ing.cost) <= 0 || !qtyOkOrEmpty(ing.min)} title={(pending || !ing.name.trim() || !moneyOk(ing.cost) || piastersOf(ing.cost) <= 0 || !qtyOkOrEmpty(ing.min)) ? "كمّل البيانات المطلوبة الأول" : undefined} className={primary}
                 onClick={() => catalogGate("إنشاء خامة جديدة", (token) =>
                   run(() => ingredientCreateAction({ name: ing.name.trim(), baseUnit: ing.baseUnit,
                     costPiastersPerUnit: piastersOf(ing.cost),
@@ -265,7 +272,7 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
               <F label="اسم الفرع"><input aria-label="اسم الفرع" value={b.name} onChange={(e) => setB({ ...b, name: e.target.value })} className={inp} placeholder="مثال: شارع…" /></F>
               <F label="هدف اليوم (ج)"><input aria-label="هدف اليوم (ج)" value={b.target} onChange={(e) => setB({ ...b, target: e.target.value })} inputMode="decimal" className={moneyInp} placeholder="٠" /></F>
-              <button disabled={pending || !b.name.trim() || !moneyOkOrEmpty(b.target)} className={primary}
+              <button disabled={pending || !b.name.trim() || !moneyOkOrEmpty(b.target)} title={(pending || !b.name.trim() || !moneyOkOrEmpty(b.target)) ? "كمّل البيانات المطلوبة الأول" : undefined} className={primary}
                 onClick={() => catalogGate("إنشاء فرع جديد", (token) =>
                   run(() => branchCreateAction({ name: b.name, dailyTargetPiasters: piastersOf(b.target),
                     idempotencyKey: createKey.key, stepUpToken: token }),
@@ -278,7 +285,7 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
               <F label="اسم المورد"><input aria-label="اسم المورد" value={s.name} onChange={(e) => setS({ ...s, name: e.target.value })} className={inp} /></F>
               <F label="الموبايل"><input aria-label="الموبايل" value={s.phone} onChange={(e) => setS({ ...s, phone: e.target.value })} className={inp} placeholder="٠١٠٠…" inputMode="tel" /></F>
-              <button disabled={pending || !s.name.trim()} className={primary}
+              <button disabled={pending || !s.name.trim()} title={(pending || !s.name.trim()) ? "كمّل البيانات المطلوبة الأول" : undefined} className={primary}
                 onClick={() => catalogGate("إنشاء مورد جديد", (token) =>
                   run(() => supplierCreateAction({ name: s.name, phone: s.phone || undefined,
                     idempotencyKey: createKey.key, stepUpToken: token }),
@@ -298,7 +305,9 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
                       <td className="whitespace-nowrap">{egp(x.purchasedPiasters)} ج</td>
                       <td className="whitespace-nowrap">{egp(x.paidPiasters)} ج</td>
                       <td className="whitespace-nowrap font-bold">
-                        {x.duePiasters < 0 ? `لينا عنده ${egp(-x.duePiasters)} ج` : `${egp(x.duePiasters)} ج`}
+                        {x.duePiasters < 0 ? `لينا عنده ${egp(-x.duePiasters)} ج للاسترداد`
+                          : (x.advancePiasters ?? 0) > 0 ? `مقدمة ${egp(x.advancePiasters ?? 0)} ج على طلب`
+                          : `${egp(x.duePiasters)} ج`}
                       </td>
                       <td>
                         <div className="flex justify-end">
@@ -326,7 +335,7 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
                   </select>
                 </F>
                 <F label="فرع الدرج — للكاش">
-                  <select aria-label="فرع الدرج" value={pay.branchId} disabled={pay.method !== "CASH" || (!!data.user.branchId && data.user.role !== "OWNER")}
+                  <select aria-label="فرع الدرج" value={pay.branchId} disabled={pay.method !== "CASH" || (!!data.user.branchId && data.user.role !== "OWNER")} title={(pay.method !== "CASH" || (!!data.user.branchId && data.user.role !== "OWNER")) ? "كمّل البيانات المطلوبة الأول" : undefined}
                     onChange={(e) => setPay({ ...pay, branchId: e.target.value })} className={inp}>
                     {(data.user.branchId && data.user.role !== "OWNER"
                       ? data.branches.filter((b2) => b2.id === data.user.branchId)
@@ -334,7 +343,7 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
                   </select>
                 </F>
                 <F label="ملحوظة"><input aria-label="ملحوظة" value={pay.note} onChange={(e) => setPay({ ...pay, note: e.target.value })} className={inp} placeholder="دفعة من حساب…" /></F>
-                <button disabled={pending || !moneyOk(pay.amount) || piastersOf(pay.amount) <= 0 || !due || due.duePiasters === 0 || piastersOf(pay.amount) > Math.abs(due.duePiasters) || (pay.method === "CASH" && !pay.branchId)} className={primary}
+                <button disabled={pending || !moneyOk(pay.amount) || piastersOf(pay.amount) <= 0 || !due || due.duePiasters === 0 || piastersOf(pay.amount) > Math.abs(due.duePiasters) || (pay.method === "CASH" && !pay.branchId)} title={(pending || !moneyOk(pay.amount) || piastersOf(pay.amount) <= 0 || !due || due.duePiasters === 0 || piastersOf(pay.amount) > Math.abs(due.duePiasters) || (pay.method === "CASH" && !pay.branchId)) ? "كمّل البيانات المطلوبة الأول" : undefined} className={primary}
                   onClick={() => {
                     const amountPiasters = piastersOf(pay.amount);
                     const branchId = pay.method === "CASH" ? pay.branchId || undefined : undefined;
@@ -365,7 +374,9 @@ export default function Catalog({ data, notify }: { data: Snapshot; notify: Noti
               </div>
               {due && <p className="text-sm text-grey">{due.duePiasters < 0
                 ? <>لينا عند <span data-no-i18n>{due.name}</span> دلوقتي {egp(-due.duePiasters)} ج من مرتجع اتدفع تمنه — الاسترداد أكبر من كده بيترفض.</>
-                : <>المستحق لـ<span data-no-i18n>{due.name}</span> دلوقتي {egp(due.duePiasters)} ج — الدفع أكبر من المستحق بيترفض.</>}</p>}
+                : (due.advancePiasters ?? 0) > 0
+                  ? <>دفعنا لـ<span data-no-i18n>{due.name}</span> مقدمة {egp(due.advancePiasters ?? 0)} ج على طلب لسه ما استلمش — دي مش رصيد للاسترداد، هتتخصم لما الطلب يوصل.</>
+                  : <>المستحق لـ<span data-no-i18n>{due.name}</span> دلوقتي {egp(due.duePiasters)} ج — الدفع أكبر من المستحق بيترفض.</>}</p>}
             </div>
           )}
 
@@ -405,7 +416,8 @@ function CatalogEdit({ data, pending, run, gate, initialKind, initialId }: {
   useEffect(() => {
     if (kind === "product" && product) setForm({ name: product.name, category: product.category,
       price: String(product.pricePiasters / 100), shelf: String(product.shelfLifeDays),
-      min: String(product.minStockQtyMilli / 1000) });
+      min: String(product.minStockQtyMilli / 1000),
+      tare: String(product.tareGrams ?? 0) });
     else if (kind === "ingredient" && ingredient) setForm({ name: ingredient.name,
       cost: String(ingredient.costPiastersPerUnit / 100), min: String(ingredient.minStockQtyMilli / 1000) });
     else if (kind === "supplier" && supplier) setForm({ name: supplier.name, phone: supplier.phone ?? "" });
@@ -439,7 +451,8 @@ function CatalogEdit({ data, pending, run, gate, initialKind, initialId }: {
         name: form.name, category: form.category,
         pricePiasters: piastersOf(form.price),
         shelfLifeDays: parseNum(form.shelf),
-        minStockQtyMilli: milliOf(form.min), stepUpToken: token }));
+        minStockQtyMilli: milliOf(form.min),
+        tareGrams: Math.round(parseNum(form.tare ?? "0")), stepUpToken: token }));
       else if (kind === "ingredient") run(() => ingredientUpdateAction(currentId, {
         name: form.name, costPiastersPerUnit: piastersOf(form.cost),
         minStockQtyMilli: milliOf(form.min), stepUpToken: token }));
@@ -451,8 +464,11 @@ function CatalogEdit({ data, pending, run, gate, initialKind, initialId }: {
         packagingPiasters: piastersOf(form.packaging),
         overheadPiasters: piastersOf(form.overhead),
         expectedWasteBps: bpsOf(form.waste),
-        lines: recipe.lines.map((l) => ({ ingredientId: l.ingredientId,
-          qtyMilli: milliOf(form[`line:${l.ingredientId}`]) })),
+        lines: recipe.lines.map((l) => l.componentProductId
+          ? { componentProductId: l.componentProductId,
+              qtyMilli: milliOf(form[`line:${l.ingredientId}`]) }
+          : { ingredientId: l.ingredientId,
+              qtyMilli: milliOf(form[`line:${l.ingredientId}`]) }),
         stepUpToken: token }));
     }, { entityId: currentId });
   };
@@ -491,7 +507,8 @@ function CatalogEdit({ data, pending, run, gate, initialKind, initialId }: {
         </F>
         {kind === "product" && <>{field("اسم الصنف", "name")}{field("القسم", "category")}
           {field("السعر (ج)", "price", true)}{field("صلاحية (أيام)", "shelf", true)}
-          {field("حد أدنى للمخزون", "min", true)}</>}
+          {field("حد أدنى للمخزون", "min", true)}
+          {field("تارة العلبة (جرام)", "tare", true)}</>}
         {kind === "ingredient" && <>{field("اسم الخامة", "name")}
           {field("تكلفة الوحدة (ج)", "cost", true)}{field("حد أدنى للمخزون", "min", true)}</>}
         {kind === "supplier" && <>{field("اسم المورد", "name")}{field("الموبايل", "phone")}</>}
@@ -511,8 +528,8 @@ function CatalogEdit({ data, pending, run, gate, initialKind, initialId }: {
         <span className="text-sm text-grey">الإيقاف ما بيمسحش التاريخ</span>
       </div>
       <div className="flex flex-wrap gap-3">
-        <button disabled={pending || !currentId || formBad} onClick={save} className={primary}>احفظ التعديل</button>
-        <button disabled={pending || !currentId} onClick={toggleActive}
+        <button disabled={pending || !currentId || formBad} title={(pending || !currentId || formBad) ? "كمّل البيانات المطلوبة الأول" : undefined} onClick={save} className={primary}>احفظ التعديل</button>
+        <button disabled={pending || !currentId} title={(pending || !currentId) ? "كمّل البيانات المطلوبة الأول" : undefined} onClick={toggleActive}
           className={`btn btn-lg ${active ? "btn-danger" : "btn-ghost"}`}>
           {active ? "إيقاف" : "تفعيل"}</button>
       </div>

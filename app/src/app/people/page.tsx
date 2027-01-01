@@ -9,6 +9,6 @@ export const dynamic = "force-dynamic";
 export default async function Page() {
   const user = await requireUser();
   if (!["OWNER","ADMIN","CASHIER"].includes(user.role)) redirect(homeFor(user.role));
-  const data = await loadSnapshot(user);
+  const data = await loadSnapshot(user, { screen: "growth" });
   return <Shell data={data} screen="growth" />;
 }

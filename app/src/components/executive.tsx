@@ -8,11 +8,11 @@ import { Mic, Send, LayoutGrid } from "lucide-react";
 import type { Snapshot, WorkMessageDTO } from "@/lib/types";
 import { ar, egp, pct, qtyLabel } from "@/lib/format";
 import { pinDigits } from "./money-input";
-import { messageCreateAction, messageAckAction, messageDoneAction, verifyPinAction, transferApproveAction } from "@/app/actions";
+import { messageCreateAction, messageAckAction, messageDoneAction, messageEscalateAction, summaryMessageAction, verifyPinAction, transferApproveAction } from "@/app/actions";
 import { useAction } from "./use-action";
 import { PageHeader, Section, StatStrip, StatusBadge, RowMenu, MenuItem, Tabs, Empty } from "./ui";
 import { askRag, looksLikeRagQuestion, RagCitations } from "./rag-client";
-import { erxActions, erxBrief, erxExcellence } from "@/lib/domain/erx";
+import { erxActions, erxBrief, erxQueueSummary } from "@/lib/domain/erx";
 import type { RagCitation } from "@/lib/domain/rag";
 
 const KIND: Record<string,string> = { ANNOUNCE:"إعلان", TASK:"مهمة", REQUEST:"طلب", ALERT:"تنبيه", NOTE:"ملحوظة" };
@@ -47,9 +47,17 @@ function matchEntities<T extends { name: string }>(list: T[], q: string): T[] {
 }
 
 /** اللي مستني قرار المالك — مصدر واحد للبسيط والسؤال، عشان العدد ما يختلفش */
-export function decisionLines(data: Snapshot): {text:string;meta:string;screen:string;action:string;transferId?:string}[] {
+export function decisionLines(data: Snapshot): {text:string;meta:string;screen:string;sub?:string;action:string;transferId?:string;impactPiasters:number;impactBasis:string;lane:string;why:string}[] {
   /* ERX: طابور التنفيذ مرتّب بالأثر × الاستعجال — مصدر واحد للبسيط والسؤال */
-  return erxActions(data).map(a=>({text:a.text,meta:a.meta,screen:a.screen,action:a.action,transferId:a.transferId}));
+  return erxActions(data).map(a=>({text:a.text,meta:a.meta,screen:a.screen,sub:a.sub,action:a.action,transferId:a.transferId,impactPiasters:a.impactPiasters,impactBasis:a.impactBasis,lane:a.lane,why:a.why}));
+}
+/** ملخص طابور ERX الصادق بديل رقم تميّز التشغيل المخترع. */
+export function erxQueueLabel(data: Snapshot): string {
+  const q = erxQueueSummary(data);
+  if (!q.total) return "طابور التنفيذ فاضي";
+  return `طابور التنفيذ ${ar(q.total)}: دلوقتي ${ar(q.lanes.now)} · النهاردة ${ar(q.lanes.today)} · خطة ${ar(q.lanes.plan)}`
+    + (q.measuredImpactPiasters > 0 ? ` · أثر مقاس ${egp(q.measuredImpactPiasters)} ج على المحك` : "")
+    + (q.unmeasuredCount > 0 ? ` · ${ar(q.unmeasuredCount)} أثره غير مقاس` : "");
 }
 export function answerQuestion(data: Snapshot, q: string): string {
   const raw = q.trim(); if (!raw) return "";
@@ -96,8 +104,8 @@ function answerOne(data: Snapshot, q: string): string {
     return `عندك ${ar(open.length)} رسالة مفتوحة${urgent?`، منهم ${ar(urgent)} عاجلة`:""}. أحدثهم: «${open[open.length-1].title}»، وأقدمهم: «${open[0].title}»${data.meta.truncated.messages?" (القائمة مسقوفة — فيه أقدم في المراسلات)":""}.`;
   }
   if (has(/اهم حاجه|أهم حاجة|اعمل ايه دلوقتي|what matters most|next action/)) { const b=erxBrief(data);
-    return b.top.length ? `${b.headline} وبعدها ${b.top.slice(1).map(x=>x.text).join("، ")||"مفيش"}. تميّز التشغيل ${ar(b.excellence)} من ١٠٠.`
-      : "مفيش حاجة مستنية تنفيذ. تميّز التشغيل ١٠٠ من ١٠٠."; }
+    return b.top.length ? `${b.headline} وبعدها ${b.top.slice(1).map(x=>x.text).join("، ")||"مفيش"}. ${erxQueueLabel(data)}.`
+      : "مفيش حاجة مستنية تنفيذ. طابور التنفيذ فاضي."; }
   if (has(/مستني قراري|قراراتي|محتاج قراري|needs my decision|decisions waiting/)) { const d=decisionLines(data);
     return d.length ? `عندك ${ar(d.length)} قرار مستني: ${d.slice(0,4).map(x=>x.text).join("؛ ")}.${d.length>4?` ولسه ${ar(d.length-4)} تحت في «مستني قرارك».`:""}` : "مفيش حاجة مستنية قرارك. الدنيا نضيفة."; }
   if (has(/كلمني عن النهارده|ملخص|اخبار الشغل|briefing|summary of today|how is today/) && !branchHits.length && !productHits.length) {
@@ -122,15 +130,16 @@ function answerOne(data: Snapshot, q: string): string {
     return supplierHits.map(x=>x.duePiasters>0
       ? `علينا لـ${x.name} ${egp(x.duePiasters)} ج (مشتريات ${egp(x.purchasedPiasters)} ج، اتدفع ${egp(x.paidPiasters)} ج).`
       : x.duePiasters<0
-        ? `${x.name} ليه رصيد دائن عندنا ${egp(-x.duePiasters)} ج — دفعنا زيادة عن مشترياته.`
+        ? `${x.name} لينا عنده ${egp(-x.duePiasters)} ج قابلة للاسترداد — مرتجع اتدفع تمنه.`
         : `حساب ${x.name} خالص، مفيش مستحق.`).join(" ");
   }
   if (has(/موردين|ديون|علينا كام|suppliers?|what do we owe/)) {
     const due=data.ops.supplierBalances.filter(x=>x.duePiasters>0).sort((a,b)=>b.duePiasters-a.duePiasters);
     const credit=data.ops.supplierBalances.filter(x=>x.duePiasters<0);
+    const advance=data.ops.supplierBalances.filter(x=>(x.advancePiasters??0)>0);
     const total=due.reduce((a,x)=>a+x.duePiasters,0);
-    if (!due.length && !credit.length) return "مفيش مستحقات موردين مفتوحة. حساباتهم خالصة.";
-    return `${due.length?`علينا للموردين ${egp(total)} ج. أكبرهم: ${due.slice(0,3).map(x=>`${x.name} ${egp(x.duePiasters)} ج`).join("، ")}.`:"مفيش مستحق موردين."}${credit.length?` وفيه رصيد دائن لينا عند ${credit.map(x=>`${x.name} ${egp(-x.duePiasters)} ج`).join("، ")}.`:""}`; }
+    if (!due.length && !credit.length && !advance.length) return "مفيش مستحقات موردين مفتوحة. حساباتهم خالصة.";
+    return `${due.length?`علينا للموردين ${egp(total)} ج. أكبرهم: ${due.slice(0,3).map(x=>`${x.name} ${egp(x.duePiasters)} ج`).join("، ")}.`:"مفيش مستحق موردين."}${credit.length?` ولينا عند ${credit.map(x=>`${x.name} ${egp(-x.duePiasters)} ج`).join("، ")} قابلة للاسترداد.`:""}${advance.length?` ودفعات مقدمة على طلبات لسه ما استلمتش عند ${advance.map(x=>`${x.name} ${egp(x.advancePiasters??0)} ج`).join("، ")} — دي مش رصيد للاسترداد.`:""}`; }
   /* صنف بعينه: سعر/باقي/توقّع — والمكرر بالاسم يتعرض كله */
   if (productHits.length && has(/بكام|سعر|تمن|price|باقي|مخزون|عندنا|stock|left|توقع|بكره|forecast/)) {
     const branch = branchHits.length === 1 ? branchHits[0] : null;
@@ -222,22 +231,25 @@ function answerOne(data: Snapshot, q: string): string {
 const closeMenus = () =>
   document.querySelectorAll("details[open]").forEach((d) => d.removeAttribute("open"));
 
-export default function Executive({ data, notify, go, mode, onSwitch, refresh, headerExtra }: {
-  data: Snapshot; notify:(m:string,e?:boolean)=>void; go:(s:string)=>void;
-  mode:"simple"|"full"; onSwitch:(m:"simple"|"full")=>void; refresh?:()=>void; headerExtra?:ReactNode;
+export default function Executive({ data, notify, go, mode, onSwitch, refresh, headerExtra, customerPresent }: {
+  data: Snapshot; notify:(m:string,e?:boolean)=>void; go:(s:string,sub?:string)=>void;
+  mode:"simple"|"full"; onSwitch:(m:"simple"|"full")=>void; refresh?:()=>void; headerExtra?:ReactNode; customerPresent?:boolean;
 }) {
   const { locale } = useI18n(); const en = locale==="en";
   const privileged = data.user.role==="OWNER" || data.user.role==="ADMIN";
   const canDone = (m:WorkMessageDTO)=> privileged || m.assigneeId===data.user.id || m.createdById===data.user.id;
   const [q,setQ]=useState(""); const [ans,setAns]=useState(""); const [listening,setListening]=useState(false);
   const [citations,setCitations]=useState<RagCitation[]>([]);
+  const [ragOptions,setRagOptions]=useState<string[]>([]);
   const [kind,setKind]=useState("TASK"); const [priority,setPriority]=useState("NORMAL");
   const [title,setTitle]=useState(""); const [body,setBody]=useState("");
   const [branchId,setBranchId]=useState(privileged ? "" : (data.user.branchId ?? "")); const [assigneeId,setAssigneeId]=useState("");
   const [channel,setChannel]=useState("ALL");
+  const [msgQ,setMsgQ]=useState(""); const [archive,setArchive]=useState(false);
+  const [linked,setLinked]=useState(""); const [attach,setAttach]=useState<{name:string;data:string}|null>(null);
   const [showAllDecisions,setShowAllDecisions]=useState(false);
   const [showAllMsgs,setShowAllMsgs]=useState(false);
-  const [msgsShown,setMsgsShown]=useState(8);
+  const [msgsShown,setMsgsShown]=useState(9);
   const [fullTab,setFullTab]=useState<"msgs"|"compose"|"rules">("msgs");
   const [approveId,setApproveId]=useState<string|null>(null); const [approvePin,setApprovePin]=useState("");
   const approveTransfer=(id:string)=>run(async()=>{
@@ -247,17 +259,21 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
   },()=>{ setApproveId(null); setApprovePin(""); refresh?.(); });
   const { pending: busy, run } = useAction(notify);
   const open = data.messages.filter(m=>m.status!=="DONE");
-  const shown = channel==="ALL" ? data.messages : data.messages.filter(m=>m.channel===channel);
+  const shown = (channel==="ALL" ? data.messages : data.messages.filter(m=>m.channel===channel))
+    .filter(m=>archive ? m.status==="DONE" : m.status!=="DONE")
+    .filter(m=>!msgQ.trim() || normSearch(`${m.title} ${m.body} ${m.createdByName} ${m.linkedLabel ?? ""}`).includes(normSearch(msgQ)));
   const decisions = useMemo(()=>decisionLines(data),[data]);
   const best = [...data.owner.rows].sort((a,b)=>b.salesPiasters-a.salesPiasters)[0];
   /* المواضيع المعروفة بتتجاوب محليًا من الـsnapshot زي ما هي؛ سؤال
      وصفة/خامة/عميل/مساعدة أو سؤال المحلي ما عرفوش بيروح للـRAG على
      الخادم ويرجع بمصادره. */
   const askGen=useRef(0);
+  const shown0=(a:string)=>en?translateText(a):a;
   const ask=async(text=q):Promise<string>=>{
     // سؤال أحدث يبطل اللي قبله: إجابة بطيئة ما تدهسش إجابة سؤال
     // اتسأل بعدها ولا تتقال بصوت على إنها جوابه
     const gen=++askGen.current;
+    if(customerPresent){ const a=shown0("زبون واقف — الأرقام الداخلية مقفولة من الشاشة والصوت لحد ما يتقفل بالرقم السري"); setAns(a); setCitations([]); return a; }
     const local=answerQuestion(data,text);
     const localMiss=local.startsWith("اسألني عن:");
     // عميل/طلب توصيل شغل RAG (بيانات كيان بعينه) — المحلي ما بيجاوبهمش،
@@ -267,10 +283,12 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
         && !/تورت|cake/i.test(text));
     const shown=(a:string)=>en?translateText(a):a;
     if(!ragQ && !localMiss){ const a=shown(local); setAns(a); setCitations([]); return a; }
-    const rag=await askRag(text,en?"en":"ar");
+    const rag=await askRag(text,en?"en":"ar",customerPresent);
     if(gen!==askGen.current) return "";
     if(rag && rag.status!=="unknown"){ const a=shown(rag.answer);
-      setAns(a); setCitations(rag.citations); return a; }
+      setAns(a); setCitations(rag.citations);
+      setRagOptions(rag.status==="ambiguous" ? rag.options ?? [] : []);
+      return a; }
     if(rag && localMiss){ const a=shown(rag.answer); setAns(a); setCitations([]); return a; }
     const a=shown(local); setAns(a); setCitations([]); return a;
   };
@@ -295,35 +313,96 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
     r.onerror=()=>{setListening(false); if(!followUp) notify("ما سمعتكش كويس — جرّب تاني أو اكتب سؤالك",true);};
     r.onend=()=>setListening(false); setListening(true);
     try{ r.start(); }catch{ setListening(false); } };
-  const send=()=>run(()=>messageCreateAction({kind,priority,title,body,branchId:branchId||undefined,assigneeId:assigneeId||undefined}),()=>{setTitle("");setBody("");setChannel(!privileged?"ALL":kind==="ANNOUNCE"?"ALL":branchId?"BRANCH":"MANAGEMENT");setFullTab("msgs");});
+  const send=()=>{ const [linkedType,linkedId]=linked?linked.split(":"):[]; 
+    run(()=>messageCreateAction({kind,priority,title,body,branchId:branchId||undefined,assigneeId:assigneeId||undefined,
+      linkedType:linkedType||undefined,linkedId:linkedId||undefined,
+      attachmentName:attach?.name,attachmentData:attach?.data}),
+    ()=>{setTitle("");setBody("");setLinked("");setAttach(null);setArchive(false);
+      setChannel(!privileged?"ALL":kind==="ANNOUNCE"?"ALL":branchId?"BRANCH":"MANAGEMENT");setFullTab("msgs");}); };
+  const TEMPLATES:{label:string;kind:string;priority:string;title:string;body:string;toFactory?:boolean}[]=[
+    {label:"نقص صنف",kind:"REQUEST",priority:"URGENT",title:"نقص صنف في الفرع",body:"الصنف قرب يخلص عندنا — محتاجين تحويل النهاردة.",toFactory:true},
+    {label:"طلب تحويل",kind:"REQUEST",priority:"NORMAL",title:"طلب تحويل من المصنع",body:"محتاجين تحويل للأصناف الناقصة قبل ذروة البيع.",toFactory:true},
+    {label:"عطل جهاز",kind:"ALERT",priority:"URGENT",title:"عطل جهاز في الفرع",body:"في جهاز واقف وبيأثر على الشغل — محتاج صيانة أو بديل."},
+    {label:"جودة صنف",kind:"ALERT",priority:"NORMAL",title:"ملاحظة جودة على صنف",body:"في صنف جودته مش زي المعتاد — راجعوا التشغيلة.",toFactory:true},
+    {label:"تورتة مستعجلة",kind:"REQUEST",priority:"URGENT",title:"تورتة مستعجلة",body:"طلب تورتة ميعاده قرب — أكدوا التجهيز والتسليم.",toFactory:true},
+  ];
+  const applyTemplate=(tpl:typeof TEMPLATES[number])=>{
+    setKind(tpl.kind); setPriority(tpl.priority); setTitle(tpl.title); setBody(tpl.body);
+    const factory=data.branches.find(b=>b.kind==="FACTORY");
+    if(tpl.toFactory && factory && data.user.role!=="FACTORY") setBranchId(factory.id);
+    else if(!privileged && data.user.branchId) setBranchId(data.user.branchId);
+  };
+  const pickPhoto=(f:File)=>{
+    const img=new Image(); const url=URL.createObjectURL(f);
+    img.onload=()=>{ const scale=Math.min(1,900/Math.max(img.width,img.height));
+      const c=document.createElement("canvas");
+      c.width=Math.round(img.width*scale); c.height=Math.round(img.height*scale);
+      c.getContext("2d")?.drawImage(img,0,0,c.width,c.height);
+      URL.revokeObjectURL(url);
+      setAttach({name:f.name,data:c.toDataURL("image/jpeg",0.72)}); };
+    img.onerror=()=>notify("الصورة ما اتقرتش — جرّب صورة تانية",true);
+    img.src=url;
+  };
 
-  const metaOf=(m:WorkMessageDTO)=>
-    `${KIND[m.kind]} · ${m.branchName??CH[m.channel]} · من ${m.createdByName}${m.assigneeName?` · المسؤول ${m.assigneeName}`:""}${m.ackedByName?` · شافها ${m.ackedByName}`:""}`;
+  const metaOf=(m:WorkMessageDTO)=>[
+    KIND[m.kind], m.branchName??CH[m.channel], `من ${m.createdByName}`,
+    ...(m.assigneeName?[`المسؤول ${m.assigneeName}`]:[]),
+    ...(m.ackedByName?[`شافها ${m.ackedByName}`]:[]),
+  ];
 
   /** صف رسالة واحد للبسيط والمراسلات: أكشن رئيسي واحد (خلصت، أو
    *  شفتها لو ما يقدرش يقفلها) والباقي في ⋯. */
-  const msgRow=(m:WorkMessageDTO, withBody:boolean)=>{
+  const msgRow=(m:WorkMessageDTO, withBody:boolean, card=false)=>{
     const done=m.status==="DONE", acked=m.status==="ACKED";
+    const urgent=m.priority==="URGENT" && !done;
     const primaryDone=!done && canDone(m);
     return (
-    <li key={m.id} id={`exec-msg-${m.id}`} className="py-3">
-      <div className="flex items-start gap-3">
-        <div className="flex-1 min-w-0">
-          <p data-no-i18n className="font-semibold leading-snug">{m.title}</p>
-          {withBody && <p data-no-i18n className="text-sm text-grey mt-0.5 leading-relaxed">{m.body}</p>}
-          <p className="text-sm text-grey mt-0.5">{metaOf(m)}</p>
+    <li key={m.id} id={`exec-msg-${m.id}`}
+      className={card ? "card p-4 flex" : "py-4"}>
+      <div className="flex items-start gap-3 flex-1 min-w-0">
+        <div className="flex-1 min-w-0 flex flex-col">
+          <div className="flex flex-wrap items-center gap-2">
+            <p data-no-i18n className="font-bold leading-snug">{ar(m.title)}</p>
+            {urgent && <StatusBadge tone="danger">عاجلة</StatusBadge>}
+            {m.escalatedAt && !done && <StatusBadge tone="danger">مصعّدة للإدارة</StatusBadge>}
+            {urgent && !m.escalatedAt && m.status==="OPEN" && Date.now()-new Date(m.createdAt).getTime()>30*60000 &&
+              <StatusBadge tone="warn">ما اتشافتش من نص ساعة</StatusBadge>}
+            {acked && <StatusBadge tone="success">شفتها</StatusBadge>}
+            {done && <StatusBadge>اتقفلت</StatusBadge>}
+            {!done && !acked && !urgent && <StatusBadge tone="info">مفتوحة</StatusBadge>}
+          </div>
+          {withBody && <p data-no-i18n className="text-sm text-grey mt-1.5 leading-relaxed">{ar(m.body)}</p>}
+          {withBody && m.linkedLabel && (
+            <button className="btn btn-quiet btn-sm mt-2 self-start"
+              onClick={()=>go(m.linkedType==="SALE"?"pos":m.linkedType==="TRANSFER"?"branches":"cakes")}>
+              {ar(m.linkedLabel)}
+            </button>)}
+          {withBody && m.hasAttachment && (
+            <a href={`/api/messages/${m.id}/attachment`} target="_blank" rel="noreferrer"
+              className="mt-2 self-start block">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={`/api/messages/${m.id}/attachment`}
+                alt={m.attachmentName ?? "مرفق الرسالة"}
+                className="max-w-full max-h-64 rounded-lg border border-hairline" />
+            </a>)}
+          <div className={`flex flex-wrap gap-1.5 ${card ? "mt-auto pt-3" : "mt-2.5"}`}>
+            {metaOf(m).map((chip)=>(
+              <span key={chip} className="badge">{ar(chip)}</span>
+            ))}
+          </div>
         </div>
-        {m.priority==="URGENT" && !done && <StatusBadge tone="danger">عاجلة</StatusBadge>}
-        {acked && <StatusBadge tone="success">شفتها</StatusBadge>}
-        {done
-          ? <StatusBadge tone="success">اتقفلت</StatusBadge>
+        {done ? null
           : primaryDone
-            ? <button disabled={busy} className="btn btn-ghost btn-sm shrink-0"
+            ? <button disabled={busy} title={(busy) ? "بيتنفذ دلوقتي" : undefined} className="btn btn-ghost btn-sm shrink-0"
                 onClick={()=>run(()=>messageDoneAction(m.id))}>خلصت</button>
             : m.status==="OPEN"
-              ? <button disabled={busy} className="btn btn-ghost btn-sm shrink-0"
+              ? <button disabled={busy} title={(busy) ? "بيتنفذ دلوقتي" : undefined} className="btn btn-ghost btn-sm shrink-0"
                   onClick={()=>run(()=>messageAckAction(m.id))}>شفتها</button>
               : null}
+        {!done && urgent && !m.escalatedAt && m.status==="OPEN" &&
+          Date.now()-new Date(m.createdAt).getTime()>30*60000 && (
+          <button disabled={busy} title={(busy) ? "بيتنفذ دلوقتي" : undefined} className="btn btn-ghost btn-sm shrink-0"
+            onClick={()=>run(()=>messageEscalateAction(m.id))}>صعّدها</button>)}
         {!done && primaryDone && m.status==="OPEN" && (
           <span className="shrink-0">
             <RowMenu label={`أكشنز رسالة ${m.title}`}>
@@ -344,22 +423,27 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
         actions={<>
           {headerExtra}
           <button onClick={()=>onSwitch("full")} className="btn btn-ghost btn-sm">
-            <LayoutGrid size={16}/> شوف كل حاجة
+            <LayoutGrid size={16}/> كل الرسائل
           </button>
         </>} />
 
       <StatStrip items={[
-        { label: "مبيعات الفترة", value: `${egp(data.owner.monthSalesPiasters)} ج` },
-        { label: "مبيعات اليوم", value: `${egp(data.branchDay.reduce((a,b)=>a+b.salesPiasters,0))} ج` },
-        { label: "فواتير اليوم", value: ar(data.branchDay.reduce((a,b)=>a+b.invoices,0)) },
-        { label: "هامش الفترة", value: pct(data.owner.monthSalesPiasters?((data.owner.monthSalesPiasters-data.owner.monthCostPiasters)/data.owner.monthSalesPiasters)*100:0) },
-        { label: "الأدراج", value: `${egp(data.owner.drawerCashPiasters)} ج` },
+        { label: "مبيعات الفترة", value: `${egp(data.owner.monthSalesPiasters)} ج`,
+          sub: `متوسط ${egp(Math.round(data.owner.monthSalesPiasters / Math.max(data.owner.daily.length, 1) / 100) * 100)} ج/يوم` },
+        { label: "مبيعات اليوم", value: `${egp(data.branchDay.reduce((a,b)=>a+b.salesPiasters,0))} ج`,
+          sub: `${ar(data.branchDay.filter((b) => b.salesPiasters > 0).length)} فرع باع` },
+        { label: "فواتير اليوم", value: ar(data.branchDay.reduce((a,b)=>a+b.invoices,0)),
+          sub: data.branchDay.reduce((a,b)=>a+b.invoices,0) ? `متوسط الفاتورة ${egp(Math.round(data.branchDay.reduce((a,b)=>a+b.salesPiasters,0) / Math.max(data.branchDay.reduce((a,b)=>a+b.invoices,0), 1)))} ج` : "لسه مفيش فواتير" },
+        { label: "هامش الفترة", value: pct(data.owner.monthSalesPiasters?((data.owner.monthSalesPiasters-data.owner.monthCostPiasters)/data.owner.monthSalesPiasters)*100:0),
+          sub: `تكلفة ${egp(Math.round(data.owner.monthCostPiasters / 100) * 100)} ج` },
+        { label: "الأدراج", value: `${egp(data.owner.drawerCashPiasters)} ج`,
+          sub: `${ar(data.shifts.filter((s) => s.status === "OPEN").length)} وردية مفتوحة` },
       ]} />
 
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-3 items-start">
         <div className="flex flex-col gap-3 min-w-0">
           <Section title={`مستني قرارك${decisions.length ? ` · ${ar(decisions.length)}` : ""}`}
-            sub={`تميّز التشغيل ${ar(erxExcellence(data).score)} من ١٠٠ · ورديات مفتوحة ${ar(data.shifts.filter(s=>s.status==="OPEN").length)}`}>
+            sub={`${erxQueueLabel(data)} · ورديات مفتوحة ${ar(data.shifts.filter(s=>s.status==="OPEN").length)}`}>
             {decisions.length ? (
               <ul className="divide-y divide-hairline">
                 {(showAllDecisions ? decisions : decisions.slice(0,3)).map((d,i)=>(
@@ -367,13 +451,21 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
                     <div className="flex items-center gap-3">
                       <div className="flex-1 min-w-0">
                         <p className="font-semibold leading-snug">{d.text}</p>
-                        <p className="text-sm text-grey">{d.meta}</p>
+                        <p className="text-sm text-grey">{d.meta}{d.why && d.why !== d.meta ? ` · ${d.why}` : ""}</p>
                       </div>
+                      <span className="hidden sm:block">
+                        <StatusBadge tone={d.lane === "now" ? "danger" : d.lane === "today" ? "warn" : "info"}>
+                          {d.lane === "now" ? "دلوقتي" : d.lane === "today" ? "النهاردة" : "خطة"}
+                        </StatusBadge>
+                      </span>
+                      {d.impactBasis === "measured" && d.impactPiasters > 0
+                        ? <span className="font-black whitespace-nowrap">{egp(d.impactPiasters)} ج</span>
+                        : <StatusBadge tone="muted">أثر غير مقاس</StatusBadge>}
                       <button className={`btn btn-sm shrink-0 ${i===0 ? "btn-primary" : "btn-ghost"}`}
                         aria-expanded={d.transferId ? approveId===d.transferId : undefined}
                         aria-controls={d.transferId ? `exec-approve-${d.transferId}` : undefined}
                         onClick={()=>{ if(d.transferId){ setApproveId(approveId===d.transferId?null:d.transferId); setApprovePin(""); }
-                          else { onSwitch("full"); go(d.screen); } }}>
+                          else { go(d.screen, d.sub); } }}>
                         {d.action}
                       </button>
                     </div>
@@ -385,7 +477,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
                           onKeyDown={e=>e.key==="Enter"&&approvePin.length>=4&&approveTransfer(d.transferId!)}
                           placeholder="الرقم السري" aria-label="الرقم السري لاعتماد التحويل"
                           className="w-44 text-center font-bold tracking-[.3em]"/>
-                        <button disabled={busy||approvePin.length<4} className="btn btn-primary btn-sm"
+                        <button disabled={busy||approvePin.length<4} title={(busy||approvePin.length<4) ? "كمّل البيانات المطلوبة الأول" : undefined} className="btn btn-primary btn-sm"
                           onClick={()=>approveTransfer(d.transferId!)}>أكّد الاعتماد</button>
                       </div>)}
                   </li>))}
@@ -406,11 +498,15 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
                 : "")}
             </p>
             <RagCitations citations={citations} locale={en?"en":"ar"}/>
+            {ragOptions.length>0 && <div className="flex flex-wrap gap-2 mt-3">
+              {ragOptions.map((o)=>(<button key={o} className="btn btn-ghost min-h-11"
+                onClick={()=>{ setRagOptions([]); void ask(o); }}>{o}</button>))}
+            </div>}
             <div className="flex flex-wrap items-center gap-1.5 mt-3">
               <span className="text-sm text-grey">اسأل عن:</span>
               {["كلمني عن النهاردة","إيه اللي مستني قراري؟","مين ما قفلش ورديته؟","التحويلات المستنية إيه؟","خطة بكرة؟","الهالك كام في كل فرع؟","وصفة البسبوسة فيها إيه؟"].map((s)=>(
                 <button key={s} onClick={()=>{setQ(s);ask(s);}}
-                  className="btn btn-quiet btn-sm !min-h-[34px]">{s}</button>
+                  className="btn btn-quiet btn-sm">{s}</button>
               ))}
             </div>
             <div className="flex flex-wrap gap-2 mt-3">
@@ -467,8 +563,31 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
   const openIn = (c:string)=> c==="ALL" ? open.length
     : data.messages.filter(m=>m.channel===c && m.status!=="DONE").length;
 
+  const urgentOpen = open.filter(m=>m.priority==="URGENT").length;
+  const ackedCount = data.messages.filter(m=>m.status==="ACKED").length;
+  const doneCount = data.messages.filter(m=>m.status==="DONE").length;
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
+      <PageHeader title="الرسائل"
+        sub={`${channelSub} · ${ar(open.length)} مفتوحة${urgentOpen ? ` · ${ar(urgentOpen)} عاجلة` : ""}`}
+        actions={<>
+          {privileged && (
+            <button onClick={()=>onSwitch("simple")} className="btn btn-ghost btn-sm">
+              ارجع للبسيط
+            </button>
+          )}
+          <button className="btn btn-ghost btn-sm"
+            onClick={()=>{ if("Notification" in window) void Notification.requestPermission()
+              .then(p=>notify(p==="granted"?"إشعارات العاجل شغالة":"الإشعارات مقفولة من المتصفح"));
+              else notify("المتصفح ده مش بيدعم الإشعارات",true); }}>
+            إشعارات العاجل
+          </button>
+          <button className="btn btn-primary btn-sm"
+            onClick={()=>{ setFullTab("compose");
+              setTimeout(()=>document.getElementById("msg-title")?.focus(),60); }}>
+            اكتب رسالة
+          </button>
+        </>} />
       <Tabs value={fullTab} onChange={setFullTab} options={[
         { value: "msgs", label: "الرسايل", count: open.length || undefined },
         { value: "compose", label: "رسالة جديدة" },
@@ -476,44 +595,49 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
       ]} />
 
       {fullTab==="msgs" && (<>
-        <div className="flex flex-wrap items-center gap-3">
-          <Tabs value={channel} onChange={(c)=>{ setChannel(c); setMsgsShown(8); }}
-            options={channels.map(([c,label])=>({
-              value: c, label, count: openIn(c) || undefined }))} />
-          {privileged && (
-            <button onClick={()=>onSwitch("simple")} className="btn btn-ghost btn-sm ms-auto">
-              ارجع للبسيط
-            </button>
-          )}
+        <StatStrip items={[
+          { label: "مفتوحة", value: ar(open.length), sub: "لسه ما اتقفلتش" },
+          { label: "عاجلة", value: ar(urgentOpen), sub: urgentOpen ? "محتاجة تصرف دلوقتي" : "مفيش عاجل",
+            tone: urgentOpen ? "danger" : undefined },
+          { label: "شافها ومستنية تقفل", value: ar(ackedCount), sub: "اتشافت ولسه مفتوحة" },
+          { label: "اتقفلت", value: ar(doneCount), sub: "خلصت واتقفلت" },
+        ]} />
+        <div className="flex flex-wrap items-center gap-2">
+          <input value={msgQ} onChange={e=>{setMsgQ(e.target.value);setMsgsShown(9);}}
+            placeholder="دوّر في الرسايل…" aria-label="بحث في الرسايل"
+            className="flex-1 min-w-[min(220px,100%)]"/>
+          <Tabs value={archive?"archive":"open"} onChange={(v)=>{setArchive(v==="archive");setMsgsShown(9);}}
+            options={[{value:"open",label:"المفتوحة"},{value:"archive",label:"الأرشيف",count:doneCount||undefined}]}/>
+          {privileged && <button disabled={busy} title={(busy) ? "بيتنفذ دلوقتي" : undefined} className="btn btn-ghost btn-sm"
+            onClick={()=>run(()=>summaryMessageAction({kind:"MORNING"}))}>الملخص الصباحي</button>}
+          <button disabled={busy} title={(busy) ? "بيتنفذ دلوقتي" : undefined} className="btn btn-ghost btn-sm"
+            onClick={()=>run(()=>summaryMessageAction({kind:"CLOSE",
+              branchId:data.user.branchId ?? data.branches.find(b=>b.kind==="SHOP")?.id}))}>
+            تقرير قفل اليوم</button>
         </div>
-        <p className="text-sm text-grey -mt-2">
-          {channelSub} · مفتوحة <b className="text-ink">{ar(open.length)}</b>
-          {" "}· عاجلة <b className="text-ink">{ar(open.filter(m=>m.priority==="URGENT").length)}</b>
-          {" "}· شافها ومستنية تقفل <b className="text-ink">{ar(data.messages.filter(m=>m.status==="ACKED").length)}</b>
-          {" "}· اتقفلت <b className="text-ink">{ar(data.messages.filter(m=>m.status==="DONE").length)}</b>
-        </p>
+        <Tabs value={channel} onChange={(c)=>{ setChannel(c); setMsgsShown(9); }}
+          options={channels.map(([c,label])=>({
+            value: c, label, count: openIn(c) || undefined }))} />
 
-        <Section title={channelName}
-          sub={`آخر ${ar(shown.length)} رسالة · ${ar(openIn(channel))} مفتوحة`}
-          actions={
-            <button className="btn btn-primary btn-sm"
-              onClick={()=>{ setFullTab("compose");
-                setTimeout(()=>document.getElementById("msg-title")?.focus(),60); }}>
-              اكتب رسالة…
-            </button>
-          }>
+        <section aria-label={channelName}>
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-3">
+            <h2 className="display text-lg font-bold">{channelName}</h2>
+            <p className="text-sm text-grey">
+              {archive ? `${ar(shown.length)} رسالة مقفولة في الأرشيف` : `آخر ${ar(shown.length)} رسالة · ${ar(openIn(channel))} مفتوحة`}</p>
+          </div>
           {shown.length ? (
-            <ul id="exec-messages" className="divide-y divide-hairline">
-              {shown.slice(0,msgsShown).map((m)=>msgRow(m,true))}
+            <ul id="exec-messages"
+              className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 items-stretch">
+              {shown.slice(0,msgsShown).map((m)=>msgRow(m,true,true))}
             </ul>
-          ) : <Empty>لسه مفيش رسايل هنا.</Empty>}
+          ) : <div className="card"><Empty>{msgQ ? "مفيش رسالة بالكلمة دي." : archive ? "الأرشيف فاضي." : "لسه مفيش رسايل هنا."}</Empty></div>}
           {shown.length>msgsShown && (
-            <button className="btn btn-quiet btn-sm mt-2"
-              onClick={()=>setMsgsShown(v=>v+8)}>
+            <button className="btn btn-quiet btn-sm mt-3"
+              onClick={()=>setMsgsShown(v=>v+9)}>
               شوف الباقي — لسه {ar(shown.length-msgsShown)}
             </button>
           )}
-        </Section>
+        </section>
       </>)}
 
       {fullTab==="rules" && (
@@ -533,6 +657,12 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
 
       {fullTab==="compose" && (
         <Section title="رسالة جديدة">
+          <div className="flex flex-wrap items-center gap-1.5 mb-4">
+            <span className="text-sm text-grey">قالب بدوسة:</span>
+            {TEMPLATES.map(tpl=>(
+              <button key={tpl.label} onClick={()=>applyTemplate(tpl)}
+                className="btn btn-quiet btn-sm">{tpl.label}</button>))}
+          </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {([["نوع الرسالة",kind,setKind,Object.entries(KIND).filter(([k])=>privileged||k!=="ANNOUNCE")],
               ["الأولوية",priority,setPriority,[["NORMAL","عادية"],["URGENT","عاجلة"]]],
@@ -551,6 +681,25 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
               <input id="msg-title" value={title} onChange={e=>setTitle(e.target.value)}
                 placeholder="العنوان في سطر" aria-label="عنوان الرسالة" className="w-full"/>
             </label>
+            <label className="block min-w-0">
+              <span className="block text-sm font-semibold text-grey mb-1.5">ربط بفاتورة / تحويل / تورتة</span>
+              <select aria-label="ربط الرسالة" value={linked} onChange={e=>setLinked(e.target.value)} className="w-full">
+                <option value="">من غير ربط</option>
+                {data.recentSales.slice(0,15).map(s=><option key={s.id} value={`SALE:${s.id}`}>فاتورة {s.code}</option>)}
+                {data.transfers.slice(0,15).map(s=><option key={s.id} value={`TRANSFER:${s.id}`}>تحويل {s.code}</option>)}
+                {data.cakes.slice(0,15).map(s=><option key={s.id} value={`CAKE:${s.id}`}>تورتة {s.code} · {s.customerName}</option>)}
+              </select>
+            </label>
+            <label className="block min-w-0">
+              <span className="block text-sm font-semibold text-grey mb-1.5">صورة مرفقة (عطل / استلام)</span>
+              <span className="btn btn-ghost w-full justify-center cursor-pointer">
+                {attach ? "غيّر الصورة" : "اختار صورة"}
+                <input type="file" accept="image/*" aria-label="صورة مرفقة" className="sr-only"
+                  onChange={e=>{const f=e.target.files?.[0]; if(f) pickPhoto(f);}}/>
+              </span>
+              {attach && <span className="block text-sm text-grey mt-1.5">{attach.name} — هتتبعت مع الرسالة
+                <button className="btn btn-quiet btn-sm ms-2" onClick={()=>setAttach(null)}>شيلها</button></span>}
+            </label>
             <label className="block min-w-0 md:col-span-2">
               <span className="block text-sm font-semibold text-grey mb-1.5">المطلوب</span>
               <textarea value={body} onChange={e=>setBody(e.target.value)}
@@ -558,7 +707,7 @@ export default function Executive({ data, notify, go, mode, onSwitch, refresh, h
                 className="w-full resize-none"/>
             </label>
           </div>
-          <button disabled={busy} onClick={send} className="btn btn-primary mt-4">
+          <button disabled={busy || !title.trim() || !body.trim()} title={(busy || !title.trim() || !body.trim()) ? "كمّل البيانات المطلوبة الأول" : undefined} onClick={send} className="btn btn-primary mt-4">
             <Send size={16}/> ابعت جوه السيستم
           </button>
         </Section>

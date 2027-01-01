@@ -13,7 +13,7 @@ export default function Loading() {
         </div>
       </section>
       <section className="px-6 sm:px-10 py-10 flex flex-col justify-center" aria-hidden>
-        <div className="h-[44px] w-2/3 rounded-[3px] bg-panel2 animate-pulse" />
+        <div className="h-[44px] w-2/3 rounded-lg bg-panel2 animate-pulse" />
         <div className="facts mt-8">
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className="fact">
@@ -22,7 +22,7 @@ export default function Loading() {
             </div>
           ))}
         </div>
-        <div className="mt-8 h-[64px] w-56 rounded-[3px] bg-peachsoft animate-pulse" />
+        <div className="mt-8 h-[64px] w-56 rounded-lg bg-peachsoft animate-pulse" />
       </section>
     </div>
   );

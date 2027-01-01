@@ -5,9 +5,9 @@
  *  واحد والباقي في قائمة ⋯، و«إنهاء خدمة» جوه القائمة مع تأكيد. */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { GrowthPayrollEmployeeDTO, Snapshot } from "@/lib/types";
-import { ar, egp, parseNum, unitLabel } from "@/lib/format";
+import { ar, egp, parseNum, unitLabel, pct } from "@/lib/format";
 import { PinGate, daysLabel, useIdempotencyKey } from "./shared";
-import { Section, StatStrip, StatusBadge, DataTable, RowMenu, MenuItem, Tabs } from "./ui";
+import { PageHeader, Section, StatStrip, StatusBadge, DataTable, RowMenu, MenuItem, Tabs, DatePicker } from "./ui";
 import {
   attendanceMarkAction, payrollPayAction, deliveryCreateAction, deliveryAdvanceAction,
   loyaltyRedeemAction, employeeCreateAction,
@@ -57,7 +57,7 @@ function Facts({ items }: { items: [string, ReactNode, boolean?][] }) {
   );
 }
 
-type Tab = "people" | "delivery" | "loyalty" | "eta";
+type Tab = "people" | "delivery" | "loyalty"; // ETA مكانها الحسابات بس
 
 export default function Growth({ data, notify }: { data: Snapshot; notify: Notify }) {
   const { pending, run } = useAction(notify);
@@ -68,7 +68,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
   useEffect(() => {
     const fromHash = () => {
       const t = location.hash.split("/")[1] as Tab | undefined;
-      if (t && ["people", "delivery", "loyalty", "eta"].includes(t) && (canPeople || (t !== "people" && t !== "eta"))) setTabState(t);
+      if (t && ["people", "delivery", "loyalty"].includes(t) && (canPeople || t !== "people")) setTabState(t);
     };
     fromHash(); window.addEventListener("hashchange", fromHash);
     return () => window.removeEventListener("hashchange", fromHash);
@@ -116,6 +116,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
   };
   const custKey = useIdempotencyKey();
   const returnKey = useIdempotencyKey();
+  const deliveryAdvanceKey = useIdempotencyKey();
   const [returnId, setReturnId] = useState<string | null>(null);
   const [returnReason, setReturnReason] = useState("");
   const [redeemId, setRedeemId] = useState<string | null>(null);
@@ -183,7 +184,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
   const deliveryKey = useRef("");
   if (!deliveryKey.current) deliveryKey.current = crypto.randomUUID();
 
-  const { payroll, delivery, loyalty, eta } = data.growth;
+  const { payroll, delivery, loyalty } = data.growth;
   const people = fetchedPeople ?? payroll.employees;
   const present = payroll.presentToday;
   const unmarked = payroll.unmarkedToday;
@@ -202,11 +203,6 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
   const customers = loyalty.customers;
   const pointsOut = loyalty.pointsOut;
 
-  const setting = (k: string) => data.settings.find((s) => s.key === k)?.value ?? "";
-  const etaReady = Boolean(setting("eta.taxId") && setting("eta.branchCode")
-    && setting("eta.activityCode") && setting("eta.cert") === "1"
-    && setting("eta.itemCodes") === "1"
-    && setting("eta.governate") && setting("eta.regionCity"));
 
   const markAttendance = (p: (typeof people)[number], value: string) =>
     run(() => attendanceMarkAction(p.id, value, {
@@ -226,34 +222,45 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
     { value: "people" as Tab, label: "الموظفون والمرتبات", count: unmarked || undefined },
     { value: "delivery" as Tab, label: "التوصيل", count: delivery.openCount || undefined },
     { value: "loyalty" as Tab, label: "الولاء والعملاء" },
-    { value: "eta" as Tab, label: "الفاتورة الإلكترونية", count: eta.failed || undefined },
-  ]).filter((t) => canPeople || (t.value !== "people" && t.value !== "eta"));
+  ]).filter((t) => canPeople || t.value !== "people");
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
+      <PageHeader title="الناس والولاء"
+        sub={canPeople
+          ? `${ar(present)} حاضر من ${ar(payroll.totalEmployees)} · مرتبات مستحقة ${egp(payrollDue)} ج`
+          : `${ar(delivery.openCount)} طلب توصيل مفتوح`}
+        actions={canPeople
+          ? <button className="btn btn-primary btn-sm"
+              aria-expanded={peopleForm === "employee"} aria-controls="growth-employee-form"
+              onClick={() => { setTab("people");
+                setPeopleForm(peopleForm === "employee" ? null : "employee"); }}>
+              {peopleForm === "employee" ? "اقفل" : "موظف جديد"}</button>
+          : <button className="btn btn-primary btn-sm"
+              onClick={() => setTab("delivery")}>طلبات التوصيل</button>} />
       <Tabs value={tab} options={tabOptions} onChange={setTab} />
 
       {tab === "people" && (<>
         <StatStrip items={[
-          { label: "حاضرين النهاردة", value: `${ar(present)} من ${ar(payroll.totalEmployees)}` },
-          { label: "لسه ما اتسجلش", value: ar(unmarked), tone: unmarked > 0 ? "warn" : undefined },
-          { label: `مرتبات مستحقة · ${payroll.periodLabel}`, value: `${egp(payrollDue)} ج` },
-          { label: "اتصرف منها", value: `${egp(payroll.totalPaidPiasters)} ج` },
+          { label: "حاضرين النهاردة", value: `${ar(present)} من ${ar(payroll.totalEmployees)}`,
+            sub: payroll.totalEmployees ? pct((present / payroll.totalEmployees) * 100) : undefined },
+          { label: "لسه ما اتسجلش", value: ar(unmarked), sub: unmarked ? "سجّل حضورهم أو غيابهم" : "كله متسجل", tone: unmarked > 0 ? "warn" : undefined },
+          { label: `مرتبات مستحقة · ${payroll.periodLabel}`, value: `${egp(payrollDue)} ج`,
+            sub: `الإجمالي ${egp(payroll.totalNetPiasters)} ج` },
+          { label: "اتصرف منها", value: `${egp(payroll.totalPaidPiasters)} ج`,
+            sub: payroll.totalNetPiasters ? pct((payroll.totalPaidPiasters / payroll.totalNetPiasters) * 100) : undefined },
         ]} />
 
         <Section title="الموظفون"
           actions={<>
             {firstDue ? (
-              <button disabled={pending} className="btn btn-primary btn-sm"
+              <button disabled={pending} title={(pending) ? "بيتنفذ دلوقتي" : undefined} className="btn btn-primary btn-sm"
                 onClick={() => { moneyKey.rotate(); setPayConfirm(firstDue.id); scrollToRow(`growth-pay-${firstDue.id}`); }}>
                 {pending ? "بيشتغل…" : <>اصرف <span data-no-i18n>{firstDue.name}</span> — {egp(dueOf(firstDue))} ج</>}
               </button>
             ) : payrollDue > 0
               ? <span className="text-sm text-grey">في مستحق بره القائمة المعروضة</span>
               : <span className="text-sm text-grey">المرتبات خالصة</span>}
-            <button aria-expanded={peopleForm === "employee"} aria-controls="growth-employee-form"
-              onClick={() => setPeopleForm(peopleForm === "employee" ? null : "employee")}
-              className="btn btn-ghost btn-sm">موظف جديد</button>
             <button aria-expanded={peopleForm === "advance"} aria-controls="growth-advance-form"
               onClick={() => setPeopleForm(peopleForm === "advance" ? null : "advance")}
               className="btn btn-ghost btn-sm">سلفة جديدة</button>
@@ -272,8 +279,8 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                 onChange={(e) => { setEmpSearch(e.target.value); setPeopleShown(30); }} />
             </Field>
             <Field label="يوم الحضور">
-              <input type="date" lang="ar-EG" dir="auto" value={attDate} max={todayCairo} className="w-full"
-                onChange={(e) => setAttDate(e.target.value || todayCairo)} />
+              <DatePicker value={attDate} max={todayCairo} ariaLabel="يوم الحضور"
+                onChange={(iso) => setAttDate(iso || todayCairo)} />
             </Field>
             <Field label="تأخير (دقيقة)">
               <input value={attLate} inputMode="numeric" placeholder="٠" className="w-full"
@@ -325,12 +332,11 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                     onChange={(e) => setEmp({ ...emp, phone: e.target.value })} />
                 </Field>
                 <Field label="تاريخ التعيين">
-                  <input type="date" lang="ar-EG" dir="auto" value={emp.hiredAt} max={todayCairo}
-                    aria-label="تاريخ التعيين" className="w-full"
-                    onChange={(e) => setEmp({ ...emp, hiredAt: e.target.value })} />
+                  <DatePicker value={emp.hiredAt} max={todayCairo} ariaLabel="تاريخ التعيين" allowEmpty
+                    onChange={(iso) => setEmp({ ...emp, hiredAt: iso })} />
                 </Field>
               </div>
-              <button disabled={pending || !emp.name.trim() || !emp.role.trim() || !moneyOk(emp.monthly) || piastersOf(emp.monthly) <= 0 || (emp.hiredAt !== "" && emp.hiredAt > todayCairo)}
+              <button disabled={pending || !emp.name.trim() || !emp.role.trim() || !moneyOk(emp.monthly) || piastersOf(emp.monthly) <= 0 || (emp.hiredAt !== "" && emp.hiredAt > todayCairo)} title={(pending || !emp.name.trim() || !emp.role.trim() || !moneyOk(emp.monthly) || piastersOf(emp.monthly) <= 0 || (emp.hiredAt !== "" && emp.hiredAt > todayCairo)) ? "كمّل البيانات المطلوبة الأول" : undefined}
                 onClick={() => setGate({ title: "إنشاء موظف جديد", action: "users", exec: (token) => run(() => employeeCreateAction({
                   name: emp.name.trim(), role: emp.role.trim(),
                   branchId: emp.branchId || undefined,
@@ -363,7 +369,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                   </Field>
                 </div>
               </div>
-              <button disabled={pending || !(adv.employeeId || people[0]?.id) || !moneyOk(adv.amount) || piastersOf(adv.amount) <= 0}
+              <button disabled={pending || !(adv.employeeId || people[0]?.id) || !moneyOk(adv.amount) || piastersOf(adv.amount) <= 0} title={(pending || !(adv.employeeId || people[0]?.id) || !moneyOk(adv.amount) || piastersOf(adv.amount) <= 0) ? "كمّل البيانات المطلوبة الأول" : undefined}
                 onClick={() => {
                   const employeeId = adv.employeeId || people[0].id;
                   const amountPiasters = piastersOf(adv.amount);
@@ -419,12 +425,12 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                   </td>
                   <td className="whitespace-nowrap">
                     {p.active !== false && !marked && (
-                      <button disabled={pending || !minutesOk(attLate) || !minutesOk(attOver)}
-                        className="btn btn-primary btn-sm"
+                      <button disabled={pending || !minutesOk(attLate) || !minutesOk(attOver)} title={(pending || !minutesOk(attLate) || !minutesOk(attOver)) ? "كمّل البيانات المطلوبة الأول" : undefined}
+                        className="btn btn-ghost btn-sm"
                         onClick={() => markAttendance(p, "PRESENT")}>حاضر</button>
                     )}
                     {p.active === false && dueOf(p) > 0 && payConfirm !== p.id && (
-                      <button disabled={pending} className="btn btn-primary btn-sm"
+                      <button disabled={pending} title={(pending) ? "بيتنفذ دلوقتي" : undefined} className="btn btn-primary btn-sm"
                         onClick={() => { moneyKey.rotate(); setPayConfirm(p.id); }}>اصرف</button>
                     )}
                   </td>
@@ -500,7 +506,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                       {payConfirm === p.id && dueOf(p) > 0 && (
                         <div className="flex flex-wrap items-center gap-3 py-2">
                           <span className="font-semibold">اصرف {egp(dueOf(p))} ج لـ<span data-no-i18n>{p.name}</span>؟</span>
-                          <button autoFocus disabled={pending} className="btn btn-primary btn-sm"
+                          <button autoFocus disabled={pending} title={(pending) ? "بيتنفذ دلوقتي" : undefined} className="btn btn-primary btn-sm"
                             onClick={() => setGate({ title: `صرف مرتب ${p.name}`, action: "payroll",
                               binding: { entityId: p.id },
                               exec: (token) => run(() => payrollPayAction(p.id,
@@ -509,14 +515,14 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                                   if (fetchedPeople) void loadPeople(empSearch, attDate); }) })}>
                             {pending ? "بيصرف…" : "أكّد الصرف"}
                           </button>
-                          <button disabled={pending} className="btn btn-quiet btn-sm"
+                          <button disabled={pending} title={(pending) ? "بيتنفذ دلوقتي" : undefined} className="btn btn-quiet btn-sm"
                             onClick={() => setPayConfirm(null)}>إلغاء</button>
                         </div>
                       )}
                       {terminateConfirm === p.id && (
                         <div className="flex flex-wrap items-center gap-3 py-2">
                           <span className="font-semibold text-danger">إنهاء خدمة <span data-no-i18n>{p.name}</span>؟ المرتب الأخير المستحق يفضل باين لحد ما يتصرف.</span>
-                          <button autoFocus disabled={pending} className="btn btn-danger btn-sm"
+                          <button autoFocus disabled={pending} title={(pending) ? "بيتنفذ دلوقتي" : undefined} className="btn btn-danger btn-sm"
                             onClick={() => setGate({ title: `إنهاء خدمة ${p.name}`, action: "users",
                               binding: { entityId: p.id },
                               exec: (token) => run(() => employeeTerminateAction(p.id, token),
@@ -524,7 +530,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                                   if (fetchedPeople) void loadPeople(empSearch, attDate); }) })}>
                             أكّد إنهاء الخدمة
                           </button>
-                          <button disabled={pending} className="btn btn-quiet btn-sm"
+                          <button disabled={pending} title={(pending) ? "بيتنفذ دلوقتي" : undefined} className="btn btn-quiet btn-sm"
                             onClick={() => setTerminateConfirm(null)}>إلغاء</button>
                         </div>
                       )}
@@ -564,7 +570,8 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                           </div>
                           <div className="flex gap-2 mt-4">
                             <button disabled={pending || !editEmp.name.trim() || !editEmp.role.trim()
-                                || !moneyOk(editEmp.monthly) || piastersOf(editEmp.monthly) <= 0}
+                                || !moneyOk(editEmp.monthly) || piastersOf(editEmp.monthly) <= 0} title={(pending || !editEmp.name.trim() || !editEmp.role.trim()
+                                || !moneyOk(editEmp.monthly) || piastersOf(editEmp.monthly) <= 0) ? "كمّل البيانات المطلوبة الأول" : undefined}
                               onClick={() => setGate({ title: `تعديل موظف ${p.name}`, action: "users",
                                 binding: { entityId: p.id },
                                 exec: (token) => run(() => employeeUpdateAction(p.id, {
@@ -576,7 +583,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                                   () => { setEditEmpId(null);
                                     if (fetchedPeople) void loadPeople(empSearch, attDate); }) })}
                               className="btn btn-primary btn-sm">احفظ التعديل</button>
-                            <button disabled={pending} className="btn btn-quiet btn-sm"
+                            <button disabled={pending} title={(pending) ? "بيتنفذ دلوقتي" : undefined} className="btn btn-quiet btn-sm"
                               onClick={() => setEditEmpId(null)}>إلغاء</button>
                           </div>
                         </div>
@@ -594,13 +601,13 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
             </button>
           )}
           {empCursor && (
-            <button disabled={empLoading} className="btn btn-ghost btn-sm mt-3 w-full"
+            <button disabled={empLoading} title={(empLoading) ? "بيتنفذ دلوقتي" : undefined} className="btn btn-ghost btn-sm mt-3 w-full"
               onClick={() => void loadPeople(empSearch, attDate, empCursor, true)}>
               {empLoading ? "بيجيب…" : `عرض المزيد من الموظفين — معروض ${ar(people.length)} من ${ar(empTotal ?? people.length)}`}
             </button>
           )}
           {!fetchedPeople && payroll.totalEmployees > people.length && (
-            <button disabled={empLoading} className="btn btn-ghost btn-sm mt-3 w-full"
+            <button disabled={empLoading} title={(empLoading) ? "بيتنفذ دلوقتي" : undefined} className="btn btn-ghost btn-sm mt-3 w-full"
               onClick={() => void loadPeople(empSearch, attDate)}>
               {empLoading ? "بيجيب…" : "عرض كل الموظفين بصفحات"}
             </button>
@@ -610,9 +617,9 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
 
       {tab === "delivery" && (<>
         <StatStrip items={[
-          { label: "طلبات مفتوحة", value: ar(delivery.openCount) },
-          { label: "قيمة المفتوح", value: `${egp(delivery.openValuePiasters)} ج` },
-          { label: "توصيل النهاردة", value: `${egp(delivery.todayRevenuePiasters)} ج` },
+          { label: "طلبات مفتوحة", value: ar(delivery.openCount), sub: delivery.openCount ? "لسه ما اتسلمتش" : "مفيش طلبات مفتوحة" },
+          { label: "قيمة المفتوح", value: `${egp(delivery.openValuePiasters)} ج`, sub: "لسه بره المحل" },
+          { label: "توصيل النهاردة", value: `${egp(delivery.todayRevenuePiasters)} ج`, sub: "اتسلّم واتقبض" },
         ]} />
 
         <Section title="طلبات التوصيل"
@@ -655,7 +662,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                         <input aria-label={`كمية صنف ${ar(i + 1)} (${pr ? unitLabel(pr.sellBy) : "قطعة"})`}
                           value={l.qty} inputMode="decimal" placeholder="٠" className="w-28"
                           onChange={(e) => setDLines(dLines.map((x, j) => j === i ? { ...x, qty: e.target.value } : x))} />
-                        <button type="button" disabled={dLines.length === 1}
+                        <button type="button" disabled={dLines.length === 1} title={(dLines.length === 1) ? "كمّل البيانات المطلوبة الأول" : undefined}
                           onClick={() => setDLines(dLines.filter((_, j) => j !== i))}
                           className="btn btn-quiet btn-sm !text-danger">شيل</button>
                       </div>
@@ -667,7 +674,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                   </button>
                 </div>
                 <Field label="من فرع">
-                  <select value={form.branchId} disabled={data.user.role === "CASHIER"} className="w-full"
+                  <select value={form.branchId} disabled={data.user.role === "CASHIER"} title={(data.user.role === "CASHIER") ? "كمّل البيانات المطلوبة الأول" : undefined} className="w-full"
                     onChange={(e) => setForm({ ...form, branchId: e.target.value })}>
                     {shops.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                   </select>
@@ -695,7 +702,10 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                 disabled={pending || !form.customerName.trim() || !form.phone.trim() || !form.address.trim()
                   || !form.branchId || !moneyOkOrEmpty(form.fee) || !moneyOkOrEmpty(form.prepaid)
                   || piastersOf(form.prepaid) > formTotal
-                  || dLines.some((l) => !l.productId || !qtyOk(l.qty) || milliOf(l.qty) <= 0)}
+                  || dLines.some((l) => !l.productId || !qtyOk(l.qty) || milliOf(l.qty) <= 0)} title={(pending || !form.customerName.trim() || !form.phone.trim() || !form.address.trim()
+                  || !form.branchId || !moneyOkOrEmpty(form.fee) || !moneyOkOrEmpty(form.prepaid)
+                  || piastersOf(form.prepaid) > formTotal
+                  || dLines.some((l) => !l.productId || !qtyOk(l.qty) || milliOf(l.qty) <= 0)) ? "كمّل البيانات المطلوبة الأول" : undefined}
                 onClick={() => run(
                   () => deliveryCreateAction({
                     customerName: form.customerName.trim(), phone: form.phone.trim(),
@@ -731,7 +741,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                     <span className="block text-sm text-grey">{ar(o.code)} · {o.branchName}</span>
                   </td>
                   <td>
-                    <span data-no-i18n>{o.address}</span>
+                    <span data-no-i18n>{ar(o.address)}</span>
                     <span className="block text-sm text-grey">
                       <b dir="ltr" data-no-i18n>{ar(o.phone)}</b> · {PAY[o.paymentMethod] ?? o.paymentMethod}
                     </span>
@@ -745,12 +755,16 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                     {st.next && (
                       <button disabled={pending || (o.status === "OUT_FOR_DELIVERY"
                           && (!moneyOkOrEmpty(collected[o.id] ?? "0")
-                            || piastersOf(collected[o.id] ?? String(due / 100)) > due))}
+                            || piastersOf(collected[o.id] ?? String(due / 100)) > due))} title={(pending || (o.status === "OUT_FOR_DELIVERY"
+                          && (!moneyOkOrEmpty(collected[o.id] ?? "0")
+                            || piastersOf(collected[o.id] ?? String(due / 100)) > due))) ? "كمّل البيانات المطلوبة الأول" : undefined}
                         className="btn btn-primary btn-sm"
                         onClick={() => run(() => deliveryAdvanceAction(o.id,
-                          o.status === "OUT_FOR_DELIVERY"
-                            ? { collectedPiasters: piastersOf(collected[o.id] ?? String(due / 100)) }
-                            : undefined))}>
+                          { expectedStatus: o.status, idempotencyKey: deliveryAdvanceKey.key,
+                            ...(o.status === "OUT_FOR_DELIVERY"
+                              ? { collectedPiasters: piastersOf(collected[o.id] ?? String(due / 100)) }
+                              : {}) }),
+                          () => deliveryAdvanceKey.rotate())}>
                         {st.next}
                       </button>
                     )}
@@ -800,12 +814,12 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                                 onChange={(e) => setCancelReason(e.target.value)} />
                             </Field>
                           </div>
-                          <button disabled={pending} className="btn btn-danger btn-sm"
+                          <button disabled={pending} title={(pending) ? "بيتنفذ دلوقتي" : undefined} className="btn btn-danger btn-sm"
                             onClick={() => run(() => deliveryCancelAction(o.id, cancelReason.trim() || undefined),
                               () => { setCancelId(null); setCancelReason(""); })}>
                             {pending ? "بيلغي…" : "أكّد الإلغاء"}
                           </button>
-                          <button disabled={pending} className="btn btn-quiet btn-sm"
+                          <button disabled={pending} title={(pending) ? "بيتنفذ دلوقتي" : undefined} className="btn btn-quiet btn-sm"
                             onClick={() => setCancelId(null)}>رجوع</button>
                         </div>
                       )}
@@ -836,7 +850,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                       <span data-no-i18n className="font-semibold">{o.customerName}</span>
                       <span className="block text-sm text-grey">{ar(o.code)} · {o.branchName}</span>
                     </td>
-                    <td><span data-no-i18n>{o.address}</span></td>
+                    <td><span data-no-i18n>{ar(o.address)}</span></td>
                     <td><StatusBadge tone={st.tone}>{st.label}</StatusBadge></td>
                     <td className="whitespace-nowrap"><b>{egp(o.totalPiasters)} ج</b>
                       {(o.shortPiasters ?? 0) > 0 && (
@@ -880,7 +894,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                               طريقة الرد — نفس طريقة القبض: <b className="text-ink">{PAY[o.paymentMethod] ?? o.paymentMethod}</b>
                               {" "}· هيترد المدفوع <b className="text-ink">{egp(o.paidPiasters ?? o.totalPiasters)} ج</b>
                             </div>
-                            <button disabled={pending || !returnReason.trim()} className="btn btn-danger btn-sm"
+                            <button disabled={pending || !returnReason.trim()} title={(pending || !returnReason.trim()) ? "كمّل البيانات المطلوبة الأول" : undefined} className="btn btn-danger btn-sm"
                               onClick={() => {
                                 const binding = { entityId: o.id, amountPiasters: o.paidPiasters ?? o.totalPiasters,
                                   payloadHash: managerApprovalHash("delivery.return", {
@@ -900,7 +914,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                               }}>
                               {pending ? "بيرجّع…" : "أكّد المرتجع"}
                             </button>
-                            <button disabled={pending} className="btn btn-quiet btn-sm"
+                            <button disabled={pending} title={(pending) ? "بيتنفذ دلوقتي" : undefined} className="btn btn-quiet btn-sm"
                               onClick={() => setReturnId(null)}>رجوع</button>
                           </div>
                         )}
@@ -916,16 +930,16 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
 
       {tab === "loyalty" && (<>
         <StatStrip items={[
-          { label: "نقط لسه مع الزباين", value: ar(pointsOut) },
-          { label: "قيمتها عند الاستبدال", value: `${egp(pointsOut * 50)} ج` },
-          { label: "زباين الولاء", value: ar(loyalty.customerCount) },
-          { label: "نقط اتبدلت لحد دلوقتي", value: ar(loyalty.pointsRedeemed) },
+          { label: "نقط لسه مع الزباين", value: ar(pointsOut), sub: "التزام على المحل" },
+          { label: "قيمتها عند الاستبدال", value: `${egp(pointsOut * 50)} ج`, sub: "النقطة بخمسين قرش" },
+          { label: "زباين الولاء", value: ar(loyalty.customerCount), sub: "ليهم نقط أو زيارات" },
+          { label: "نقط اتبدلت لحد دلوقتي", value: ar(loyalty.pointsRedeemed), sub: `بقيمة ${egp(loyalty.pointsRedeemed * 50)} ج` },
         ]} />
 
         <Section title="العملاء"
           actions={<>
             {customers[0] && customers[0].points > 0 ? (
-              <button disabled={pending} className="btn btn-primary btn-sm"
+              <button disabled={pending} title={(pending) ? "بيتنفذ دلوقتي" : undefined} className="btn btn-primary btn-sm"
                 onClick={() => { setRedeemId(customers[0].id); setRedeemPts(""); scrollToRow(`growth-redeem-${customers[0].id}`); }}>
                 بدّل نقط <span data-no-i18n>{customers[0].name}</span>
               </button>
@@ -958,7 +972,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                   </select>
                 </Field>
               </div>
-              <button disabled={pending || !cust.name.trim() || !cust.phone.trim()}
+              <button disabled={pending || !cust.name.trim() || !cust.phone.trim()} title={(pending || !cust.name.trim() || !cust.phone.trim()) ? "كمّل البيانات المطلوبة الأول" : undefined}
                 onClick={() => run(() => customerCreateAction({
                   name: cust.name.trim(), phone: cust.phone.trim(),
                   address: cust.address.trim() || undefined, branchId: cust.branchId || undefined,
@@ -984,7 +998,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                   <span className="block text-sm text-grey">= {egp(c.points * 50)} ج</span>
                 </td>
                 <td className="whitespace-nowrap">
-                  <button disabled={pending || c.points <= 0}
+                  <button disabled={pending || c.points <= 0} title={(pending || c.points <= 0) ? "كمّل البيانات المطلوبة الأول" : undefined}
                     aria-expanded={redeemId === c.id} aria-controls={`growth-redeem-form-${c.id}`}
                     className="btn btn-ghost btn-sm"
                     onClick={() => { setRedeemId(redeemId === c.id ? null : c.id); setRedeemPts(""); }}>
@@ -1004,7 +1018,7 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
                         </Field>
                       </div>
                       <button
-                        disabled={pending || !intOk(redeemPts) || parseNum(redeemPts) <= 0 || parseNum(redeemPts) > c.points}
+                        disabled={pending || !intOk(redeemPts) || parseNum(redeemPts) <= 0 || parseNum(redeemPts) > c.points} title={(pending || !intOk(redeemPts) || parseNum(redeemPts) <= 0 || parseNum(redeemPts) > c.points) ? "كمّل البيانات المطلوبة الأول" : undefined}
                         onClick={() => run(
                           () => loyaltyRedeemAction(c.id, parseNum(redeemPts), moneyKey.key),
                           () => { setRedeemId(null); setRedeemPts(""); moneyKey.rotate(); },
@@ -1033,24 +1047,6 @@ export default function Growth({ data, notify }: { data: Snapshot; notify: Notif
               شوف الباقي — لسه {ar(customers.length - custShown)}
             </button>
           )}
-        </Section>
-      </>)}
-
-      {tab === "eta" && (<>
-        <StatStrip items={[
-          { label: "الحالة", value: etaReady ? "مهيأة" : "غير مهيأة",
-            tone: etaReady ? "success" : "warn" },
-          { label: "في الطابور", value: ar(eta.queued) },
-          { label: "جاهزة للإرسال", value: ar(eta.ready) },
-          { label: "اتبعتت", value: ar(eta.submitted) },
-          { label: "فشلت", value: ar(eta.failed), tone: eta.failed > 0 ? "danger" : undefined },
-        ]} />
-        <Section title="الفاتورة الإلكترونية"
-          sub="بيانات التسجيل وطابور الإرسال والمستندات في المحاسبة — مكان واحد.">
-          <button className="btn btn-primary btn-sm"
-            onClick={() => { location.hash = "#accounting/eta"; }}>
-            افتحها في المحاسبة
-          </button>
         </Section>
       </>)}
 

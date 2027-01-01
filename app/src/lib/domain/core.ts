@@ -231,6 +231,7 @@ export interface QueuedSale {
   idempotencyKey: string; branchId: string; paymentMethod: string;
   paidPiasters: number; clientCreatedAt: string;
   discountBps?: number; discountApproved?: boolean; discountManagerId?: string;
+  markdownBps?: number; markdownReason?: string;
   customerId?: string; heldInvoiceId?: string;
   payments?: { method: string; amountPiasters: number }[];
   lines: { productId: string; qtyMilli: number; unitPricePiasters?: number }[];
@@ -248,7 +249,8 @@ export function canonicalSaleText(s: QueuedSale): string {
   return ["v2", s.idempotencyKey, s.branchId, s.paymentMethod, s.paidPiasters,
     s.clientCreatedAt, lines, s.prevHash ?? "GENESIS", s.discountBps ?? 0, payments,
     s.customerId ?? "", s.discountApproved ? "1" : "0", s.discountManagerId ?? "",
-    s.deviceKeyId ?? "", s.queuedBy ?? "", s.heldInvoiceId ?? ""].join("|");
+    s.deviceKeyId ?? "", s.queuedBy ?? "", s.heldInvoiceId ?? "",
+    s.markdownBps ?? 0, s.markdownReason ?? ""].join("|");
 }
 /** دمج الطابور: نفس المفتاح ما يتكررش، والأقدم يتبعت الأول. */
 export function enqueueSale(queue: QueuedSale[], sale: QueuedSale): QueuedSale[] {

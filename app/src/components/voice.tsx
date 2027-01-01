@@ -11,17 +11,21 @@ import {
   parseVoice, VOICE_EXAMPLES_BY_ROLE, customerSafe, roleCan,
   type VoiceIntent, type VoiceItem,
 } from "@/lib/domain/voice";
-import { verifyPinAction, productionAction, transferApproveAction, transferCreateAction, cakeAdvanceAction, messageCreateAction, transferReceiveAction, wasteAction, cakeCollectAction } from "@/app/actions";
+import { verifyPinAction, productionAction, transferApproveAction, transferCreateAction, cakeAdvanceAction, messageCreateAction, transferReceiveAction, wasteAction, cakeCollectAction,
+  approveDecisionPlanAction, createPurchaseOrderAction, receivePurchaseOrderAction,
+  stockoutAction, countStartAction, countLineAction, countApproveAction,
+  planOverrideAction, messageAckAction, messageDoneAction, attendanceMarkAction,
+  deliveryAdvanceAction, expenseAction, executeDecisionPlanLineAction } from "@/app/actions";
 export interface PosVoiceAction {
-  type: "hold" | "recall" | "remove" | "discount" | "undo-add";
-  heldId?: string; productId?: string; pct?: number;
+  type: "hold" | "recall" | "remove" | "discount" | "undo-add" | "markdown";
+  heldId?: string; productId?: string; pct?: number; reason?: string;
   items?: { productId: string; qtyMilli: number }[];
 }
 import { useI18n, translateText } from "@/lib/i18n";
 import { askRag, RagCitations } from "./rag-client";
 import type { RagCitation } from "@/lib/domain/rag";
 import { useIdempotencyKey } from "./shared";
-import { erxActions, erxBrief } from "@/lib/domain/erx";
+import { erxActions, erxBrief, erxQueueSummary } from "@/lib/domain/erx";
 import { milliOf, pinDigits, qtyOk } from "./money-input";
 
 type SRAlt = { transcript: string };
@@ -34,7 +38,8 @@ type SR = {
 };
 const speak = (text: string, en = false, onDone?: () => void) => {
   try {
-    const u = new SpeechSynthesisUtterance(en ? translateText(text) : text);
+    const clean = text.replace(/\[[٠-٩0-9]+\]/g, ""); // مراجع [١] ما تتقراش حرفيًا
+    const u = new SpeechSynthesisUtterance(en ? translateText(clean) : clean);
     u.lang = en ? "en-US" : "ar-EG"; u.rate = 1.02;
     const v = speechSynthesis.getVoices().find((x) => x.lang.toLowerCase().startsWith(en ? "en" : "ar"));
     if (v) u.voice = v;
@@ -50,17 +55,22 @@ interface Resolved {
   detail: string; transferId?: string; cakeId?: string; recipeId?: string; branchId?: string;
   productId?: string; qtyMilli?: number; heldId?: string;
   posItems?: { productId: string; name: string; qtyMilli: number }[];
+  entityId?: string; supplierId?: string;
+  lines?: { ingredientId: string; qtyMilli: number }[];
 }
 /** شاشات كل دور — مراية تنقّل الهيكل، عشان الرفض يحصل قبل التأكيد مش بعده */
 const SCREEN_ROLES: Record<string, string[] | null> = {
   today: null, pos: ["OWNER", "ADMIN", "CASHIER"], production: ["OWNER", "ADMIN", "FACTORY"],
   branches: null, cakes: null, inventory: null, shifts: ["OWNER", "ADMIN", "CASHIER"],
   executive: null, owner: ["OWNER", "ADMIN"], accounting: ["OWNER", "ADMIN"], settings: ["OWNER", "ADMIN"],
+  catalog: ["OWNER", "ADMIN"], growth: ["OWNER", "ADMIN", "CASHIER"], simple: ["OWNER", "ADMIN"],
 };
 const CAKE_NEXT_LABEL: Record<string, string> = { NEW: "يبدأ التحضير", PREP: "تبقى جاهزة للاستلام" };
 
-export default function VoiceControl({ data, go, posAdd, posAction, notify, refresh }: {
-  data: Snapshot; dark: boolean; go: (s: string) => void;
+export default function VoiceControl({ data, go, posAdd, posAction, notify, refresh, screen, customerPresent, onCustomerPresent }: {
+  data: Snapshot; dark: boolean; screen?: string; go: (s: string) => void;
+  customerPresent?: boolean;
+  onCustomerPresent?: (on: boolean) => void;
   posAdd: (productId: string, qtyMilli: number) => void;
   posAction: (a: PosVoiceAction) => void;
   notify: (m: string, e?: boolean) => void; refresh: () => void;
@@ -76,7 +86,12 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
   const voiceKey = useIdempotencyKey();
   const [answer, setAnswer] = useState(""); const [pin, setPin] = useState("");
   const [citations, setCitations] = useState<RagCitation[]>([]);
-  const [customer, setCustomer] = useState(isCashier); // الكاشير بس اللي زبون واقف جنبه افتراضيًا
+  const [customerLocal, setCustomerLocal] = useState(isCashier);
+  // حالة shell واحدة: صوت وبسيط وإشعارات على نفس المفتاح
+  const customer = customerPresent ?? customerLocal;
+  const setCustomer = (on: boolean) => {
+    if (onCustomerPresent) onCustomerPresent(on); else setCustomerLocal(on);
+  };
   const [supported, setSupported] = useState(false);
   const [micError, setMicError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -268,9 +283,13 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
     switch (topic) {
       case "next-action": {
         const b = erxBrief(data);
+        const q = erxQueueSummary(data);
+        const queue = q.total
+          ? `طابور التنفيذ ${ar(q.total)}: دلوقتي ${ar(q.lanes.now)}، النهاردة ${ar(q.lanes.today)}، خطة ${ar(q.lanes.plan)}${q.measuredImpactPiasters > 0 ? `، أثر مقاس ${egp(q.measuredImpactPiasters)} جنيه على المحك` : ""}${q.unmeasuredCount > 0 ? `، و${ar(q.unmeasuredCount)} أثره غير مقاس` : ""}.`
+          : "طابور التنفيذ فاضي.";
         return b.top.length
-          ? `${b.headline} وبعدها ${b.top.slice(1).map((x) => x.text).join("، ") || "مفيش"}. تميّز التشغيل ${ar(b.excellence)} من ١٠٠.`
-          : "مفيش حاجة مستنية تنفيذ. تميّز التشغيل ١٠٠ من ١٠٠.";
+          ? `${b.headline} وبعدها ${b.top.slice(1).map((x) => x.text).join("، ") || "مفيش"}. ${queue}`
+          : `مفيش حاجة مستنية تنفيذ. ${queue}`;
       }
       case "decisions": {
         if (isCashier) {
@@ -343,8 +362,9 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
           .sort((a, b) => b.duePiasters - a.duePiasters);
         const total = due.reduce((a, x) => a + x.duePiasters, 0);
         const credit = data.ops.supplierBalances.filter((x) => x.duePiasters < 0);
-        if (!due.length && !credit.length) return "مفيش مستحقات موردين مفتوحة. حساباتهم خالصة.";
-        return `${due.length ? `علينا للموردين ${egp(total)} جنيه. أكبرهم: ${due.slice(0, 3).map((x) => `${x.name} ${egp(x.duePiasters)} جنيه`).join("، ")}.` : "مفيش مستحق موردين."}${credit.length ? ` وفيه رصيد دائن لينا عند ${credit.map((x) => `${x.name} ${egp(-x.duePiasters)} جنيه`).join("، ")}.` : ""}`;
+        const advance = data.ops.supplierBalances.filter((x) => (x.advancePiasters ?? 0) > 0);
+        if (!due.length && !credit.length && !advance.length) return "مفيش مستحقات موردين مفتوحة. حساباتهم خالصة.";
+        return `${due.length ? `علينا للموردين ${egp(total)} جنيه. أكبرهم: ${due.slice(0, 3).map((x) => `${x.name} ${egp(x.duePiasters)} جنيه`).join("، ")}.` : "مفيش مستحق موردين."}${credit.length ? ` ولينا عند ${credit.map((x) => `${x.name} ${egp(-x.duePiasters)} جنيه`).join("، ")} قابلة للاسترداد.` : ""}${advance.length ? ` ودفعات مقدمة على طلبات لسه ما استلمتش عند ${advance.map((x) => `${x.name} ${egp(x.advancePiasters ?? 0)} جنيه`).join("، ")}، دي مش رصيد للاسترداد.` : ""}`;
       }
       case "sales": return isCashier
         ? `بيع فرعك النهاردة ${egp(sales)} جنيه في ${ar(inv)} فاتورة.`
@@ -567,6 +587,44 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
         return count
           ? `مرتجعات النهاردة ${ar(count)} عملية رجوع، قيمتها ${egp(value)} جنيه بعد الخصم.`
           : "مفيش مرتجعات النهاردة لحد دلوقتي.";
+      }
+      case "scenarios": {
+        const d = data.ops.decision;
+        if (!d?.scenarios.length) return "قرار بكرة مش محسوب لدورك أو لسه مفيش بيانات.";
+        return d.scenarios.map((sc) =>
+          `${sc.id === "balanced" ? "متوازن" : sc.id === "margin" ? "هامش" : sc.id === "service-cash" ? "خدمة وسيولة" : "أوزان المالك"}: ${ar(sc.totals.allocatedBatches)} تشغيلة من ${ar(sc.totals.desiredBatches)} مرغوب، نقد خارج ${egp(sc.totals.cashOutPiasters)} جنيه${sc.bindingConstraints.length ? `، قيد ملزم: ${sc.bindingConstraints.map((b) => b.ingredientName ?? b.resourceName ?? b.kind).join("، ")}` : ""}`).join(". ") + ".";
+      }
+      case "plan-status": {
+        const d = data.ops.decision;
+        if (!d) return "قرار بكرة مش محسوب لدورك.";
+        const tasks = d.planTasks ?? [];
+        return d.planStatus
+          ? `الخطة ${d.planStatus === "EXECUTED" ? "اتنفذت" : "معتمدة"}${tasks.length ? `، ولسه ${ar(tasks.length)} مهمة: ${tasks.slice(0, 3).map((t) => `${t.productName} ${ar(t.executedBatches)} من ${ar(t.allocatedBatches)}`).join("، ")}` : ""}.`
+          : "مفيش خطة معتمدة لبكرة لسه — قول اعتمد قرار بكرة.";
+      }
+      case "regret": {
+        const b = data.ops.decision?.backtest;
+        if (!b) return "الندم للإدارة ولسه مش محسوب.";
+        return b.enough
+          ? `ندم الخطط اللي فاتت ${egp(b.regretPiasters ?? 0)} جنيه على عينة ${ar(b.sampleLines)} سطر، ومستبعد ${ar(b.censoredExcluded)} سطر نفاد مرقّب.`
+          : `عينة الندم لسه صغيرة: ${ar(b.sampleLines)} من ${ar(b.minLines)} سطر على الأقل — مش هقول رقم ندم مخترع.`;
+      }
+      case "delivery": {
+        const open = data.growth.delivery.orders.filter((o) => !["DELIVERED", "CANCELLED", "RETURNED"].includes(o.status));
+        return open.length
+          ? `${ar(open.length)} طلب توصيل مفتوح، أقربهم ${open[0].customerName} بحالة ${open[0].status}.`
+          : "مفيش طلبات توصيل مفتوحة.";
+      }
+      case "eta": {
+        const e = data.growth.eta;
+        return `الفاتورة الإلكترونية غير مهيأة للإرسال الفعلي لسه. الطابور: منتظر ${ar(e.queued)}، جاهز ${ar(e.ready)}، فشل ${ar(e.failed)}، اتبعت ${ar(e.submitted)}.`;
+      }
+      case "offline": {
+        try {
+          const q = JSON.parse(localStorage.getItem("almaleka-offline-sales") ?? "[]") as unknown[];
+          return q.length ? `في ${ar(q.length)} فاتورة لسه ما اتزامنتش على الجهاز ده.`
+            : "مفيش فواتير أوفلاين مستنية على الجهاز ده.";
+        } catch { return "مش قادر أقرأ طابور الأوفلاين على الجهاز ده."; }
       }
       default: return "";
     }
@@ -873,6 +931,128 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
       const cap = role === "OWNER" ? 50 : role === "ADMIN" ? 15 : 5;
       return { resolved: { detail: `خصم ${ar(v.pct)}٪ على الفاتورة الحالية؟${v.pct > cap ? ` ده فوق حدّك ${ar(cap)}٪ — إتمام البيع هيحتاج رقم المدير.` : ""}` } };
     }
+
+    if (v.kind === "ops-action") {
+      const factory = factoryBranch ?? data.branches[0];
+      if (v.action === "decision-approve") {
+        const d = data.ops.decision;
+        const sc = d?.scenarios.find((x) => x.id === v.scenario) ?? d?.scenarios[0];
+        if (!sc) return { blocked: "قرار بكرة مش محسوب دلوقتي." };
+        if (d?.planStatus) return { blocked: "خطة بكرة معتمدة أصلًا." };
+        const short = sc.ingredients.filter((g) => g.allocatedShortfallQtyMilli > 0);
+        return { resolved: { entityId: sc.id,
+          detail: `اعتماد قرار بكرة (${sc.id === "balanced" ? "متوازن" : sc.id}): ${ar(sc.totals.allocatedBatches)} تشغيلة مخصصة من ${ar(sc.totals.desiredBatches)} مرغوب، نقد خارج ${egp(sc.totals.cashOutPiasters)} جنيه${short.length ? `، نقص خامات هيتطلب: ${short.map((g) => g.name).join("، ")}` : ""}${sc.bindingConstraints.length ? `، قيود ملزمة: ${sc.bindingConstraints.map((b) => b.ingredientName ?? b.resourceName ?? b.kind).join("، ")}` : ""}.` } };
+      }
+      if (v.action === "purchase-order") {
+        const sc = data.ops.decision?.scenarios[0];
+        const lines = (sc?.ingredients ?? []).filter((g) => g.allocatedShortfallQtyMilli > 0)
+          .map((g) => ({ ingredientId: g.ingredientId, qtyMilli: g.allocatedShortfallQtyMilli, name: g.name }));
+        const useLines = lines.length ? lines
+          : data.ops.reorder.map((r) => ({ ingredientId: r.ingredientId, qtyMilli: r.reorderQtyMilli, name: r.name }));
+        if (!useLines.length) return { blocked: "مفيش نقص خامات ولا إعادة طلب دلوقتي." };
+        const suppliers = data.suppliers.filter((x) => x.active);
+        if (!suppliers.length) return { blocked: "مفيش مورد نشط — اعمل مورد الأول." };
+        const pick = v.nameQuery
+          ? suppliers.filter((x) => normName(x.name).includes(normName(v.nameQuery!))) : suppliers;
+        if (pick.length !== 1) return { choices: (pick.length ? pick : suppliers).slice(0, 4).map((x) => ({
+          label: x.name, sub: "مورد طلب الشراء",
+          run: () => { setChoices([]); setResolved({ supplierId: x.id, branchId: factory.id,
+            lines: useLines, detail: `طلب شراء من ${x.name}: ${useLines.map((l) => l.name).join("، ")}.` }); setAnswer(""); },
+        })) };
+        return { resolved: { supplierId: pick[0].id, branchId: factory.id, lines: useLines,
+          detail: `طلب شراء من ${pick[0].name} للمصنع: ${useLines.map((l) => l.name).join("، ")}.` } };
+      }
+      if (v.action === "purchase-receive") {
+        const open = data.purchases.filter((x) => ["ORDERED", "PARTIAL"].includes(x.status));
+        if (!open.length) return { blocked: "مفيش طلب شراء مستني استلام." };
+        const detailOf = (x: typeof open[number]) =>
+          `استلام طلب ${x.code} من ${x.supplierName}: ${x.lines.map((l) => l.ingredientName).join("، ")} — إجمالي ${egp(x.totalPiasters)} جنيه.`;
+        if (open.length > 1) return { choices: open.slice(0, 4).map((x) => ({
+          label: `${x.code} · ${x.supplierName}`, sub: x.lines.map((l) => l.ingredientName).join("، "),
+          run: () => { setChoices([]); setResolved({ entityId: x.id, detail: detailOf(x) }); setAnswer(""); },
+        })) };
+        return { resolved: { entityId: open[0].id, detail: detailOf(open[0]) } };
+      }
+      if (v.action === "stockout" || v.action === "count-line") {
+        const m = findProduct(v.productQuery ?? "");
+        if (m.kind === "none" && v.action === "count-line") {
+          const line = data.countSession?.lines.find((l) =>
+            normName(l.name).includes(normName(v.productQuery ?? "")));
+          if (!line) return { blocked: "مش لاقي السطر ده في جلسة الجرد." };
+          return { resolved: { entityId: line.id, detail: v.readback } };
+        }
+        if (m.kind !== "one") return { blocked: `مش لاقي صنف «${v.productQuery}» أو الاسم غامض — قول الاسم كامل.` };
+        const prod = m.all[0];
+        if (v.action === "count-line") {
+          const line = data.countSession?.lines.find((l) => l.name === prod.name);
+          if (!line) return { blocked: "مفيش جلسة جرد مفتوحة أو الصنف مش فيها." };
+          return { resolved: { entityId: line.id, productId: prod.id, qtyMilli: v.qtyMilli, detail: v.readback } };
+        }
+        return { resolved: { productId: prod.id, branchId: data.user.branchId ?? factory.id,
+          qtyMilli: v.qtyMilli, detail: `تسجيل نفاد ${prod.name} في فرعك؟` } };
+      }
+      if (v.action === "count-start")
+        return { resolved: { branchId: data.user.branchId ?? factory.id, detail: v.readback } };
+      if (v.action === "count-approve") {
+        const cs = data.countSession;
+        if (!cs) return { blocked: "مفيش جلسة جرد مفتوحة." };
+        const uncounted = cs.lines.filter((l) => l.countedQtyMilli === null).length;
+        if (uncounted) return { blocked: `في ${ar(uncounted)} سطر ما اتعدّش لسه.` };
+        return { resolved: { entityId: cs.id,
+          detail: `اعتماد جرد ${cs.code} وترحيل تسوياته؟` } };
+      }
+      if (v.action === "override")
+        return { resolved: { detail: v.readback } };
+      if (v.action === "message-ack" || v.action === "message-done") {
+        const open = data.messages.filter((m) => m.status !== "DONE"
+          && (v.action === "message-done" ? true : !m.ackedByMe));
+        if (!open.length) return { blocked: "مفيش رسالة مفتوحة." };
+        const detailOf = (m: typeof open[number]) => `${v.action === "message-done" ? "إنهاء" : "تأكيد شوفان"}: «${m.title}»؟`;
+        if (open.length > 1) return { choices: open.slice(0, 4).map((m) => ({
+          label: m.title, sub: m.priority === "URGENT" ? "عاجلة" : undefined,
+          run: () => { setChoices([]); setResolved({ entityId: m.id, detail: detailOf(m) }); setAnswer(""); },
+        })) };
+        return { resolved: { entityId: open[0].id, detail: detailOf(open[0]) } };
+      }
+      if (v.action === "attendance") {
+        const emps = data.growth.payroll.employees.filter((e) =>
+          normName(e.name).includes(normName(v.nameQuery ?? "")));
+        if (emps.length !== 1) return { blocked: emps.length
+          ? "الاسم غامض — قول الاسم كامل." : `مش لاقي موظف «${v.nameQuery}».` };
+        return { resolved: { entityId: emps[0].id,
+          detail: `تسجيل ${emps[0].name} ${v.reason === "ABSENT" ? "غايب" : "حاضر"} النهاردة؟` } };
+      }
+      if (v.action === "delivery-advance") {
+        const open = data.growth.delivery.orders.filter((o) =>
+          !["DELIVERED", "CANCELLED", "RETURNED"].includes(o.status));
+        if (!open.length) return { blocked: "مفيش طلب توصيل مفتوح." };
+        const detailOf = (o: typeof open[number]) =>
+          `تقديم توصيل ${o.code} بتاع ${o.customerName} — حالته ${o.status}، إجمالي ${egp(o.totalPiasters)} جنيه.`;
+        if (open.length > 1) return { choices: open.slice(0, 4).map((o) => ({
+          label: `${o.code} · ${o.customerName}`, sub: o.status,
+          run: () => { setChoices([]); setResolved({ entityId: o.id, detail: detailOf(o) }); setAnswer(""); },
+        })) };
+        return { resolved: { entityId: open[0].id, detail: detailOf(open[0]) } };
+      }
+      if (v.action === "expense")
+        return { resolved: { branchId: data.user.branchId ?? factory.id, detail: v.readback } };
+      if (v.action === "markdown")
+        return { resolved: { detail: v.readback } };
+      if (v.action === "plan-execute") {
+        const tasks = data.ops.decision?.planTasks ?? [];
+        const f = v.productQuery
+          ? tasks.filter((t) => normName(t.productName).includes(normName(v.productQuery!))) : tasks;
+        if (!f.length) return { blocked: "مفيش مهمة خطة معتمدة مستنية تنفيذ بالاسم ده." };
+        const detailOf = (t: typeof f[number]) =>
+          `تنفيذ مهمة ${t.productName}: اتنفذ ${ar(t.executedBatches)} من ${ar(t.allocatedBatches)} تشغيلة. الفعلي هيتأكد من شاشة الإنتاج.`;
+        if (f.length > 1) return { choices: f.slice(0, 4).map((t) => ({
+          label: t.productName, sub: `${ar(t.executedBatches)} من ${ar(t.allocatedBatches)}`,
+          run: () => { setChoices([]); setResolved({ entityId: t.id, detail: detailOf(t) }); setAnswer(""); },
+        })) };
+        return { resolved: { entityId: f[0].id, detail: detailOf(f[0]) } };
+      }
+      return {};
+    }
     if (v.kind === "navigate") {
       const roles = SCREEN_ROLES[v.screen];
       if (roles && !roles.includes(role)) return { blocked: "الشاشة دي مش من صلاحيات دورك." };
@@ -893,7 +1073,8 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
       go(v.screen); notify(v.readback); close(false); return; // من غير فوكس: Enter اللي نفّذ ما يرجعش يفتح اللوح
     }
     // أمر داخلي والزبون واقف: ما يتعرضش على الشاشة أصلًا، مش بس ما يتقالش
-    const internalKind = v.kind === "production" || v.kind === "transfer-approve" || v.kind === "transfer-create" || v.kind === "cake-advance" || v.kind === "message-send" || v.kind === "transfer-receive" || v.kind === "waste-record" || v.kind === "cake-deliver" || v.kind === "pos-recall";
+    const internalKind = (v.kind === "ops-action" && v.action !== "stockout" && v.action !== "markdown")
+      || v.kind === "production" || v.kind === "transfer-approve" || v.kind === "transfer-create" || v.kind === "cake-advance" || v.kind === "message-send" || v.kind === "transfer-receive" || v.kind === "waste-record" || v.kind === "cake-deliver" || v.kind === "pos-recall";
     if (customer && internalKind) {
       setIntent(null); setResolved(null); setChoices([]);
       setAnswer("ده شغل داخلي والزبون واقف. اقفل وضع زبون واقف الأول.");
@@ -944,6 +1125,11 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
       if (rag && rag.status !== "unknown") {
         const a = en ? translateText(rag.answer) : rag.answer;
         setAnswer(a); setCitations(rag.citations);
+        // غموض بخيارات قابلة اختيار لمسًا وصوتًا (الأول/التاني)
+        setChoices(rag.status === "ambiguous" && rag.options?.length
+          ? rag.options.map((o) => ({ label: o,
+              run: () => { setChoices([]); void ragFallback(o, a); } }))
+          : []);
         lastAnswerRef.current = a; lastAnswerSafeRef.current = rag.customerSafe;
         if (!(customerRef.current && !rag.customerSafe)) speak(a, en, relisten);
         return;
@@ -1020,8 +1206,14 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
           : `جرّب: ${list}. وقول «إلغاء» أو «تراجع» في أي وقت.`);
         return;
       }
-      if (v.action === "customer-on" || v.action === "customer-off") {
-        const on = v.action === "customer-on";
+      if (v.action === "customer-off") {
+        // قفل وضع الزبون بلمس/PIN بس — صوت الزبون نفسه ما يقفلوش
+        const msg = L("قفل وضع زبون واقف باللمس والرقم السري بس، مش بالصوت.",
+          "Customer-present mode is turned off by touch and PIN only, not by voice.");
+        setAnswer(msg); lastAnswerRef.current = msg; return;
+      }
+      if (v.action === "customer-on") {
+        const on = true;
         setCustomer(on); customerRef.current = on;
         if (on) clearStale();
         setAnswer(v.readback); lastAnswerRef.current = v.readback;
@@ -1133,20 +1325,29 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
 
   const confirm = async () => {
     if (!intent || busy || choices.length) return;
-    if (customer && ["production", "transfer-approve", "transfer-create", "cake-advance",
-      "message-send", "transfer-receive", "waste-record", "cake-deliver", "pos-recall"].includes(intent.kind)) {
+    if (customer && (["production", "transfer-approve", "transfer-create", "cake-advance",
+      "message-send", "transfer-receive", "waste-record", "cake-deliver", "pos-recall"].includes(intent.kind)
+      || (intent.kind === "ops-action" && intent.action !== "stockout" && intent.action !== "markdown"))) {
       setAnswer("ده شغل داخلي والزبون واقف. اقفل وضع زبون واقف الأول."); return;
     }
     setBusy(true);
     try {
       let stepUpToken: string | undefined;
       if ("needsPin" in intent && intent.needsPin) {
-        const action = intent.kind === "production" ? "production"
+        const action = intent.kind === "ops-action"
+          ? intent.action === "decision-approve" ? "decision-approve"
+            : intent.action === "purchase-order" || intent.action === "purchase-receive" ? "purchase"
+            : intent.action === "count-start" || intent.action === "count-approve" ? "count"
+            : intent.action === "expense" ? "expense"
+            : intent.action === "plan-execute" ? "production" : "voice"
+          : intent.kind === "production" ? "production"
           : intent.kind === "transfer-approve" ? "transfer-approve"
           : intent.kind === "transfer-receive" ? "transfer-receive"
           : intent.kind === "waste-record" ? "waste-record"
           : intent.kind === "cake-deliver" ? "cake-deliver" : "cake-advance";
-        const entityId = intent.kind === "production" ? resolved?.recipeId
+        const entityId = intent.kind === "ops-action"
+          ? resolved?.entityId ?? resolved?.supplierId ?? resolved?.branchId
+          : intent.kind === "production" ? resolved?.recipeId
           : intent.kind === "transfer-approve" || intent.kind === "transfer-receive" ? resolved?.transferId
           : intent.kind === "waste-record" ? resolved?.productId
           : resolved?.cakeId;
@@ -1229,9 +1430,78 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
         posAction({ type: "remove", productId: resolved.productId }); go("pos"); close(false);
       } else if (intent.kind === "pos-discount") {
         posAction({ type: "discount", pct: intent.pct }); go("pos"); close(false);
+
+      } else if (intent.kind === "ops-action") {
+        const done = (res: { ok: boolean; error?: string; message?: string }, msg: string) => {
+          if (!res.ok) { notify(res.error ?? "حصل خطأ", true); return false; }
+          notify(res.message ?? msg); refresh(); return true;
+        };
+        if (intent.action === "decision-approve") {
+          if (!done(await approveDecisionPlanAction(intent.scenario ?? "balanced",
+            { idempotencyKey: voiceKey.key, stepUpToken }), "اتعتمد قرار بكرة")) return;
+        } else if (intent.action === "purchase-order") {
+          if (!resolved?.supplierId || !resolved.lines?.length) { notify("اختار المورد الأول", true); return; }
+          if (!done(await createPurchaseOrderAction({ supplierId: resolved.supplierId,
+            branchId: resolved.branchId ?? factoryBranch?.id ?? "",
+            lines: resolved.lines, idempotencyKey: voiceKey.key, stepUpToken }),
+            "اتعمل طلب الشراء")) return;
+        } else if (intent.action === "purchase-receive") {
+          if (!resolved?.entityId) { notify("اختار طلب الشراء الأول", true); return; }
+          if (!done(await receivePurchaseOrderAction({ purchaseId: resolved.entityId,
+            idempotencyKey: voiceKey.key, stepUpToken }), "اتستلم طلب الشراء")) return;
+        } else if (intent.action === "stockout") {
+          if (!resolved?.productId || !resolved.branchId) { notify("اختار الصنف الأول", true); return; }
+          if (!done(await stockoutAction({ branchId: resolved.branchId,
+            productId: resolved.productId, qtyMilli: intent.qtyMilli,
+            idempotencyKey: voiceKey.key }), "اتسجل النفاد")) return;
+        } else if (intent.action === "count-start") {
+          if (!done(await countStartAction({ branchId: resolved?.branchId ?? data.user.branchId ?? "",
+            stepUpToken }), "بدأ الجرد الأعمى")) return;
+        } else if (intent.action === "count-line") {
+          if (!resolved?.entityId || !data.countSession) { notify("مفيش جلسة جرد مفتوحة", true); return; }
+          if (!done(await countLineAction({ sessionId: data.countSession.id,
+            lineId: resolved.entityId, countedQtyMilli: intent.qtyMilli ?? 0,
+            recount: intent.reason === "recount" }), "اتسجل العدّ")) return;
+        } else if (intent.action === "count-approve") {
+          if (!resolved?.entityId) { notify("مفيش جلسة جرد", true); return; }
+          if (!done(await countApproveAction({ sessionId: resolved.entityId, stepUpToken }),
+            "اتعتمد الجرد")) return;
+        } else if (intent.action === "override") {
+          const d = new Date(); const planDate = d.toISOString().slice(0, 10);
+          if (!done(await planOverrideAction({ planDate, field: "voice",
+            reason: intent.reason ?? "", stage: "EXECUTION" }), "اتسجل التجاوز")) return;
+        } else if (intent.action === "message-ack") {
+          if (!resolved?.entityId) { notify("اختار الرسالة الأول", true); return; }
+          if (!done(await messageAckAction(resolved.entityId), "اتأكد شوفان الرسالة")) return;
+        } else if (intent.action === "message-done") {
+          if (!resolved?.entityId) { notify("اختار المهمة الأول", true); return; }
+          if (!done(await messageDoneAction(resolved.entityId), "خلصت المهمة")) return;
+        } else if (intent.action === "attendance") {
+          if (!resolved?.entityId) { notify("اختار الموظف الأول", true); return; }
+          if (!done(await attendanceMarkAction(resolved.entityId, intent.reason ?? "PRESENT"),
+            "اتسجل الحضور")) return;
+        } else if (intent.action === "delivery-advance") {
+          if (!resolved?.entityId) { notify("اختار طلب التوصيل الأول", true); return; }
+          if (!done(await deliveryAdvanceAction(resolved.entityId,
+            { idempotencyKey: voiceKey.key }), "اتقدم طلب التوصيل")) return;
+        } else if (intent.action === "expense") {
+          if (!done(await expenseAction({ branchId: resolved?.branchId,
+            category: "مصروف صوتي", amountPiasters: intent.amountPiasters ?? 0,
+            note: intent.nameQuery, stepUpToken, idempotencyKey: voiceKey.key }),
+            "اتسجل المصروف")) return;
+        } else if (intent.action === "markdown") {
+          posAction({ type: "markdown", pct: intent.pct, reason: intent.reason });
+          go("pos"); close(false); return;
+        } else if (intent.action === "plan-execute") {
+          // الفعلي وسبب الهالك من شاشة الإنتاج — الصوت ما يخترعش ناتج
+          go("production"); close(false);
+          notify("افتح مهمة الخطة واكتب الفعلي اللي طلع فعلًا"); return;
+        }
       } else if (intent.kind === "cake-advance") {
         if (!resolved?.cakeId) { notify("اختار الطلب الأول", true); return; }
-        const res = await cakeAdvanceAction(resolved.cakeId, stepUpToken);
+        const cake = data.cakes.find((c) => c.id === resolved.cakeId);
+        const res = await cakeAdvanceAction(resolved.cakeId, stepUpToken,
+          { expectedStatus: cake?.status, idempotencyKey: voiceKey.key });
         if (!res.ok) { notify(res.error, true); return; }
         notify("اتقدم طلب التورتة"); refresh();
       }
@@ -1260,38 +1530,38 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
   return <div className="relative">
     <button ref={triggerRef} onClick={toggle} aria-label={L("اتكلم", "Speak")} title={L("اتكلم", "Speak")}
       aria-expanded={open} aria-haspopup="dialog" aria-controls="voice-dialog"
-      className="fixed bottom-6 left-6 z-50 w-14 h-14 rounded-full bg-accent text-onaccent shadow-lg grid place-items-center hover:opacity-90 transition-transform hover:scale-105 active:scale-95 focus-visible:outline-4 focus-visible:outline-offset-2">
+      className={`fixed ${screen === "pos" ? "bottom-44 lg:bottom-6" : "bottom-24 lg:bottom-6"} left-4 lg:left-6 z-50 w-14 h-14 rounded-full bg-accent text-onaccent ds-elev-pop grid place-items-center hover:bg-accentlight transition-transform hover:scale-105 active:scale-95 focus-visible:outline-4 focus-visible:outline-offset-2`}>
       <Mic size={24} /><span className="sr-only">{L("اتكلم", "Speak")}</span>
     </button>
     {open && <div aria-hidden onClick={() => close()} className="fixed inset-0 z-30 bg-black/45" />}
     {open && <div ref={dialogRef} id="voice-dialog" role="dialog" aria-modal="true" aria-label={L("الصوت", "Voice")}
-      className="fixed inset-x-2.5 top-2.5 sm:inset-x-3 sm:top-6 lg:inset-x-auto lg:left-1/2 lg:-translate-x-1/2 lg:top-6 z-40 w-auto lg:w-[1160px] max-w-none lg:max-w-[calc(100vw-48px)] max-h-[calc(100dvh-20px)] sm:max-h-[calc(100dvh-120px)] lg:max-h-[calc(100dvh-120px)] overflow-y-auto scroll-thin bg-porcelain text-ink rounded-[3px] sm:rounded-[3px] ds-elev-modal p-3.5 sm:p-6">
+      className="fixed inset-x-2.5 top-2.5 sm:inset-x-3 sm:top-6 lg:inset-x-auto lg:left-1/2 lg:-translate-x-1/2 lg:top-6 z-40 w-auto lg:w-[1160px] max-w-none lg:max-w-[calc(100vw-48px)] max-h-[calc(100dvh-20px)] sm:max-h-[calc(100dvh-120px)] lg:max-h-[calc(100dvh-120px)] overflow-y-auto scroll-thin bg-porcelain text-ink rounded-lg sm:rounded-lg ds-elev-modal p-3.5 sm:p-6">
       <div className="flex flex-wrap items-center px-3 pb-5 gap-x-4 gap-y-3">
         <span className="text-2xl font-bold whitespace-nowrap">{L("الصوت", "Voice")}</span>
         <div className="ms-auto flex items-center gap-2" role="group" aria-label={L("لغة الكلام", "Speech language")}>
           {(["ar", "en"] as const).map((lng) => (
             <button key={lng} aria-pressed={recLang === lng}
               onClick={() => { setRecLang(lng); recRef.current?.stop(); }}
-              className={`min-h-[52px] px-4 sm:px-5 rounded-[3px] text-base font-bold whitespace-nowrap shrink-0 ${recLang === lng ? "bg-accent text-onaccent" : "bg-panel2 text-grey"}`}>
+              className={`min-h-[52px] px-4 sm:px-5 rounded-lg text-base font-bold whitespace-nowrap shrink-0 ${recLang === lng ? "bg-accent text-onaccent" : "bg-panel2 text-grey"}`}>
               {lng === "ar" ? <span data-no-i18n>مصري</span> : "English"}
             </button>))}
           <button aria-label={L("اقفل", "Close")} onClick={() => close()}
-            className="w-[52px] h-[52px] shrink-0 grid place-items-center rounded-[3px] bg-panel2 text-grey hover:text-ink"><X size={24} /></button>
+            className="w-[52px] h-[52px] shrink-0 grid place-items-center rounded-lg bg-panel2 text-grey hover:text-ink"><X size={24} /></button>
         </div>
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] gap-3 items-start">
         {/* اسمع */}
-        <section className="bg-panel rounded-[3px] px-5 sm:px-9 py-7 sm:py-9 flex flex-col items-center text-center">
+        <section className="bg-panel rounded-lg px-5 sm:px-9 py-7 sm:py-9 flex flex-col items-center text-center">
           <p aria-live="polite" className="text-lg font-semibold text-grey min-h-[28px]">
             {supported ? status : L("المتصفح ده ما فيهوش تعرّف صوت — اكتب الأمر", "No speech recognition here — type the command")}</p>
-          <button onClick={listening ? () => recRef.current?.stop() : listen} disabled={!supported || busy}
+          <button onClick={listening ? () => recRef.current?.stop() : listen} disabled={!supported || busy} title={(!supported || busy) ? "كمّل البيانات المطلوبة الأول" : undefined}
             aria-label={listening ? L("وقف السمع", "Stop listening") : L("اضغط واتكلم", "Tap and speak")}
             aria-pressed={listening}
-            className={`mt-5 w-[92px] h-[92px] rounded-full ds-press-lg grid place-items-center text-onaccent disabled:opacity-40 bg-accent focus-visible:outline-4 focus-visible:outline-offset-4 ${listening ? "ring-8 ring-peachsoft animate-pulse" : ""}`}>
+            className={`mt-5 w-[92px] h-[92px] rounded-full ds-press-lg grid place-items-center text-onaccent bg-accent focus-visible:outline-4 focus-visible:outline-offset-4 ${listening ? "ring-8 ring-peachsoft animate-pulse" : ""}`}>
             {/* وهو بيسمع الأيقونة ميكروفون مفتوح نابض — علامة الكتم بتقول للعامل «مقفول» وهو شغال */}
             <Mic size={56} /></button>
           {micError && <p role="alert" className="mt-6 text-lg font-semibold text-danger">{micError}</p>}
-          <div aria-live="polite" className="mt-7 w-full min-h-[118px] rounded-[3px] bg-panel2 px-5 sm:px-7 py-6 text-start flex items-center">
+          <div aria-live="polite" className="mt-7 w-full min-h-[118px] rounded-lg bg-panel2 px-5 sm:px-7 py-6 text-start flex items-center">
             {answer
               ? <div className="w-full">
                   <p className="text-2xl sm:text-3xl leading-[1.75] font-bold">{answer}</p>
@@ -1303,30 +1573,30 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
           </div>
           <div className="mt-auto pt-9 w-full">
             <div className="flex items-center gap-3">
-              <input ref={inputRef} value={text} disabled={busy} onChange={(e) => setText(e.target.value)}
+              <input ref={inputRef} value={text} disabled={busy} title={(busy) ? "بيتنفذ دلوقتي" : undefined} onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && handle(text)}
                 placeholder={L("أو اكتب الأمر…", "Or type the command…")} aria-label={L("اكتب الأمر", "Type the command")}
-                className="flex-1 min-w-0 h-[64px] px-4 sm:px-6 rounded-[3px] bg-panel2 outline-none text-lg font-medium placeholder:text-faint focus-visible:ring-4" />
-              <button onClick={() => handle(text)} disabled={busy} className="min-h-[64px] px-5 sm:px-7 rounded-[3px] bg-accent text-onaccent text-lg font-bold shrink-0 ds-press disabled:opacity-45">{L("نفذ", "Go")}</button>
+                className="flex-1 min-w-0 h-[64px] px-4 sm:px-6 rounded-lg bg-panel2 outline-none text-lg font-medium placeholder:text-grey focus-visible:ring-4" />
+              <button onClick={() => handle(text)} disabled={busy} title={(busy) ? "بيتنفذ دلوقتي" : undefined} className="min-h-[64px] px-5 sm:px-7 rounded-lg bg-accent text-onaccent text-lg font-bold shrink-0 ds-press">{L("نفذ", "Go")}</button>
             </div>
             
           </div>
         </section>
 
         {/* التأكيد الغامق يظهر وقت التنفيذ بس — غير كده أمثلة شغل */}
-        {(choices.length > 0 || actionable) ? <section className="bg-night text-nighttext rounded-[3px] px-5 sm:px-8 py-7 sm:py-8 flex flex-col">
+        {(choices.length > 0 || actionable) ? <section className="bg-night text-nighttext rounded-lg px-5 sm:px-8 py-7 sm:py-8 flex flex-col">
           <span className="self-start px-5 py-2 rounded-lg bg-white/12 text-base font-semibold">{L("تأكيد قبل التنفيذ", "Confirm before it runs")}</span>
           {choices.length ? <>
             <p className="mt-8 text-3xl font-bold leading-snug">{answer || L("قصدك أنهي واحد؟", "Which one?")}</p>
             <div className="flex flex-col gap-3 mt-6">
               {choices.map((c) => (
-                <button key={c.label} onClick={c.run} disabled={busy}
-                  className="text-start min-h-[72px] rounded-[3px] bg-panel2 text-ink px-6 py-4 hover:bg-white focus-visible:outline-4">
+                <button key={c.label} onClick={c.run} disabled={busy} title={(busy) ? "بيتنفذ دلوقتي" : undefined}
+                  className="text-start min-h-[72px] rounded-lg bg-panel2 text-ink px-6 py-4 hover:bg-white focus-visible:outline-4">
                   <span data-no-i18n className="block text-2xl font-bold leading-snug">{c.label}</span>
                   {c.sub && <span className="block mt-1 text-base text-grey">{c.sub}</span>}
                 </button>))}
               <button onClick={() => handle(L("إلغاء", "cancel"))}
-                className="min-h-[64px] rounded-[3px] bg-white/12 text-white font-bold text-lg">{L("إلغاء", "Cancel")}</button>
+                className="min-h-[64px] rounded-lg bg-white/12 text-white font-bold text-lg">{L("إلغاء", "Cancel")}</button>
             </div>
           </> : actionable && intent ? <>
             <p aria-live="polite" className="mt-8 text-3xl sm:text-3xl font-bold leading-snug">{resolved?.detail ?? intent.readback}</p>
@@ -1340,39 +1610,39 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
                 <label className="text-lg font-semibold">{L(`الناتج الفعلي اللي طلع فعلًا (المتوقع ${qtyLabel(expected, r?.sellBy ?? "WEIGHT")}) — عدّله لو مختلف`, "Actual output — edit if it differs")}
                   <input value={actualText} onChange={(e) => setActualText(e.target.value)} inputMode="decimal"
                     placeholder={String(expected / 1000)} aria-label={L("الناتج الفعلي", "Actual output")}
-                    className="mt-2 h-[64px] w-full px-6 rounded-[3px] bg-panel2 text-ink outline-none text-2xl font-bold placeholder:text-faint focus-visible:ring-4" /></label>
+                    className="mt-2 h-[64px] w-full px-6 rounded-lg bg-panel2 text-ink outline-none text-2xl font-bold placeholder:text-grey focus-visible:ring-4" /></label>
                 <input value={wasteReason} onChange={(e) => setWasteReason(e.target.value)}
                   placeholder={L("سبب الهالك لو الناتج أقل…", "Waste reason if output is lower…")} aria-label={L("سبب الهالك", "Waste reason")}
-                  className="h-[64px] w-full px-6 rounded-[3px] bg-panel2 text-ink outline-none text-lg placeholder:text-faint focus-visible:ring-4" />
+                  className="h-[64px] w-full px-6 rounded-lg bg-panel2 text-ink outline-none text-lg placeholder:text-grey focus-visible:ring-4" />
               </div>; })()}
             {needsPin &&
               <input ref={pinRef} value={pin} autoComplete="off" maxLength={8}
                 onChange={(e) => setPin(pinDigits(e.target.value))}
                 onKeyDown={(e) => e.key === "Enter" && pin.length >= 4 && void confirm()}
                 inputMode="numeric" type="password" placeholder="••••" aria-label={L("الرقم السري", "PIN")}
-                className="mt-7 h-[76px] w-full px-6 rounded-[3px] bg-panel2 text-ink outline-none text-2xl font-bold text-center tracking-[.4em] placeholder:text-faint focus-visible:ring-4" />}
+                className="mt-7 h-[76px] w-full px-6 rounded-lg bg-panel2 text-ink outline-none text-2xl font-bold text-center tracking-[.4em] placeholder:text-grey focus-visible:ring-4" />}
             <div className="flex gap-3 mt-6">
-              <button onClick={() => void confirm()} disabled={busy || (needsPin && pin.length < 4)}
-                className="flex-1 min-h-[72px] rounded-[3px] bg-white text-brand font-bold text-2xl inline-flex items-center justify-center gap-2.5 disabled:opacity-40 focus-visible:outline-4">
+              <button onClick={() => void confirm()} disabled={busy || (needsPin && pin.length < 4)} title={(busy || (needsPin && pin.length < 4)) ? "كمّل البيانات المطلوبة الأول" : undefined}
+                className="flex-1 min-h-[72px] rounded-lg bg-white text-brand font-bold text-2xl inline-flex items-center justify-center gap-2.5 focus-visible:outline-4">
                 <Check size={24} /> {busy ? L("بيتنفذ…", "Working…") : L("أكّد", "Confirm")}</button>
-              <button onClick={() => handle(L("إلغاء", "cancel"))} disabled={busy}
-                className="flex-1 min-h-[72px] rounded-[3px] bg-panel2 text-ink font-bold text-2xl disabled:opacity-40">{L("إلغاء", "Cancel")}</button>
+              <button onClick={() => handle(L("إلغاء", "cancel"))} disabled={busy} title={(busy) ? "بيتنفذ دلوقتي" : undefined}
+                className="flex-1 min-h-[72px] rounded-lg bg-panel2 text-ink font-bold text-2xl">{L("إلغاء", "Cancel")}</button>
             </div>
           </> : null}
-        </section> : <section className="bg-panel rounded-[3px] px-5 sm:px-8 py-7 flex flex-col">
+        </section> : <section className="bg-panel rounded-lg px-5 sm:px-8 py-7 flex flex-col">
           <h2 className="text-2xl font-bold">{L("جرّب تقول", "Try saying")}</h2>
           <div className="flex flex-col gap-3 mt-5">
             {examples.map((e) => {
               const cmd = en ? e.commandEn : e.command;
-              return <button key={e.label} onClick={() => handle(cmd)} disabled={busy}
-                className="text-start min-h-[56px] rounded-[3px] bg-panel2 px-6 py-3 hover:text-accent focus-visible:outline-4">
+              return <button key={e.label} onClick={() => handle(cmd)} disabled={busy} title={(busy) ? "بيتنفذ دلوقتي" : undefined}
+                className="text-start min-h-[56px] rounded-lg bg-panel2 px-6 py-3 hover:text-accent focus-visible:outline-4">
                 <span className="block text-xl font-bold leading-snug">{en ? e.labelEn : e.label}</span>
                 <span className="block mt-2 text-base leading-relaxed text-grey">«{cmd}»</span>
               </button>;
             })}
           </div>
           {isCashier && <div className="pt-5">
-            <div className="rounded-[3px] bg-brand text-white px-5 sm:px-6 py-6 flex flex-col min-[480px]:flex-row min-[480px]:items-center gap-4 min-[480px]:gap-3">
+            <div className="rounded-lg bg-brand text-white px-5 sm:px-6 py-6 flex flex-col min-[480px]:flex-row min-[480px]:items-center gap-4 min-[480px]:gap-3">
               <div className="flex-1 min-w-0">
                 <b className="text-2xl block leading-snug">{L("وضع زبون واقف", "Customer present")}</b>
                 <span className="block mt-2 text-base text-white/80">{L("الأرقام الداخلية ما تتقالش بصوت ولا تظهر.", "Internal numbers are neither spoken nor shown.")}</span>
@@ -1380,7 +1650,7 @@ export default function VoiceControl({ data, go, posAdd, posAction, notify, refr
               <button role="switch" aria-checked={customer} aria-label={L("وضع زبون واقف", "Customer present")}
                 onClick={() => { const on = !customer; setCustomer(on); customerRef.current = on;
                   if (on) clearStale(); }}
-                className="min-h-[60px] px-6 rounded-[3px] bg-white text-brand font-bold text-lg shrink-0 w-full min-[480px]:w-auto focus-visible:outline-4">
+                className="min-h-[60px] px-6 rounded-lg bg-white text-brand font-bold text-lg shrink-0 w-full min-[480px]:w-auto focus-visible:outline-4">
                 {customer ? L("شغّال", "On") : L("مقفول", "Off")}</button>
             </div>
           </div>}

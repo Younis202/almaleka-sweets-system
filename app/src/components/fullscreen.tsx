@@ -25,7 +25,7 @@ export default function FullscreenButton({ rail = false }: { rail?: boolean }) {
   // hydration (Younis's tablet, 2026-12-30). In standalone it still works
   // as a fullscreen toggle.
   const cls = rail
-    ? "rounded-[3px] grid place-items-center bg-panel2 text-grey hover:text-ink shrink-0"
+    ? "w-11 h-11 rounded-lg grid place-items-center text-grey hover:bg-porcelain hover:text-ink shrink-0"
     : "h-[54px] w-[54px] rounded-lg grid place-items-center bg-panel text-grey ds-elev-card hover:text-ink shrink-0";
   const act = async () => {
     if (install && !fs) { await install.prompt(); const c = await install.userChoice; if (c.outcome === "accepted") setInstall(null); return; }
@@ -37,7 +37,7 @@ export default function FullscreenButton({ rail = false }: { rail?: boolean }) {
   const label = fs ? "اخرج من ملء الشاشة" : install ? "ثبّت الملكة كتطبيق" : "ملء الشاشة";
   return (
     <button type="button" onClick={act} title={label} aria-label={label} className={cls}>
-      {fs ? <Minimize size={rail ? 29 : 24} /> : install ? <Download size={rail ? 29 : 24} /> : <Maximize size={rail ? 29 : 24} />}
+      {fs ? <Minimize size={rail ? 19 : 24} /> : install ? <Download size={rail ? 19 : 24} /> : <Maximize size={rail ? 19 : 24} />}
     </button>
   );
 }

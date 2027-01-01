@@ -8,6 +8,6 @@ export const dynamic = "force-dynamic";
 
 export default async function Page() {
   const user = await requireUser();
-  const data = await loadSnapshot(user);
+  const data = await loadSnapshot(user, { screen: "today" });
   return <Shell data={data} screen="today" />;
 }

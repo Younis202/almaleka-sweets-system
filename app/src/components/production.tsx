@@ -14,7 +14,7 @@ import { managerApprovalHash, marginPct, recipeBatchCost } from "@/lib/domain/co
 import { OpsPlan } from "./ops-panel";
 import { DataTable, Empty, PageHeader, Section, StatStrip, StatusBadge } from "./ui";
 
-export default function Production({ data, notify }: { data: Snapshot; notify: Notify }) {
+export default function Production({ data, notify, go }: { data: Snapshot; notify: Notify; go?: (s: string) => void }) {
   const factory = data.branches.find((b) => b.kind === "FACTORY")!;
   const isFactory = data.user.role === "FACTORY"; // التكلفة للمصنع، والهامش والإيراد للإدارة
   const activeRecipes = data.recipes.filter((x) => x.active);
@@ -96,7 +96,7 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
     <PageHeader title="الإنتاج والوصفات" />
     {/* مسؤول المصنع بيفتح على شغلانته (تسجيل التشغيلة) مش على تقرير — الخطة بعده.
         المالك/المدير بيفتحوا على الخطة لأن قرارهم هو الإنتاج نفسه. */}
-    <div className={isFactory ? "order-2" : "order-1"}><OpsPlan data={data} /></div>
+    <div className={isFactory ? "order-2" : "order-1"}><OpsPlan data={data} go={go} notify={notify} /></div>
     {managerOpen && <PinGate manager title="موافقة مدير على هالك/ناتج التشغيلة" action="manager-approve"
       binding={{ entityId: r.id, payloadHash: managerApprovalHash("production.create", {
         recipeId: r.id, branchId: factory.id, batchCount: batches,
@@ -124,10 +124,10 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
           </span>
         )}>
         <StatStrip items={[
-          { label: "إنتاج متوقع", value: qtyLabel(expectedQty, r.sellBy) },
-          ...(!isFactory ? [{ label: "إيراد متوقع", value: `${egp(revenue)} ج` }] : []),
-          { label: "صلاحية", value: daysLabel(r.shelfLifeDays) },
-          { label: "هالك متوقع", value: pct(r.expectedWasteBps / 100, 1) },
+          { label: "إنتاج متوقع", value: qtyLabel(expectedQty, r.sellBy), sub: `${ar(batches)} تشغيلة` },
+          ...(!isFactory ? [{ label: "إيراد متوقع", value: `${egp(revenue)} ج`, sub: "لو اتباع كله" }] : []),
+          { label: "صلاحية", value: daysLabel(r.shelfLifeDays), sub: "من يوم الإنتاج" },
+          { label: "هالك متوقع", value: pct(r.expectedWasteBps / 100, 1), sub: "من الوصفة" },
         ]} />
 
         <div className="mt-5">
@@ -160,13 +160,14 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
 
         <div className="mt-5">
           <StatStrip items={[
-            { label: "تكلفة التشغيلة", value: `${egp(cost)} ج` },
-            { label: `تكلفة ${unitLabel(r.sellBy)} بعد الهالك`, value: `${egp(unitAfterWaste)} ج` },
+            { label: "تكلفة التشغيلة", value: `${egp(cost)} ج`, sub: "خامات وعمالة وتغليف" },
+            { label: `تكلفة ${unitLabel(r.sellBy)} بعد الهالك`, value: `${egp(unitAfterWaste)} ج`, sub: "على اللي بيتباع فعلًا" },
             isFactory
               ? { label: `تكلفة ${unitLabel(r.sellBy)} بالفعلي اللي كتبته`,
-                  value: `${egp(actualQtyMilli > 0 ? Math.round((cost * 1000) / actualQtyMilli) : 0)} ج` }
+                  value: `${egp(actualQtyMilli > 0 ? Math.round((cost * 1000) / actualQtyMilli) : 0)} ج`,
+                  sub: "من الكمية الفعلية" }
               : { label: `هامش ${unitLabel(r.sellBy)} · ${pct(margin)}`,
-                  value: `${egp(marginPerUnit)} ج`,
+                  value: `${egp(marginPerUnit)} ج`, sub: "قبل مصروفات المحل",
                   tone: margin < 25 ? "danger" as const : undefined },
           ]} />
         </div>
@@ -187,7 +188,7 @@ export default function Production({ data, notify }: { data: Snapshot; notify: N
               placeholder="حواف صاج، بات، مكسور، غلطة وزن…"
               className={`w-full !min-h-[48px] ${wasteNeedsReason ? "!border-danger" : ""}`} />
           </label>
-          <button onClick={() => needsManager ? setManagerOpen(true) : setPinOpen(true)} disabled={pending || (actual !== null && !qtyOk(actual)) || actualQtyMilli <= 0 || shortage.length > 0 || wasteNeedsReason}
+          <button onClick={() => needsManager ? setManagerOpen(true) : setPinOpen(true)} disabled={pending || (actual !== null && !qtyOk(actual)) || actualQtyMilli <= 0 || shortage.length > 0 || wasteNeedsReason} title={(pending || (actual !== null && !qtyOk(actual)) || actualQtyMilli <= 0 || shortage.length > 0 || wasteNeedsReason) ? "كمّل البيانات المطلوبة الأول" : undefined}
             className="btn btn-primary btn-lg w-full sm:w-auto shrink-0">
             {pending ? "بيسجّل…" : shortage.length ? "خامة ناقصة" : wasteNeedsReason ? "اكتب سبب الهالك" : "تسجيل التشغيلة"}
           </button>

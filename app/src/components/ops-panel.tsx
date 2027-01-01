@@ -5,13 +5,287 @@
 import { useState } from "react";
 import { X } from "lucide-react";
 import type { Snapshot } from "@/lib/types";
-import { ar, egp, ingredientQtyLabel, num, pct, qtyLabel } from "@/lib/format";
+import { ar, egp, formatLocale, ingredientQtyLabel, num, pct, qtyLabel } from "@/lib/format";
+
+/* يكفي قد إيه بكلام بني آدم: «٠،٠ يوم» ما بتقولش حاجة. */
+const coverLabel = (d: number): string =>
+  formatLocale() === "en" ? (d < 1 ? "under a day" : `${num(d, 1)} days`)
+  : d < 0.05 ? "خلص" : d < 1 ? "أقل من يوم" : d < 1.05 ? "يوم واحد" : `${num(d, 1)} يوم`;
 import { DataTable, Empty, MenuItem, RowMenu, Section, StatStrip, StatusBadge, Tabs } from "./ui";
+import { useAction, type Notify } from "./use-action";
+import { PinGate, useIdempotencyKey } from "./shared";
+
+/* أكشنات حلقة القرار متوصلة مباشرة (تكامل ٩٨): اعتماد الخطة وطلب
+   الشراء من actions.ts بنفس ActionResult بتاع useAction. */
+import { approveDecisionPlanAction, createPurchaseOrderAction } from "@/app/actions";
+
+/** طلب شراء من سطور نقص/إعادة طلب — مورد يختاره المستخدم، والفرع المصنع. */
+function PurchaseOrderButton({ data, lines, label, notify }: {
+  data: Snapshot; label: string; notify?: Notify;
+  lines: { ingredientId: string; qtyMilli: number }[];
+}) {
+  const [supplierId, setSupplierId] = useState(
+    data.suppliers.find((x) => x.active)?.id ?? "");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [gate, setGate] = useState(false);
+  const { pending, run } = useAction(notify ?? ((m) => setMsg(m)));
+  const key = useIdempotencyKey();
+  const factory = data.branches.find((b) => b.kind === "FACTORY");
+  if (!lines.length) return null;
+  if (!data.suppliers.some((x) => x.active))
+    return <p className="text-sm text-grey mt-3">مفيش مورد نشط — اعمل مورد الأول عشان طلب الشراء يتعمل.</p>;
+  return (
+    <div className="flex flex-wrap items-center gap-2 mt-3">
+      <select value={supplierId} onChange={(e) => setSupplierId(e.target.value)}
+        aria-label="مورد طلب الشراء" className="min-h-11">
+        {data.suppliers.filter((x) => x.active).map((x) => (
+          <option key={x.id} value={x.id}>{x.name}</option>))}
+      </select>
+      <button disabled={pending || !supplierId} className="btn btn-primary btn-sm"
+        title={!supplierId ? "اختار مورد الأول" : undefined}
+        onClick={() => setGate(true)}>
+        {pending ? "بيعمل…" : label}
+      </button>
+      {gate && <PinGate title={label} action="purchase"
+        binding={{ entityId: supplierId }} onClose={() => setGate(false)}
+        onToken={(tok) => { setGate(false); run(() => createPurchaseOrderAction({
+          supplierId, branchId: factory?.id ?? data.user.branchId ?? "",
+          lines, idempotencyKey: key.key, stepUpToken: tok,
+        }), () => key.rotate()); }} />}
+      {msg && <span className="text-sm text-grey">{msg}</span>}
+    </div>
+  );
+}
 
 type Forecast = Snapshot["ops"]["forecast"][number];
 
-export function OpsPlan({ data, go, compact = false, variant }: {
+/* ===== قرار بكرة الموحّد: القيود المشتركة فوق خطة كل صنف ===== */
+const SCENARIO_LABEL: Record<string, string> = {
+  balanced: "متوازن", margin: "هامش", "service-cash": "خدمة وسيولة", owner: "أوزان المالك",
+};
+function DecisionSection({ data, go, notify }: {
+  data: Snapshot; go?: (s: string) => void; notify?: Notify;
+}) {
+  const decision = data.ops.decision;
+  const isFactory = data.user.role === "FACTORY";
+  const [scenarioId, setScenarioId] = useState("balanced");
+  const [all, setAll] = useState(false);
+  const [approveMsg, setApproveMsg] = useState<string | null>(null);
+  const { pending: approvePending, run: runApprove } =
+    useAction(notify ?? ((m) => setApproveMsg(m)));
+  const approveKey = useIdempotencyKey();
+  const [approveGate, setApproveGate] = useState(false);
+  if (!decision || !decision.scenarios.length) return null;
+  const sc = decision.scenarios.find((x) => x.id === scenarioId)
+    ?? decision.scenarios[0];
+  const rows = sc.items.filter((r) =>
+    r.desiredBatches > 0 || r.allocatedBatches > 0 || r.committedBatches > 0);
+  if (!rows.length && !sc.conflicts.length) return null;
+  const shown = all ? rows : rows.slice(0, 8);
+  const shortfall = sc.ingredients.filter((g) => g.purchaseShortfallQtyMilli > 0);
+  const cutLabel = (r: typeof rows[number]): { text: string; danger: boolean } => {
+    if (!r.cutReason) return { text: "كامل", danger: false };
+    if (r.cutReason.kind === "ingredient")
+      return { text: `خامة خلصت: ${r.cutReason.ingredientName ?? ""}`, danger: true };
+    if (r.cutReason.kind === "capacity") return { text: "طاقة المصنع خلصت", danger: true };
+    if (r.cutReason.kind === "cash") return { text: "حد السيولة خلص", danger: true };
+    if (r.cutReason.kind === "resource")
+      return { text: `مورد خلص: ${r.cutReason.resourceName ?? ""}`, danger: true };
+    return { text: "قيمتها سالبة", danger: false };
+  };
+  const bindingLabel = (b: typeof sc.bindingConstraints[number]) =>
+    b.kind === "ingredient" ? b.ingredientName ?? ""
+    : b.kind === "resource" ? b.resourceName ?? "مورد"
+    : b.kind === "capacity" ? "طاقة المصنع" : "حد السيولة";
+  return (
+    <Section title="قرار بكرة الموحّد"
+      actions={(
+        <span className="flex flex-wrap items-center gap-2">
+          {decision.planStatus === "EXECUTED"
+            ? <StatusBadge tone="success">الخطة اتنفذت</StatusBadge>
+            : decision.planStatus === "APPROVED"
+              ? <StatusBadge tone="info">معتمد{decision.approvedScenarioId
+                  ? ` — ${SCENARIO_LABEL[decision.approvedScenarioId] ?? decision.approvedScenarioId}` : ""}</StatusBadge>
+              : <button disabled={approvePending} title={(approvePending) ? "بيتنفذ دلوقتي" : undefined} className="btn btn-primary btn-sm"
+                  onClick={() => setApproveGate(true)}>
+                  {approvePending ? "بيعتمد…" : "اعتمد قرار بكرة"}</button>}
+          {approveGate && <PinGate title="اعتماد قرار بكرة" action="decision-approve"
+            binding={{ entityId: sc.id }} onClose={() => setApproveGate(false)}
+            onToken={(tok) => { setApproveGate(false); runApprove(() =>
+              approveDecisionPlanAction(sc.id, { idempotencyKey: approveKey.key, stepUpToken: tok }),
+              () => approveKey.rotate()); }} />}
+          {go && shortfall.length ? (
+            <button onClick={() => go("inventory")} className="btn btn-ghost btn-sm">اشتري خامات</button>
+          ) : null}
+        </span>
+      )}>
+      <Tabs<string> value={sc.id}
+        options={decision.scenarios.map((x) => ({
+          value: x.id, label: SCENARIO_LABEL[x.id] ?? x.id,
+          count: x.totals.allocatedBatches }))}
+        onChange={(v) => { setScenarioId(v); setAll(false); }} />
+      {approveMsg && <p className="text-sm text-grey mt-2">{approveMsg}</p>}
+      <div className="mt-4">
+        <StatStrip items={[
+          { label: "تشغيلات مخصصة", value: ar(sc.totals.allocatedBatches),
+            sub: `مرغوب ${ar(sc.totals.desiredBatches)}` },
+          ...(sc.totals.expectedProfitPiasters !== null
+            ? [{ label: "ربح إضافي متوقع",
+                 value: `${egp(sc.totals.expectedProfitPiasters)} ج`,
+                 sub: "بعد قيمة الفائض",
+                 tone: sc.totals.expectedProfitPiasters < 0 ? "danger" as const : undefined }]
+            : []),
+          { label: "نقد خارج", value: `${egp(sc.totals.cashOutPiasters)} ج`,
+            sub: "تكلفة المخصص" },
+          { label: "قيود ملزمة", value: ar(sc.bindingConstraints.length),
+            sub: sc.bindingConstraints.length ? "قصّت الخطة" : "مفيش قيد قصّ",
+            tone: sc.bindingConstraints.length ? "warn" as const : undefined },
+        ]} />
+      </div>
+      {(!decision.capacitySet || !decision.cashLimitSet) && (
+        <p className="mt-3 flex flex-wrap gap-2">
+          {!decision.capacitySet && (
+            <StatusBadge tone="warn">الطاقة مش مضبوطة — غير مقيدة</StatusBadge>)}
+          {!decision.cashLimitSet && (
+            <StatusBadge tone="warn">حد السيولة مش مضبوط — غير مقيد</StatusBadge>)}
+        </p>
+      )}
+      {sc.conflicts.length > 0 && (
+        <p className="mt-3 flex flex-wrap gap-2">
+          {sc.conflicts.map((c, i) => (
+            <StatusBadge key={i} tone="danger">
+              تعارض ملتزم: {c.kind === "ingredient" ? c.ingredientName
+                : c.kind === "resource" ? c.resourceName
+                : c.kind === "capacity" ? "طاقة المصنع" : "حد السيولة"}
+            </StatusBadge>))}
+        </p>
+      )}
+      {(sc.resources?.length ?? 0) > 0 && (
+        <p className="mt-3 flex flex-wrap items-center gap-2">
+          <span className="text-sm font-semibold">موارد</span>
+          {sc.resources!.map((r) => (
+            <StatusBadge key={r.id} tone={r.unconstrained ? "warn" : "muted"}>
+              <span data-no-i18n>{r.name}</span>
+              {r.unconstrained ? " — غير مقيد معلن"
+                : ` — ${ar(r.utilizationPct ?? 0)}٪ من سعته`}
+            </StatusBadge>))}
+        </p>
+      )}
+      {!decision.ownerWeightsSet && (
+        <p className="mt-3"><StatusBadge tone="warn">
+          أوزان المالك مش مضبوطة — مفيش سيناريو رابع
+        </StatusBadge></p>
+      )}
+      {(decision.calendarEvents?.length ?? 0) > 0 && (
+        <p className="mt-3 flex flex-wrap gap-2">
+          {decision.calendarEvents!.slice(0, 3).map((e) => (
+            <StatusBadge key={e.id} tone={e.measured ? "info" : "warn"}>
+              <span data-no-i18n>{e.name}</span> {ar(e.dateKey)}
+              {e.measured ? ` ×${ar((e.factorBps ?? 10000) / 10000)}` : " — غير مقاس، σ أوسع"}
+            </StatusBadge>))}
+        </p>
+      )}
+      {decision.backtest && (
+        <p className="mt-3 text-sm font-semibold">
+          {decision.backtest.enough
+            ? <>ندم الخطة: {egp(decision.backtest.regretPiasters ?? 0)} ج
+                (فعلي {egp(decision.backtest.actualProfitPiasters ?? 0)} ·
+                أوراكل {egp(decision.backtest.oracleProfitPiasters ?? 0)} ·
+                مرغوب {egp(decision.backtest.desiredProfitPiasters ?? 0)} ·
+                صفر {egp(decision.backtest.zeroProfitPiasters ?? 0)}) —
+                عينة {ar(decision.backtest.sampleLines)} سطر،
+                مستبعد نفاد {ar(decision.backtest.censoredExcluded)}</>
+            : <>الندم لسه عينته صغيرة: {ar(decision.backtest.sampleLines)} من
+                {ar(decision.backtest.minLines)} سطر على الأقل</>}
+        </p>
+      )}
+      {decision.overrides && decision.overrides.total > 0 && (
+        <p className="mt-2 text-sm text-grey">
+          تجاوزات مسجلة {ar(decision.overrides.total)} — تقرير تعلّم بس،
+          مفيش تعديل تلقائي
+          {decision.overrides.avgDelta !== null
+            ? ` · متوسط انحراف ${ar(decision.overrides.avgDelta)}` : ""}
+        </p>
+      )}
+      {sc.bindingConstraints.length > 0 && (
+        <p className="mt-3 flex flex-wrap items-center gap-2">
+          <span className="text-sm font-semibold">قيود ملزمة</span>
+          {sc.bindingConstraints.map((b, i) => (
+            <StatusBadge key={i} tone="warn">
+              <span data-no-i18n>{bindingLabel(b)}</span>
+              {b.shadowPricePiastersPerUnit != null && (
+                <> · سعر ظل تقريبي {egp(b.shadowPricePiastersPerUnit)} ج/
+                  {b.kind === "capacity" ? "تشغيلة" : b.kind === "cash" ? "جنيه سيولة" : "وحدة"}</>)}
+            </StatusBadge>))}
+        </p>
+      )}
+      <div className="mt-4 table-scroll -mx-4 px-4">
+        <table className="data-table table-fit w-full">
+          <thead><tr><th>الصنف</th><th>مرغوب</th><th>مخصص</th><th>نقص متوقع</th><th>فائض متوقع</th><th>سبب القص</th></tr></thead>
+          <tbody>
+          {shown.map((r) => {
+            const cut = cutLabel(r);
+            return (
+              <tr key={r.productId}>
+                <td>
+                  <b data-no-i18n>{r.productName}</b>
+                  {r.committedBatches > 0 && (
+                    <> <StatusBadge tone="info">ملتزم {ar(r.committedBatches)}</StatusBadge></>)}
+                </td>
+                <td>{ar(r.desiredBatches)}</td>
+                <td><b className="text-lg">{ar(r.allocatedBatches)}</b></td>
+                <td>{r.expectedShortageQtyMilli > 0
+                  ? <b className="text-danger">{qtyLabel(r.expectedShortageQtyMilli, r.sellBy)}</b> : "—"}</td>
+                <td>{r.expectedLeftoverQtyMilli > 0
+                  ? qtyLabel(r.expectedLeftoverQtyMilli, r.sellBy) : "—"}</td>
+                <td>{cut.danger
+                  ? <StatusBadge tone="danger">{cut.text}</StatusBadge>
+                  : <span className="text-grey">{cut.text}</span>}</td>
+              </tr>
+            );
+          })}
+          </tbody>
+        </table>
+        {rows.length > 8 && (
+          <button onClick={() => setAll((v) => !v)} className="btn btn-quiet btn-sm mt-3">
+            {all ? "اقفل الباقي" : `شوف باقي القرار — ${ar(rows.length - 8)} صنف`}
+          </button>
+        )}
+      </div>
+      {shortfall.length > 0 && (
+        <div className="mt-5">
+          <h3 className="mb-3">نقص خامات للمرغوب</h3>
+          <div className="table-scroll -mx-4 px-4">
+          <table className="data-table table-fit w-full">
+            <thead><tr><th>الخامة</th><th>في المخزون</th><th>هيتستخدم</th>
+              <th>ناقص للمرغوب</th>{!isFactory && <th>تكلفة الناقص</th>}</tr></thead>
+            <tbody>
+            {shortfall.map((g) => (
+              <tr key={g.ingredientId}>
+                <td><b data-no-i18n>{g.name}</b></td>
+                <td>{ingredientQtyLabel(g.stockQtyMilli, g.baseUnit)}</td>
+                <td>{ingredientQtyLabel(g.usedQtyMilli, g.baseUnit)}</td>
+                <td><b>{ingredientQtyLabel(g.purchaseShortfallQtyMilli, g.baseUnit)}</b></td>
+                {!isFactory && <td>{egp(g.purchaseShortfallCostPiasters)} ج</td>}
+              </tr>
+            ))}
+            </tbody>
+          </table>
+          </div>
+          <PurchaseOrderButton data={data} notify={notify}
+            label="اعمل طلب شراء بنقص المخصص"
+            lines={shortfall.filter((g) => g.allocatedShortfallQtyMilli > 0)
+              .map((g) => ({ ingredientId: g.ingredientId,
+                qtyMilli: g.allocatedShortfallQtyMilli }))} />
+        </div>
+      )}
+    </Section>
+  );
+}
+
+export function OpsPlan({ data, go, compact = false, variant, notify }: {
   data: Snapshot; go?: (s: string) => void; compact?: boolean; variant?: "today";
+  notify?: Notify;
 }) {
   const [allPlan, setAllPlan] = useState(false);
   const [allRisk, setAllRisk] = useState(false);
@@ -37,7 +311,9 @@ export function OpsPlan({ data, go, compact = false, variant }: {
     if (f.forecastLoQtyMilli != null && f.forecastHiQtyMilli != null)
       out.push(["المدى المتوقع", `${qtyLabel(f.forecastLoQtyMilli, f.sellBy)} – ${qtyLabel(f.forecastHiQtyMilli, f.sellBy)}`, false]);
     if (f.stockoutPct != null && f.stockoutPct >= 25)
-      out.push(["خطر النفاد", pct(f.stockoutPct), true]);
+      out.push([f.worstBranchStockout
+        ? `خطر النفاد — أسوأ فرع ${f.worstBranchStockout.branchName}` : "خطر النفاد",
+        pct(f.stockoutPct), true]);
     if (f.cappedByShelfLife) out.push(["الإنتاج", "مقصوص بسقف الصلاحية", false]);
     if (!isCashier || variant === "today") {
       for (const b of f.branchNeed)
@@ -73,18 +349,18 @@ export function OpsPlan({ data, go, compact = false, variant }: {
           <StatStrip items={[
             ...(!isFactory && ops.tomorrowSalesPiasters !== null
               ? [{ label: isCashier ? "مبيعات فرعك المتوقعة بكرة" : "مبيعات بكرة المتوقعة",
-                   value: `${egp(ops.tomorrowSalesPiasters)} ج` }] : []),
-            { label: "تشغيلات مقترحة", value: ar(totalBatches) },
-            { label: "تحويلات مقترحة", value: ar(ops.transferSuggestions.length) },
-            { label: "خطر انتهاء", value: ar(ops.expiryRisk.length),
+                   value: `${egp(ops.tomorrowSalesPiasters)} ج`, sub: "من أيام بيع فاتت" }] : []),
+            { label: "تشغيلات مقترحة", value: ar(totalBatches), sub: "لخطة بكرة" },
+            { label: "تحويلات مقترحة", value: ar(ops.transferSuggestions.length), sub: ops.transferSuggestions.length ? "بدل إنتاج جديد" : "مفيش تحويلات" },
+            { label: "خطر انتهاء", value: ar(ops.expiryRisk.length), sub: ops.expiryRisk.length ? "هينتهي قبل ما يتباع" : "مفيش خطر",
               tone: ops.expiryRisk.length ? "danger" as const : undefined },
-            ...(showReorder ? [{ label: "خامات قربت تخلص", value: ar(ops.reorder.length),
+            ...(showReorder ? [{ label: "خامات قربت تخلص", value: ar(ops.reorder.length), sub: "اطلب قبل ما تقف",
               tone: ops.reorder.length ? "warn" as const : undefined }] : []),
           ]} />
         ) : (
           <StatStrip items={[
-            { label: "أيام بيع عندنا", value: ar(ops.activeDays) },
-            { label: "التوقّع بيشتغل بعد", value: `${ar(7)} أيام` },
+            { label: "أيام بيع عندنا", value: ar(ops.activeDays), sub: "بيانات حقيقية متسجلة" },
+            { label: "التوقّع بيشتغل بعد", value: `${ar(7)} أيام`, sub: "من أول بيع متسجل" },
           ]} />
         )}
         {ops.ready && ops.tomorrowLoPiasters != null && ops.tomorrowHiPiasters != null && !isFactory && (
@@ -128,15 +404,15 @@ export function OpsPlan({ data, go, compact = false, variant }: {
             <StatStrip items={[
               ...(!isFactory && ops.tomorrowSalesPiasters !== null
                 ? [{ label: isCashier ? "مبيعات فرعك المتوقعة بكرة" : "مبيعات بكرة المتوقعة",
-                     value: `${egp(ops.tomorrowSalesPiasters)} ج` }] : []),
+                     value: `${egp(ops.tomorrowSalesPiasters)} ج`, sub: "من أيام بيع فاتت" }] : []),
               ...(ops.tomorrowLoPiasters != null && ops.tomorrowHiPiasters != null && !isFactory
                 ? [{ label: "المدى المتوقع",
-                     value: `${egp(ops.tomorrowLoPiasters)} – ${egp(ops.tomorrowHiPiasters)} ج` }] : []),
-              { label: "خطأ التوقّع", value: errPct != null ? pct(errPct, 1) : "—" },
+                     value: `${egp(ops.tomorrowLoPiasters)} – ${egp(ops.tomorrowHiPiasters)} ج`, sub: "بين أقل وأعلى احتمال" }] : []),
+              { label: "خطأ التوقّع", value: errPct != null ? pct(errPct, 1) : "—", sub: "من آخر توقعات اتقاست" },
               ...(ops.biasPct != null && Math.abs(ops.biasPct) >= 3
                 ? [{ label: ops.biasPct > 0 ? "بنقلّل التوقّع" : "بنزوّد التوقّع",
-                     value: pct(Math.abs(ops.biasPct), 1) }] : []),
-              { label: "تشغيلات مقترحة", value: ar(totalBatches) },
+                     value: pct(Math.abs(ops.biasPct), 1), sub: "انحراف ثابت بنصلّحه" }] : []),
+              { label: "تشغيلات مقترحة", value: ar(totalBatches), sub: "لخطة بكرة" },
             ]} />
           </div>
         ) : (
@@ -162,10 +438,14 @@ export function OpsPlan({ data, go, compact = false, variant }: {
                   <td><b data-no-i18n>{f.productName}</b></td>
                   <td>{f.forecastQtyMilli > 0 ? qtyLabel(f.forecastQtyMilli, f.sellBy) : "—"}</td>
                   <td>{qtyLabel(f.stockQtyMilli, f.sellBy)}</td>
-                  <td>{f.coverDays !== null
-                    ? <StatusBadge tone={f.coverDays < 1 ? "danger" : f.coverDays < 1.5 ? "warn" : "success"}>
-                        {num(f.coverDays, 1)} يوم</StatusBadge>
-                    : "—"}</td>
+                  <td>{f.coverDays !== null ? (
+                    <span className="flex items-center gap-2.5">
+                      <span className="status-bar !h-[12px] w-24 shrink-0" aria-hidden>
+                        <i style={{ width: `${Math.min(100, (f.coverDays / 2) * 100)}%` }} />
+                      </span>
+                      <StatusBadge tone={f.coverDays < 1 ? "danger" : f.coverDays < 1.5 ? "warn" : "success"}>
+                        {coverLabel(f.coverDays)}</StatusBadge>
+                    </span>) : "—"}</td>
                   <td>{f.suggestedBatches !== null && f.suggestedBatches > 0
                     ? <b className="text-lg">{ar(f.suggestedBatches)}</b>
                     : <span className="text-grey">مفيش</span>}</td>
@@ -183,11 +463,13 @@ export function OpsPlan({ data, go, compact = false, variant }: {
               </button>
             )}
             {data.meta.truncated.forecast && (
-              <p className="text-sm text-grey mt-2">ولسه أصناف في الخطة غير اللي ظاهرين هنا.</p>
+              <p className="mt-2"><span className="badge badge-warn">في أصناف تانية في الخطة مش ظاهرة هنا</span></p>
             )}
           </>
         )}
       </Section>
+
+      {!isCashier && <DecisionSection data={data} go={go} notify={notify} />}
 
       {riskCount > 0 && activeTab && (
         <Section title="محتاج تصرف" actions={riskGo || undefined}>
@@ -214,21 +496,21 @@ export function OpsPlan({ data, go, compact = false, variant }: {
                     <td><b data-no-i18n>{r.productName}</b></td>
                     <td data-no-i18n>{r.branchName}</td>
                     <td>{qtyLabel(r.qtyMilli, r.sellBy)}</td>
-                    <td>{num(r.coverDays, 1)} يوم</td>
+                    <td>{coverLabel(r.coverDays)}</td>
                     <td>{r.expectedExpiredQtyMilli ? qtyLabel(r.expectedExpiredQtyMilli, r.sellBy) : "—"}</td>
                     <td><StatusBadge tone="danger">هينتهي قبل ما يتباع</StatusBadge></td>
                   </tr>
                 ))}
               </DataTable>
             )}
-            {activeTab === "reorder" && (
+            {activeTab === "reorder" && (<>
               <DataTable head={["الخامة", "باقي", "يكفي", "نقطة الطلب", ...(isFactory ? [] : ["التكلفة"]), "اطلب"]}>
                 {reorderShown.map((r) => (
                   <tr key={r.ingredientId}>
                     <td><b data-no-i18n>{r.name}</b></td>
                     <td>{ingredientQtyLabel(r.stockQtyMilli, r.baseUnit)}</td>
                     <td><StatusBadge tone={r.coverDays < 1 ? "danger" : "warn"}>
-                      {num(r.coverDays, 1)} يوم</StatusBadge></td>
+                      {coverLabel(r.coverDays)}</StatusBadge></td>
                     <td>{r.reorderPointQtyMilli != null
                       ? ingredientQtyLabel(r.reorderPointQtyMilli, r.baseUnit) : "—"}</td>
                     {!isFactory && <td>{egp(r.costPiasters)} ج</td>}
@@ -236,7 +518,11 @@ export function OpsPlan({ data, go, compact = false, variant }: {
                   </tr>
                 ))}
               </DataTable>
-            )}
+              <PurchaseOrderButton data={data} notify={notify}
+                label="اعمل طلب شراء بإعادة الطلب"
+                lines={ops.reorder.map((r) => ({ ingredientId: r.ingredientId,
+                  qtyMilli: r.reorderQtyMilli }))} />
+            </>)}
           </div>
           {riskHidden > 0 && (
             <button onClick={() => setAllRisk(true)} className="btn btn-quiet btn-sm mt-3">
@@ -244,7 +530,7 @@ export function OpsPlan({ data, go, compact = false, variant }: {
             </button>
           )}
           {riskTruncated && (
-            <p className="text-sm text-grey mt-2">ولسه أصناف غير اللي ظاهرين هنا.</p>
+            <p className="mt-2"><span className="badge badge-warn">في أصناف تانية مش ظاهرة هنا</span></p>
           )}
         </Section>
       )}
@@ -265,7 +551,7 @@ export function OpsPlan({ data, go, compact = false, variant }: {
                 <button autoFocus onClick={() => setWhyId(null)} aria-label="إغلاق"
                   className="btn btn-quiet btn-sm !px-2"><X size={20} /></button>
               </div>
-              <div className="table-scroll"><table><tbody>
+              <div className="table-scroll"><table className="table-fit"><tbody>
                 <tr>
                   <td className="text-grey">متوقع بكرة</td>
                   <td><b>{qtyLabel(f.forecastQtyMilli, f.sellBy)}</b></td>
@@ -277,7 +563,7 @@ export function OpsPlan({ data, go, compact = false, variant }: {
                 {f.coverDays !== null && (
                   <tr>
                     <td className="text-grey">يكفي</td>
-                    <td><b className={f.coverDays < 1 ? "text-danger" : ""}>{num(f.coverDays, 1)} يوم</b></td>
+                    <td><b className={f.coverDays < 1 ? "text-danger" : ""}>{coverLabel(f.coverDays)}</b></td>
                   </tr>
                 )}
                 {f.suggestedBatches !== null && (

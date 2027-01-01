@@ -27,7 +27,7 @@ export const PRODUCT_STRIP = Array.from({ length: 9 }, (_, i) => `var(--c-strip-
 
 /** الحقل الكبير الواحد: على لوح أبيض يبقى panel2، وعلى وردي يبقى panel.
  *  التخصيص فوقه بالحجم/الوزن بس، مش نسخة جديدة في كل ملف. */
-export const bigInput = "w-full h-11 bg-panel2 px-3 text-base outline-none";
+export const bigInput = "w-full h-11 bg-panel2 px-3 text-base outline-none rounded-lg border border-hairline";
 export const bigInputPanel = bigInput;
 export const bigInputSm = bigInput;
 export const bigInputOnSoft = bigInput;
@@ -64,7 +64,7 @@ export function EmptyState({ title, sub }: { title: string; sub?: string }) {
   return (
     <div className="border border-dashed border-hairline rounded-xl px-5 py-8 text-center bg-panel">
       <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"
-        className="w-8 h-8 mx-auto text-faint"><path d="M4 19V5m0 14h16M8 15l3-4 3 2 4-6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        className="w-8 h-8 mx-auto text-grey"><path d="M4 19V5m0 14h16M8 15l3-4 3 2 4-6" strokeLinecap="round" strokeLinejoin="round" /></svg>
       <div className="font-bold mt-2.5">{title}</div>
       {sub && <p className="mt-1 text-sm text-grey">{sub}</p>}
     </div>
@@ -100,8 +100,16 @@ export function StatusText({ tone, children }: { tone: Tone; children: React.Rea
 }
 
 /** خط مبيعات رفيع بلون الملكة وملء بيتلاشى. */
-export function Sparkline({ points, id, height = 140, currentHourDot = false }: { points: number[]; id: string; height?: number; currentHourDot?: boolean }) {
-  const w = 420, h = 110, rawMax = Math.max(...points), rawMin = Math.min(...points);
+export function Sparkline({ points, id, height = 140, currentHourDot = false, startHour = 0 }: { points: number[]; id: string; height?: number; currentHourDot?: boolean; startHour?: number }) {
+  const w = 420, h = 110, rawMax = Math.max(...points, 0), rawMin = Math.min(...points, 0);
+  if (!points.length || rawMax <= 0) return (
+    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" style={{ width: "100%", height: Math.min(height, 96) }} aria-hidden>
+      {[0.25, 0.5, 0.75].map((f) => (
+        <line key={f} x1="0" x2={w} y1={h * f} y2={h * f} stroke="var(--c-line)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+      ))}
+      <line x1="0" x2={w} y1={h - 6} y2={h - 6} stroke="var(--c-faint)" strokeWidth="2" strokeDasharray="6 6" vectorEffect="non-scaling-stroke" strokeLinecap="round" />
+    </svg>
+  );
   const flat = rawMax - rawMin < rawMax * 0.05;
   const max = flat ? rawMax * 1.6 + 1 : rawMax * 1.12, min = flat ? 0 : rawMin * 0.72;
   const xy = points.map((p, i) => [(i / (points.length - 1)) * w, h - ((p - min) / (max - min)) * (h - 14) - 4] as const);
@@ -121,7 +129,7 @@ export function Sparkline({ points, id, height = 140, currentHourDot = false }: 
       <path d={line} fill="none" stroke="var(--c-chart)" strokeWidth="2.5" vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round" />
       <circle cx={xy[xy.length - 1][0]} cy={xy[xy.length - 1][1]} r="4" fill="var(--c-chart)" stroke="var(--c-surface)" strokeWidth="2" />
       {currentHourDot ? (() => {
-        const idx = Math.min(points.length - 1, Math.max(0, new Date().getHours()));
+        const idx = Math.min(points.length - 1, Math.max(0, new Date().getHours() - startHour));
         return <circle cx={xy[idx][0]} cy={xy[idx][1]} r="5" fill="var(--c-accent)" stroke="var(--c-surface)" strokeWidth="2" />;
       })() : null}
     </svg>
@@ -176,19 +184,19 @@ export function PinGate({ title, action, onToken, onClose, manager, binding }: {
         if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
         else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
       }}>
-      <div ref={boxRef} className="w-full max-w-[440px] bg-panel border border-hairline px-8 py-8 ds-elev-modal">
+      <div ref={boxRef} className="w-full max-w-[440px] bg-panel border border-hairline rounded-lg px-6 sm:px-8 py-8 ds-elev-modal sheet-in">
         <h3 className="text-2xl font-bold leading-snug">{title}</h3>
         <p className="mt-2.5 text-base leading-relaxed text-grey">{manager ? "المبلغ فوق حدك — المدير يدخّل رقمه السري والموافقة تتسجل باسمه" : "أكّد برقمك السري عشان العملية تتسجل باسمك"}</p>
         <input ref={ref} value={pin} onChange={(e) => setPin(pinDigits(e.target.value))}
           onKeyDown={(e) => { if (e.key === "Enter") void submit(); }}
           type="password" inputMode="numeric" autoComplete="off" aria-label={manager ? "رقم المدير السري" : "الرقم السري"} placeholder="••••"
-          className="mt-6 h-[72px] w-full px-6 bg-panel2 outline-none text-3xl font-bold text-center tracking-[.4em] placeholder:text-faint focus:ring-[3px] focus:ring-accentlight/50" />
+          className="mt-6 h-[72px] w-full px-6 bg-panel2 rounded-lg border border-hairline outline-none text-3xl font-bold text-center tracking-[.4em] placeholder:text-grey focus:ring-[3px] focus:ring-accentlight/50" />
         {err && <p role="alert" className="mt-3 text-base font-semibold text-danger">{err}</p>}
         <div className="mt-6 flex gap-3">
-          <button disabled={busy || pin.length < 4} onClick={() => void submit()}
-            className="flex-1 h-[60px] bg-accent text-onaccent text-lg font-bold ds-press disabled:opacity-45">أكّد ونفّذ</button>
-          <button disabled={busy} onClick={onClose}
-            className="h-[60px] px-7 bg-panel2 text-lg font-bold">إلغاء</button>
+          <button disabled={busy || pin.length < 4} title={(busy || pin.length < 4) ? "كمّل البيانات المطلوبة الأول" : undefined} onClick={() => void submit()}
+            className="btn btn-primary flex-1 !min-h-[60px] !text-lg">أكّد ونفّذ</button>
+          <button disabled={busy} title={(busy) ? "بيتنفذ دلوقتي" : undefined} onClick={onClose}
+            className="btn btn-ghost !min-h-[60px] px-7 !text-lg">إلغاء</button>
         </div>
       </div>
     </div>
